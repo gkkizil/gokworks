@@ -133,7 +133,9 @@ class AutoEmptyState(QWidget):
         self.detail.setVisible(bool(self.detail.text()))
         self._fit()
         visible = bool(title) and model is not None and rows == 0
-        if visible != self.isVisible(): self.setVisible(visible)
+        # isHidden() is this overlay's own state; isVisible() is also False while the
+        # view sits on a hidden tab, which used to leave a stale message over filled rows.
+        if visible == self.isHidden(): self.setVisible(visible)
 
     def eventFilter(self, watched, event):
         kind = event.type()
