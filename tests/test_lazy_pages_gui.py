@@ -43,6 +43,29 @@ w.close();app.processEvents();assert w.stack.count()==1
                    env={**os.environ,'QT_QPA_PLATFORM':os.environ.get('QT_QPA_PLATFORM','offscreen')},check=True,timeout=30)
 
 
+def test_opening_transfer_pages_keeps_the_cad_readers_unloaded(tmp_path):
+    script = '''
+import sys
+from pathlib import Path
+from gui_qt.app import create_application, MainWindow
+app = create_application([])
+w = MainWindow(Path(sys.argv[1]))
+w.show()
+for mode in ('dxf_dwg', 'bom'):
+    w.navigate(mode)
+    app.processEvents()
+    assert w.stack.currentWidget() is w.pages[mode]
+    loaded = [name for name in (
+        'pythoncom', 'modules.dxf_dwg.preview.solidworks', 'modules.bom.exporter') if name in sys.modules]
+    assert not loaded, (mode, loaded)
+w.close()
+app.processEvents()
+'''
+    subprocess.run([sys.executable, '-c', script, str(tmp_path/'settings.json')], cwd=ROOT,
+                   env={**os.environ, 'QT_QPA_PLATFORM': 'offscreen'},
+                   check=True, timeout=30)
+
+
 def test_mapping_membership_and_iteration_do_not_construct_but_explicit_values_keep_compatibility():
     calls=[]
     registry=PageRegistry({'a':1,'b':2},lambda key,factory:(calls.append(key),object())[1])

@@ -9,7 +9,7 @@ from gui_qt.export import ExportPage, AdaptiveRow
 from gui_qt.components import label, button, ValueForm, Disclosure, fit_columns, scroll, section_header
 from modules.cad_converter.models import Cancelled
 from modules.cad_converter.api import RestoreError
-from .preview.models import Request, MeshCache, PreviewCache
+from .preview.models import Request, MeshCache, PreviewCache, file_stamp
 from .preview.panel import PreviewPanel
 from .preview.cancellation import cancellable_read
 from .inventory import display_rows, selected_items
@@ -21,11 +21,6 @@ def capture(request, cache, stop=None, **options):
     # Open the SolidWorks adapter in the preview worker on first use.
     from .preview.solidworks import capture as read_preview
     return read_preview(request, cache, stop, **options)
-
-
-def file_stamp(path):
-    from .preview.solidworks import file_stamp as read_stamp
-    return read_stamp(path)
 
 
 class _PageEvents(QObject):
