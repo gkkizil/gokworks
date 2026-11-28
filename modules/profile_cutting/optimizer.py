@@ -49,18 +49,23 @@ class Plan:
 BUY, STOCK = 'Satın alınacak', 'Stok'
 
 
-def _with_stock(group, pieces, items, stock, kerf, trim, stop):
+def _with_stock(group, pieces, items, stock, kerf, trim, stop, buy_lengths=None):
     """Best-fit decreasing over bars of different lengths: offcuts, then stock, then bars to buy.
 
     A new bar is opened only when no open bar fits the piece; it is the shortest
-    available bar that fits (offcuts before full stock bars), else a bar to buy.
+    available bar that fits (offcuts before full stock bars), else a bar to buy at
+    the longest purchase length. A local search then empties bars whose pieces fit
+    into the others and moves every bar to the shortest free stock or purchase
+    length that still holds it. The result is never checked for a proven minimum.
     """
     from .stock import OFFCUT
+    buy_lengths = sorted({number(x) for x in (buy_lengths or ())} | {stock})
+    longest_buy = buy_lengths[-1]
     available = []                      # [length, kind order, item, remaining count]
     for item in items:
         available.append([number(item.length), 0 if item.kind == OFFCUT else 1, item, item.count])
     available.sort(key=lambda entry: (entry[1], entry[0]))
-    bins = []                           # [space, capacity, item or None, contents]
+    bins = []                           # [space, capacity, entry or None, contents]
     for size, row in pieces:
         checkpoint(stop)
         fitting = [b for b in bins if b[0] >= size]
@@ -74,23 +79,72 @@ def _with_stock(group, pieces, items, stock, kerf, trim, stop):
                         choice = entry
             if choice is not None:
                 choice[3] -= 1
-                target = [choice[0]-2*trim, choice[0], choice[2], []]
+                target = [choice[0]-2*trim, choice[0], choice, []]
             else:
-                if stock-2*trim < size:
+                if longest_buy-2*trim < size:
                     raise ValueError(f'{row.profile} / {row.length} mm: stoktaki çubuklara ve satın alma boyuna sığmıyor.')
-                target = [stock-2*trim, stock, None, []]
+                target = [longest_buy-2*trim, longest_buy, None, []]
             bins.append(target)
         target[0] -= size; target[3].append((size, row))
+    _improve(bins, available, buy_lengths, trim, stop)
     bars = []
-    for space, length, item, contents in bins:
+    for space, length, entry, contents in bins:
         first = contents[0][1]
+        item = entry[2] if entry else None
         bars.append(Bar(group, [Cut(row.id, row.profile, row.length, row.allowance, str(size), row.angle1, row.angle2, row.note)
                                 for size, row in contents], str(space), str(length), item.id if item else '',
                         (item.kind if item.kind != 'Tam boy' else STOCK) if item else BUY, first.profile, first.material))
     return bars
 
 
-def optimize(project, *, seconds=2, stop=None, stock_items=()):
+def _improve(bins, available, buy_lengths, trim, stop):
+    """Local search on a best-fit result; every move keeps each bar within its own length."""
+    def release(b):
+        if b[2] is not None: b[2][3] += 1
+    def rank(b):                 # offcut 0, stock 1, bought 2: pieces only move to equal or better material
+        return b[2][1] if b[2] is not None else 2
+    # 1. Empty a bar when all its pieces fit into the free space of the other bars.
+    #    Bought bars first, then the emptiest ones: each success saves a bar.
+    changed, rounds = True, 0
+    while changed and rounds < 50:
+        changed, rounds = False, rounds+1
+        for victim in sorted(bins, key=lambda b: (-rank(b), -(b[0]/b[1]))):
+            checkpoint(stop)
+            others = [b for b in bins if b is not victim and rank(b) <= rank(victim)]
+            spaces = {id(b): b[0] for b in others}
+            moves = []
+            for size, row in sorted(victim[3], key=lambda c: c[0], reverse=True):
+                fitting = [b for b in others if spaces[id(b)] >= size]
+                if not fitting: moves = None; break
+                target = min(fitting, key=lambda b: spaces[id(b)])
+                spaces[id(target)] -= size; moves.append((target, size, row))
+            if moves is None: continue
+            for target, size, row in moves:
+                target[0] -= size; target[3].append((size, row))
+            release(victim); bins.remove(victim); changed = True
+            break
+    # 2. Move each bar to the shortest length that still holds it: free offcuts and
+    #    stock bars before purchase lengths, offcuts first. Longer material stays free.
+    for b in sorted(bins, key=lambda b: b[1]-b[0]):
+        checkpoint(stop)
+        used = b[1]-2*trim-b[0]
+        best = None
+        for entry in available:
+            if entry[3] > 0 and entry[0]-2*trim >= used:
+                key = (entry[1], entry[0])
+                if best is None or key < best[0]: best = (key, entry)
+        current_key = (b[2][1], b[2][0]) if b[2] is not None else (2, b[1])
+        if best is not None and best[0] < current_key:
+            release(b); best[1][3] -= 1
+            b[2], b[1] = best[1], best[1][0]
+        elif b[2] is None:
+            shortest = next(x for x in buy_lengths if x-2*trim >= used)
+            b[1] = shortest
+        b[0] = b[1]-2*trim-used
+
+
+def optimize(project, *, seconds=2, stop=None, stock_items=(), purchase_lengths=None):
+    """``purchase_lengths``: {(section, material) match key: [lengths]} bought besides the project stock length."""
     project.validate(require_current=True)
     if not project.demands: raise ValueError('Önce kesim listesine profil ekleyin.')
     if not 0 < float(seconds) <= 30: raise ValueError('Çözüm süresi 0–30 saniye arasında olmalı.')
@@ -99,11 +153,14 @@ def optimize(project, *, seconds=2, stop=None, stock_items=()):
     groups = {}
     count = sum(quantity(d.count) for d in project.demands)
     if count > 20000: raise ValueError('Bir planda en fazla 20000 profil desteklenir.')
-    from .stock import for_group
+    from .stock import for_group, group_key
+    def buys(group):
+        extra = (purchase_lengths or {}).get(group_key(group), ())
+        return sorted({number(x) for x in extra} | {stock})
     for row in project.demands:
         checkpoint(stop)
         need = number(row.length) + number(row.allowance) + kerf
-        longest = max([number(i.length) for i in for_group(stock_items, row.group)] + [stock]) - 2*trim
+        longest = max([number(i.length) for i in for_group(stock_items, row.group)] + buys(row.group)) - 2*trim
         if need > longest:
             raise ValueError(f'{row.profile} / {row.length} mm: ek boy ve kesim payıyla stok boyuna sığmıyor.')
         groups.setdefault(row.group, []).extend((need, row) for _ in range(row.count))
@@ -114,9 +171,9 @@ def optimize(project, *, seconds=2, stop=None, stock_items=()):
         checkpoint(stop)
         pieces.sort(key=lambda entry: entry[0], reverse=True)
         items = for_group(stock_items, group)
-        if items:
-            used_stock = True
-            result.extend(_with_stock(group, pieces, items, stock, kerf, trim, stop))
+        if items or len(buys(group)) > 1:
+            used_stock = used_stock or bool(items)
+            result.extend(_with_stock(group, pieces, items, stock, kerf, trim, stop, buys(group)))
             all_optimal = False
             continue
         bins, free = [], []
@@ -165,6 +222,7 @@ def optimize(project, *, seconds=2, stop=None, stock_items=()):
                               label_profile=first.profile, label_material=first.material))
     plan = Plan(result, all_optimal, str(stock), str(kerf), str(trim),
                 'Önce elinizdeki artık ve stok çubukları kullanıldı; minimum garanti edilmez' if used_stock else
+                'Birden çok satın alma boyu; en kısa uygun boy seçildi, minimum garanti edilmez' if not all_optimal and purchase_lengths else
                 'Stok adedi minimumu doğrulandı' if all_optimal else 'Best-fit + sınırlı tam arama; minimum garanti edilmez')
     validate_plan(project, plan)
     return plan

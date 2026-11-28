@@ -457,6 +457,47 @@ class Inventory:
                                  reverses=operation)
         return new
 
+    # ---- optimizer feed ---------------------------------------------------------------------------
+    def purchase_lengths(self):
+        """{match key: [lengths]} from the catalogue, for ``optimize(purchase_lengths=...)``."""
+        return {match_key(p.section, p.material): list(p.purchase_lengths) for p in self.profiles(active_only=True)
+                if p.purchase_lengths}
+
+    def plan_costs(self, plan, *, keep_from=None):
+        """Money and weight of a plan: stock used, purchases, scrap. ``None`` where a price/kg is missing."""
+        keep = dec(keep_from, 'Artık sınırı', allow_empty=True) if keep_from is not None else DEFAULT_KEEP_OFFCUT
+        result = dict(stock_value=Decimal(0), purchase=Decimal(0), scrap_kg=Decimal(0), scrap_value=Decimal(0),
+                      kerf_mm=Decimal(0), scrap_mm=Decimal(0), purchase_m=Decimal(0), missing=set())
+        for bar in plan.bars:
+            p = self.find_profile(bar.label_profile, bar.label_material)
+            length = Decimal(bar.stock_length or plan.stock_length)
+            kg_m = Decimal(p.kg_per_m) if p and p.kg_per_m else None
+            def money(mm, unit_cost=''):
+                if unit_cost: return Decimal(unit_cost)*mm/length
+                if p is None or not p.price: return None
+                if p.price_unit == 'm': return Decimal(p.price)*mm/1000
+                return Decimal(p.price)*kg_m*mm/1000 if kg_m is not None else None
+            unit_cost = ''
+            if bar.stock_id.startswith('bar:'):
+                row = repo.bar(self.db, int(bar.stock_id[4:]))
+                unit_cost = row.unit_cost if row else ''
+            value = money(length, unit_cost)
+            key = 'purchase' if not bar.stock_id else 'stock_value'
+            if value is None: result['missing'].add(f'{bar.label_profile} {bar.label_material}')
+            else: result[key] += value
+            if not bar.stock_id: result['purchase_m'] += length/1000
+            result['kerf_mm'] += sum((Decimal(c.consumption)-Decimal(c.length)-Decimal(c.allowance)
+                                      for c in bar.cuts), Decimal(0)) + 2*Decimal(plan.trim)
+            leftover = Decimal(bar.remaining)
+            threshold = Decimal(p.min_offcut) if p and p.min_offcut else keep
+            if 0 < leftover < (threshold if threshold is not None else Decimal('Infinity')):
+                result['scrap_mm'] += leftover
+                if kg_m is not None: result['scrap_kg'] += kg_m*leftover/1000
+                scrap = money(leftover, unit_cost)
+                if scrap is not None: result['scrap_value'] += scrap
+        result['missing'] = sorted(result['missing'])
+        return result
+
     # ---- reports ---------------------------------------------------------------------------------
     def summary(self):
         """Per active profile: available metres/count, offcuts, reserved, kg, value and critical state."""

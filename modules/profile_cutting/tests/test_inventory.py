@@ -264,3 +264,83 @@ def test_writes_are_atomic(inv, monkeypatch):
     with pytest.raises(OSError):
         inv.confirm_cut(plan, keep_from='100')
     assert calls['n'] == 1 and stock_state(inv) == before and len(inv.ledger()) == rows
+
+
+# ---- Phase 2: optimizer integration ----------------------------------------------------------------
+import random
+from modules.profile_cutting.storage import save as save_project, load as load_project
+
+
+def test_several_purchase_lengths_buy_the_shortest_that_fits(inv):
+    profile = inv.ensure_profile('40x40x2', 'S235JR')
+    inv.save_profile(profile.id, purchase_lengths='6000, 12000, 6500')
+    rows = (('40x40x2', 'S235JR', '2000', 1),)
+    plan = optimize(project(*rows), purchase_lengths=inv.purchase_lengths())
+    validate_plan(project(*rows), plan)
+    assert [(b.source, b.stock_length) for b in plan.bars] == [('Satın alınacak', '6000')]
+    rows = (('40x40x2', 'S235JR', '3900', 3),)                   # 3 × 3903 = 11709: one 12 m bar
+    plan = optimize(project(*rows), purchase_lengths=inv.purchase_lengths())
+    validate_plan(project(*rows), plan)
+    assert [b.stock_length for b in plan.bars] == ['12000'] and not plan.optimal
+    rows = (('40x40x2', 'S235JR', '6200', 1),)                    # longer than the project stock length
+    plan = optimize(project(*rows), purchase_lengths=inv.purchase_lengths())
+    assert [b.stock_length for b in plan.bars] == ['6500']
+
+
+def test_random_stock_plans_never_overfill_never_overuse_and_keep_the_material_order(inv):
+    rng = random.Random(7)
+    for round_ in range(40):
+        local = Inventory(':memory:', user='t', clock=clock)
+        for _ in range(rng.randint(0, 3)):
+            local.purchase('40x40x2', 'S235JR', rng.choice(['3000', '6000', '4500']), rng.randint(1, 3))
+        for _ in range(rng.randint(0, 3)):
+            local.confirm_cut(optimize(project(('40x40x2', 'S235JR', str(rng.randint(300, 5000)), 1), trim='5'),
+                                       stock_items=local.stock_items()), keep_from='200', allow_repeat=True)
+        rows = tuple(('40x40x2', 'S235JR', str(rng.randint(200, 5800)), rng.randint(1, 4)) for _ in range(rng.randint(1, 4)))
+        items = local.stock_items()
+        plan = optimize(project(*rows, trim='5', kerf='3'), stock_items=items,
+                        purchase_lengths={('40X40X2', 'S235JR'): ['6000', '12000']})
+        validate_plan(project(*rows, trim='5', kerf='3'), plan)             # kerf + trim never exceed a bar
+        counts = {}
+        for bar in plan.bars:
+            used = sum(Decimal(c.consumption) for c in bar.cuts) + 10
+            assert used <= Decimal(bar.stock_length or '6000')
+            if bar.stock_id: counts[bar.stock_id] = counts.get(bar.stock_id, 0) + 1
+        available = {s.id: s.count for s in items}
+        assert all(counts[k] <= available[k] for k in counts)
+        if any(not b.stock_id for b in plan.bars):
+            # Buying while a fitting stock item stays unused would break "offcuts, then stock, then buy".
+            free = {k: available[k]-counts.get(k, 0) for k in available}
+            for bar in (b for b in plan.bars if not b.stock_id):
+                used = sum(Decimal(c.consumption) for c in bar.cuts) + 10
+                assert not any(free[s.id] > 0 and Decimal(s.length) >= used for s in items), round_
+        local.close()
+
+
+def test_plan_costs_split_stock_purchase_and_scrap(inv):
+    profile = inv.ensure_profile('40x40x2', 'S235JR')
+    inv.save_profile(profile.id, price='40', price_unit='kg', min_offcut='800')
+    inv.purchase('40x40x2', 'S235JR', '6000', 1, unit_cost='600')
+    rows = (('40x40x2', 'S235JR', '2000', 5),)
+    plan = optimize(project(*rows), stock_items=inv.stock_items())
+    costs = inv.plan_costs(plan, keep_from='500')
+    assert costs['stock_value'] == Decimal('600')                       # the stock bar's own cost
+    bought = [b for b in plan.bars if not b.stock_id]
+    expected = sum(Decimal(b.stock_length)/1000*Decimal('2.306')*40 for b in bought)
+    assert costs['purchase'] == expected and costs['purchase_m'] == sum(Decimal(b.stock_length) for b in bought)/1000
+    assert costs['kerf_mm'] == 5*3 and costs['missing'] == []
+    small = [Decimal(b.remaining) for b in plan.bars if 0 < Decimal(b.remaining) < 800]
+    assert costs['scrap_mm'] == sum(small, Decimal(0))
+
+
+def test_an_old_project_file_gives_the_same_plan(tmp_path):
+    rows = (('40x40x2', 'S235JR', '1200', 4), ('40x40x2', 'S235JR', '800', 6), ('30x30x2', 'S235JR', '2500', 3))
+    original = project(*rows)
+    path = tmp_path/'eski.gokprofile'
+    save_project(original, None, path)
+    data = json.loads(path.read_text(encoding='utf-8'))
+    assert data['version'] == 1
+    loaded, _ = load_project(path)
+    first, second = optimize(original), optimize(loaded)
+    shape = lambda plan: [(b.source, b.stock_length, [c.length for c in b.cuts], b.remaining) for b in plan.bars]
+    assert shape(first) == shape(second) and first.optimal == second.optimal
