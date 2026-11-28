@@ -187,7 +187,6 @@ Modül kaynak parçayı veya montajı otomatik kaydetmez. İmalat ölçüleri,
 toleranslar ve firma anteti için sonuçları SolidWorks'te inceleyin. Gerçek
 SolidWorks 2025 SP5 üzerinde yapılan senaryolar ve firma şablonu kapsamı kabul
 kaydında listelenir.
-[Kullanım ayrıntıları](modules/automatic_drawing/README.md) ·
 [Canlı kabul kaydı](docs/automatic-drawing/LIVE_ACCEPTANCE.md) ·
 [Bilinen sınırlar](docs/automatic-drawing/KNOWN_LIMITATIONS.md)
 
@@ -223,7 +222,6 @@ Envanter taraması kaynakları kaydetmez. Önizleme ve üretim aktarımı,
 değiştirilmiş açık SolidWorks belgelerini ve ilgili montaj parçalarını
 otomatik kaydedebilir. Kaydedilemeyen bir belge olursa günlükte sebebini görün.
 
-[Ayrıntılı açınım rehberi](modules/dxf_dwg/README.md)
 
 ### 3D dosya aktarımı
 
@@ -314,7 +312,6 @@ kontrollerden geçer; kaynak DWG değiştirilmez. Çerçeveli toplu çizimlerde
 (her parça bir çerçeve içinde, yanında adet yazısı) **Çerçeveli toplu çizim**
 seçeneğiyle parçalar ve adetleri çizimden okunur.
 
-[Ayrıntılı Nesting rehberi](modules/nesting/README.md)
 
 ### Akıllı parça bölme
 
@@ -337,7 +334,6 @@ delikleri koruyarak segmentlere böler ve sonucu Nesting'e aktarır.
    segmentleri Nesting'e ekler.
 
 Sonuç geometrik bir ön kontroldür; kaynak/bağlantı dayanımı hesaplanmaz.
-[Ayrıntılı rehber](modules/smart_splitting/README.md)
 
 ### Profil kesim
 
@@ -369,7 +365,6 @@ SolidWorks'ten liste almak için **SolidWorks’ten al → Açık modeli oku**
 veya **Dosya seç…** komutunu kullanın. Tarama sekmesindeki kesim listesini
 doğrudan PDF veya Excel kaydedebilir, uygun satırları da optimizasyon
 girdisine ekleyebilirsiniz. Farklı kesit ve malzemeler ayrı hesaplanır.
-[Ayrıntılı profil kesim rehberi](modules/profile_cutting/README.md)
 
 ### Parametrik mil
 
@@ -438,7 +433,6 @@ ayrı bir işlemdir; bu işlem öncesindeki kayıt ve kaynak seçimini kontrol e
 4. **DXF, PDF, STEP** veya **Toplu ZIP** olarak kaydedin ya da **Nesting'e gönder**
    ile doğrudan yerleşime aktarın. Projeyi kaydedip sonra açabilirsiniz.
 
-[Ayrıntılı rehber](modules/sheet_unfolding/README.md)
 
 ### Abkant simülasyonu
 
@@ -453,7 +447,6 @@ ayrı bir işlemdir; bu işlem öncesindeki kayıt ve kaynak seçimini kontrol e
 4. **Büküm Föyü PDF** veya **Video MP4** ile sonucu kaydedin. Denetlenen
    geometri ve hareketleri sonuçtaki kapsam bilgisiyle birlikte inceleyin.
 
-[Desteklenen SolidWorks geometrileri, takım kütüphanesi ve kontrol kapsamı](modules/press_brake/README.md)
 
 ### DFM ve imalat uygunluğu
 
@@ -465,7 +458,7 @@ ayrı bir işlemdir; bu işlem öncesindeki kayıt ve kaynak seçimini kontrol e
    listeyi inceleyin ve JSON/CSV rapor alın.
 
 Bu bir 2B geometri kontrolüdür; üretime uygunluk onayı değildir. Paketteki
-lazer profili örnek başlangıç profilidir. [Ayrıntılı rehber](modules/dfm_analyzer/README.md)
+lazer profili örnek başlangıç profilidir.
 
 ### Hidrolik ünite hesaplayıcı
 
@@ -480,7 +473,6 @@ lazer profili örnek başlangıç profilidir. [Ayrıntılı rehber](modules/dfm_
 silindirli projeler ile pompa, hat, yağ, tank ve akümülatör seçenekleri
 **Ayrıntılı ayarlar** görünümündedir. Projeler `.gwhyd` dosyası olarak
 kaydedilir. Sonuçlar ön boyutlandırma içindir.
-[Pratik hesap rehberi](modules/hydraulic_unit/PRACTICAL_VIEW.md)
 
 ### Dişli hesaplama
 
@@ -508,7 +500,6 @@ V kayışında SPZ, SPA, SPB ve SPC gibi profilleri seçebilirsiniz. Tosyalı
 kasnak kataloğu ve ilgili kayış güç referansı kullanıldığında kanal adedi
 ve kapasite hesabı ayrıca değerlendirilir. Ekranda adayın katalog ve
 doğrulama durumunu kontrol edin.
-[Ayrıntılı kayış–kasnak rehberi](modules/belt_drive/README.md)
 
 ### Diğer hesap araçları
 
@@ -607,7 +598,6 @@ Kaynak kurulumunuz hazırsa proje klasöründeki terminalde:
 
 Derleme tamamlandığında çıktı **`dist\GOKWORKS.exe`** olur. Dosyayı başka
 bir klasöre taşıyarak çalıştırabilirsiniz. Bu işlem GitHub'a yayın yapmaz.
-[Ayrıntılı Windows derleme rehberi](packaging/README.md)
 
 ### Geliştirici testleri
 
@@ -642,6 +632,5 @@ koruyarak güncel kaynak paketini ayrı bir klasöre çıkarabilirsiniz.
 - **LinkedIn:** [Orhan Gökkızıl](https://www.linkedin.com/in/orhan-g%C3%B6kk%C4%B1z%C4%B1l/)
 - **GitHub:** [gkkizil/gokworks](https://github.com/gkkizil/gokworks)
 
-[Ayrıntılı modül rehberleri](modules/README.md) · [Geliştirme belgeleri](docs/repository-structure.md)
 
 Bu bağlantılara uygulamanın sol altındaki **İletişim** bölümünden de ulaşabilirsiniz.

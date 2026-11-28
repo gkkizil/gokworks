@@ -21,7 +21,11 @@ elif variant == 'old_fonts':
     theme.FONT_SIZES.update(section=12, title=15, result=20)
 
 import pytest
-code = pytest.main(['-q', '-p', 'no:cacheprovider', '-x',
-                    'modules/dxf_dwg/tests/test_preview_ui.py::test_late_previous_selection_is_discarded_and_capture_runs_off_gui_thread'])
+# The exact Windows CI batch: the failure appears only after the preceding test.
+batch = ['test_selection_change_immediately_clears_previous_mesh_flat_and_information',
+         'test_late_previous_selection_is_discarded_and_capture_runs_off_gui_thread',
+         'test_preview_defers_to_existing_export_job_instead_of_starting_parallel_com']
+code = pytest.main(['-q', '-p', 'no:cacheprovider', '-x', '-p', 'no:randomly', '--tb=line'] +
+                   ['modules/dxf_dwg/tests/test_preview_ui.py::' + name for name in batch])
 print(f'PROBE {variant}: exit {int(code)}', flush=True)
 sys.exit(0)
