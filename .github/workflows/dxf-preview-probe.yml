@@ -36,5 +36,5 @@ jobs:
       - name: Probe variants
         run: |
           foreach ($variant in 'current','no_empty','old_fonts','current') {
-            python packaging/probe_dxf_preview.py $variant 2>&1 | Select-String -Pattern 'PROBE|passed|failed|Error|payload' | ForEach-Object { $_.Line }
+            python -X faulthandler packaging/probe_dxf_preview.py $variant 2>&1 | Select-String -Pattern 'PROBE|passed|failed|Error|payload|FAILED|PASSED|Timeout' | ForEach-Object { $_.Line }
           }

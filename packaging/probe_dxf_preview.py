@@ -21,11 +21,17 @@ elif variant == 'old_fonts':
     theme.FONT_SIZES.update(section=12, title=15, result=20)
 
 import pytest
-# The exact Windows CI batch: the failure appears only after the preceding test.
+# The exact Windows CI batch, run with the CI's own pytest flags.
 batch = ['test_selection_change_immediately_clears_previous_mesh_flat_and_information',
          'test_late_previous_selection_is_discarded_and_capture_runs_off_gui_thread',
-         'test_preview_defers_to_existing_export_job_instead_of_starting_parallel_com']
-code = pytest.main(['-q', '-p', 'no:cacheprovider', '-x', '-p', 'no:randomly', '--tb=line'] +
+         'test_preview_defers_to_existing_export_job_instead_of_starting_parallel_com',
+         'test_3d_is_shown_before_flat_finishes_and_stop_does_not_restart_it',
+         'test_known_restore_failure_blocks_export_until_a_verified_refresh',
+         'test_connection_error_clears_stale_preview_and_refresh_can_recover',
+         'test_output_result_provenance_updates_the_selected_request',
+         'test_all_camera_controls_fit_rotate_pan_zoom_projection_and_edges']
+code = pytest.main(['-vv', '--capture=tee-sys', '--timeout=60', '--timeout-method=thread',
+                    '-o', 'faulthandler_timeout=60', '-p', 'no:cacheprovider', '--tb=line'] +
                    ['modules/dxf_dwg/tests/test_preview_ui.py::' + name for name in batch])
 print(f'PROBE {variant}: exit {int(code)}', flush=True)
 sys.exit(0)
