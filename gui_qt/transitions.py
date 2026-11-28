@@ -89,15 +89,20 @@ class PageTransition(QObject):
         if not self.active():
             self.stop()
             return False
+        if self.clock.isValid():
+            if self.clock.restart() < DURATION_MS:
+                self.stop()
+                return False
+        else:
+            self.clock.start()
         self.veil.color = QColor(color)
         self.veil.setGeometry(self.stack.rect())
         self.animation.stop()
         self.veil.set_opacity(_START_OPACITY)
         self.veil.show()
         self.veil.raise_()
-        self.clock.start()
-        # Rapid navigation replaces the pending start. A busy event loop
-        # drops the cosmetic animation instead of drawing additional frames.
+        # Rapid requests switch directly. A busy event loop also drops the
+        # cosmetic animation instead of drawing extra full-stack frames.
         self.start_timer.start(0)
         return True
 
@@ -119,4 +124,5 @@ class PageTransition(QObject):
                 self.veil.setGeometry(self.stack.rect())
             elif event.type() == QEvent.Hide:
                 self.stop()
+                self.clock.invalidate()
         return super().eventFilter(watched, event)

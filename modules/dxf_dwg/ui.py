@@ -183,9 +183,12 @@ class DxfDwgPage(ExportPage):
         self.results.tabs.insertTab(0, self.preview_splitter, 'Dosyalar')
         self.results.tabs.setCurrentIndex(0)
         self.results.table.show()
-        self.results.installEventFilter(self)
         self.preview_compact = False
         self._moving_preview = False
+        self.preview_layout_timer = QTimer(self)
+        self.preview_layout_timer.setSingleShot(True)
+        self.preview_layout_timer.timeout.connect(self.layout_preview)
+        self.results.installEventFilter(self)
         self.results.table.selectionModel().currentChanged.connect(self.selection_changed)
         self.source_files.view.selectionModel().currentChanged.connect(self.selection_changed)
         self.results.table.clicked.connect(self.selection_changed)
@@ -200,7 +203,7 @@ class DxfDwgPage(ExportPage):
         self.form.changed.connect(self.preview_option_changed)
         self._capture = capture  # injectable boundary; no COM import or connection during construction
         self.build_ribbon_layout()
-        QTimer.singleShot(0, self.layout_preview)
+        self.preview_layout_timer.start(0)
 
     def build_ribbon_layout(self):
         """Settings on top in a ribbon of groups, the part list and preview below at full width.
@@ -390,7 +393,7 @@ class DxfDwgPage(ExportPage):
 
     def eventFilter(self, watched, event):
         if watched is self.results and event.type() == QEvent.Resize:
-            QTimer.singleShot(0, self.layout_preview)
+            self.preview_layout_timer.start(0)
         return super().eventFilter(watched, event)
 
     def layout_preview(self):

@@ -1,5 +1,7 @@
 """Navigating between modules fades the new page in briefly and can be turned off."""
 
+from types import SimpleNamespace
+
 from gui_qt.app import MainWindow, create_application
 from gui_qt.transitions import DURATION_MS
 
@@ -40,16 +42,27 @@ def test_transition_can_be_disabled_and_is_remembered(qtbot, tmp_path):
     again.settings.flush()
 
 
-def test_pending_transition_is_replaced_and_cancelled_when_window_is_hidden(qtbot, tmp_path):
+def test_fast_navigation_switches_directly_to_the_latest_page(qtbot, tmp_path, monkeypatch):
     window = make_window(qtbot, tmp_path)
     transition = window.page_transition
     window.navigation['bolt'].click()
+    assert transition.start_timer.isActive()
+    monkeypatch.setattr(transition, 'clock', SimpleNamespace(
+        isValid=lambda: True, restart=lambda: 1, invalidate=lambda: None))
     window.navigation['weight'].click()
     assert window.stack.currentWidget() is window.pages['weight']
-    assert transition.start_timer.isActive()
+    assert not transition.start_timer.isActive()
+    assert not transition.veil.isVisible()
     assert window.navigation['weight'].isChecked()
     assert not window.navigation['bolt'].isChecked()
+    window.settings.flush()
 
+
+def test_pending_transition_is_cancelled_when_window_is_hidden(qtbot, tmp_path):
+    window = make_window(qtbot, tmp_path)
+    transition = window.page_transition
+    window.navigate('bolt')
+    assert transition.start_timer.isActive()
     window.hide()
     assert not transition.start_timer.isActive()
     assert not transition.veil.isVisible()

@@ -942,6 +942,24 @@ def test_repeated_worker_lifecycle_has_no_running_threads(window, qtbot):
     assert not any(thread.isRunning() for thread in window.findChildren(QThread))
 
 
+def test_bulk_worker_events_are_delivered_in_order_before_the_job_finishes(window, qtbot, monkeypatch):
+    page = window.pages['pdf']
+    received = []
+    finished = []
+    monkeypatch.setattr(page, 'handle_events', received.extend)
+    window.jobs.finished.connect(lambda: finished.append(len(received)))
+    events = [('phase', index) for index in range(512)]
+
+    def operation(sink, stop):
+        for event in events:
+            sink.put(event)
+
+    assert window.jobs.start(page, operation)
+    qtbot.waitUntil(lambda: bool(finished), timeout=10000)
+    assert received == events
+    assert finished == [len(events)] and not window.jobs.busy
+
+
 def test_native_thread_cleanup_keeps_job_locked_without_blocking_gui(window, qtbot, monkeypatch):
     page = window.pages['pdf']
     release = threading.Event()
