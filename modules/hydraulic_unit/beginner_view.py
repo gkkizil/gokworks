@@ -308,8 +308,8 @@ class IssueRow(QFrame):
 
 # ----------------------------------------------------------------------------- the view
 class BeginnerView(QWidget):
-    def __init__(self, owner):
-        super().__init__(); self.owner = owner; self.loading = False; self.inputs = {}; self.phase_inputs = []
+    def __init__(self, owner, parent=None):
+        super().__init__(parent); self.owner = owner; self.loading = False; self.inputs = {}; self.phase_inputs = []
         self.previous_cycle = None; self.supported = True; self.problem = None; self.step_errors = set()
         self._force_unit = 'kN'; self.cells = []
         box = QVBoxLayout(self); box.setContentsMargins(0, 0, 0, 0); box.setSpacing(8)

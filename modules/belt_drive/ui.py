@@ -168,6 +168,7 @@ class BeltDrivePage(BasePage):
                          'V ve triger kayışlarını hesaplayın, katalogdan otomatik tasarım bulun '
                          've seçenekleri karşılaştırın.')
         self.manual_result = None
+        self._manual_appearance = None
         self._ready=False
         self.nominal_options=NominalSizingOptions()
         self.catalog = None; self.catalog_key = None; self.catalog_title = ''
@@ -181,13 +182,14 @@ class BeltDrivePage(BasePage):
         self.layout.addWidget(self.tabs, 1)
         self.tabs.addTab(self.build_manual(), 'Manuel Tasarım')
         self.tabs.addTab(self.build_auto(), 'Otomatik Tasarım')
-        self.tabs.addTab(self.build_catalog(), 'Katalog ve Kaynaklar')
+        self.catalog_tab = self.build_catalog()
+        self.tabs.addTab(self.catalog_tab, 'Katalog ve Kaynaklar')
         self.tabs.addTab(self.build_compare(), 'Tasarım Karşılaştırma')
+        self.tabs.currentChanged.connect(self.tab_changed)
         self.finish_layout()
         self.manual_timer = QTimer(self); self.manual_timer.setSingleShot(True); self.manual_timer.setInterval(120)
         self.manual_timer.timeout.connect(self.calculate_manual)
         self.family_changed(); self.load_mode_changed(); self.center_mode_changed()
-        self.select_catalog(0)
         self._ready=True
         self.calculate_manual()
 
@@ -453,6 +455,7 @@ class BeltDrivePage(BasePage):
 
     def show_manual(self, r):
         self.manual_result = r
+        self._manual_appearance = self.context.appearance
         self.canvas.set_drive(r)
         timing = r.specification.belt.family == 'timing'
         self.manual_status.setText('Nominal hesap güncel. Bu sonuç güç kapasitesi, ömür veya üretim onayı değildir.')
@@ -669,6 +672,8 @@ class BeltDrivePage(BasePage):
     def basis_changed(self,*args):
         nominal=self.nominal_mode()
         tosyali=self.tosyali_mode()
+        if not nominal and self._ready:
+            self.ensure_initial_catalog()
         self.a_family.setEnabled(not tosyali)
         if tosyali:self.a_family.setCurrentIndex(self.a_family.findData('v'))
         if not nominal and self.catalog is not None:
@@ -1082,6 +1087,7 @@ class BeltDrivePage(BasePage):
         self.catalog_picker = QComboBox()
         for key, title, path in BUNDLED_CATALOGS:
             self.catalog_picker.addItem(title, key)
+        self.catalog_picker.setCurrentIndex(-1)
         self.catalog_picker.currentIndexChanged.connect(self.select_catalog)
         self.catalog_file = button('Katalog dosyası aç… (JSON/CSV)', self.open_catalog)
         self.controls += [self.catalog_picker, self.catalog_file]
@@ -1103,20 +1109,32 @@ class BeltDrivePage(BasePage):
         split.setSizes([220, 360, 200])
         return panel(split, margins=(4, 4, 4, 4))
 
-    def select_catalog(self, index):
+    def tab_changed(self, index):
+        if self.tabs.widget(index) is self.catalog_tab:
+            self.ensure_initial_catalog()
+
+    def ensure_initial_catalog(self):
+        if self.catalog_key is None:
+            if self.catalog_picker.currentIndex() == -1:
+                blocked = self.catalog_picker.blockSignals(True)
+                self.catalog_picker.setCurrentIndex(0)
+                self.catalog_picker.blockSignals(blocked)
+            self.select_catalog(self.catalog_picker.currentIndex(), activate_method=False)
+
+    def select_catalog(self, index, *, activate_method=True):
         key = self.catalog_picker.itemData(index)
         if key in ('project', 'file'):
             snapshot = getattr(self, '_extra_catalogs', {}).get(key)
             if snapshot is not None:
                 self.set_catalog(snapshot, key, self.catalog_picker.itemText(index))
-                if self._ready:self.use_catalog_mode()
+                if activate_method and self._ready:self.use_catalog_mode()
             return
         try:
             catalog = load_bundled(key)
         except (OSError, ValueError) as error:
             self.set_status(f'Katalog açılamadı: {error}', True); return
         self.set_catalog(catalog, key, self.catalog_picker.itemText(index))
-        if self._ready:self.use_catalog_mode()
+        if activate_method and self._ready:self.use_catalog_mode()
 
     def open_catalog(self):
         path, _ = QFileDialog.getOpenFileName(self, 'Kayış/kasnak kataloğu', '', 'Ürün kataloğu (*.json *.csv)')
@@ -1419,5 +1437,5 @@ class BeltDrivePage(BasePage):
     def theme_changed(self):
         for view in (self.canvas, self.auto_canvas):
             view.set_appearance(self.context.appearance)
-        if self.manual_result is not None:
+        if self.manual_result is not None and self._manual_appearance != self.context.appearance:
             self.show_manual(self.manual_result)

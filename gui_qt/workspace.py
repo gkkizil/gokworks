@@ -2,7 +2,7 @@
 
 from PySide6.QtCore import Qt, QSize, QEvent
 from PySide6.QtWidgets import (QFrame, QWidget, QVBoxLayout, QHBoxLayout,
-    QToolButton, QLineEdit, QComboBox, QSizePolicy)
+    QToolButton, QLineEdit, QComboBox, QSizePolicy, QButtonGroup)
 
 from .components import button, label, scroll
 from .icons import BrandLogo
@@ -62,6 +62,7 @@ class ModuleBrowser(QFrame):
         menu = QWidget(); groups_layout = QVBoxLayout(menu)
         groups_layout.setContentsMargins(0,0,0,0); groups_layout.setSpacing(0)
         self.groups = {}; self.buttons = {}; self.group_for_mode = {}
+        self.selection = QButtonGroup(self)
         titles = {key:title for key,title,_ in modules}
         preferences = settings.get('navigation_groups',{})
         if not isinstance(preferences,dict): preferences = {}
@@ -72,6 +73,7 @@ class ModuleBrowser(QFrame):
                 nav = button(titles[key],lambda checked=False,key=key:navigate(key))
                 nav.setProperty('nav',True); nav.setCheckable(True); nav.setIconSize(QSize(16,16))
                 nav.setAccessibleName(titles[key]); nav.setToolTip(titles[key])
+                self.selection.addButton(nav)
                 group.items.addWidget(nav); self.buttons[key] = nav; self.group_for_mode[key] = title
             group.toggle.setChecked(preferences.get(title,True) is not False)
             group.toggle.toggled.connect(lambda checked,title=title:self.remember_group(title,checked))
@@ -117,8 +119,9 @@ class ModuleBrowser(QFrame):
         if not self.collapsed:
             group = self.groups[self.group_for_mode[mode]]
             group.toggle.setChecked(True)
-        for key,control in self.buttons.items(): control.setChecked(key==mode)
-        self.menu_scroll.ensureWidgetVisible(self.buttons[mode], 0, 12)
+        selected = self.buttons[mode]
+        selected.setChecked(True)
+        self.menu_scroll.ensureWidgetVisible(selected, 0, 12)
 
     def eventFilter(self, watched, event):
         if watched is self.search and event.type() == QEvent.KeyPress:

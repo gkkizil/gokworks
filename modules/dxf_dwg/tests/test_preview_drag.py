@@ -33,3 +33,29 @@ def test_dragging_renders_frames_and_finishes_on_the_final_camera(qtbot):
     assert during >= 5, f'Sürükleme sırasında yalnız {during} kare çizildi.'
     qtbot.waitUntil(lambda: frames and frames[-1] == view.camera.yaw and not view.running, timeout=5000)
     assert not view.dragging
+
+
+def test_hidden_software_view_defers_work_and_reuses_the_current_frame(qtbot):
+    create_application([])
+    view = MeshView()
+    qtbot.addWidget(view)
+    view.resize(520, 300)
+    view.fallback()
+    view.set_mesh(ring_mesh())
+    assert not view.timer.isActive() and view.running is None
+
+    view.show()
+    qtbot.waitUntil(lambda: view.frame_generation == view.generation and view.running is None, timeout=5000)
+    frame = view.software.image.cacheKey()
+    view.hide()
+    assert not view.timer.isActive()
+    view.show()
+    assert view.software.image.cacheKey() == frame
+    assert not view.timer.isActive()
+
+    view.view('Ön')
+    assert view.timer.isActive()
+    view.hide()
+    assert not view.timer.isActive()
+    view.show()
+    qtbot.waitUntil(lambda: view.frame_generation == view.generation and view.running is None, timeout=5000)

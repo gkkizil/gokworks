@@ -3,8 +3,8 @@
 import os
 from functools import lru_cache
 from pathlib import Path
-from PySide6.QtCore import Qt, QRectF, QPointF
-from PySide6.QtGui import QIcon, QPixmap, QPainter, QColor, QPen, QPainterPath
+from PySide6.QtCore import Qt, QRectF, QPointF, QSize
+from PySide6.QtGui import QIcon, QImageReader, QPixmap, QPainter, QColor, QPen, QPainterPath
 from PySide6.QtWidgets import QWidget
 
 ASSETS = Path(__file__).resolve().parents[1] / 'assets'
@@ -142,22 +142,36 @@ def icon(name, color='#80B6F5'):
     return QIcon(pixmap)
 
 
+@lru_cache(maxsize=12)
+def _brand_logo(appearance, width):
+    reader = QImageReader(str(ASSETS / f'GOK_logo_{appearance}_UI_1024.png'))
+    size = reader.size()
+    if not size.isEmpty():
+        height = max(1, round(size.height() * width / size.width()))
+        reader.setScaledSize(QSize(width, height))
+    return QPixmap.fromImage(reader.read())
+
+
 class BrandLogo(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.appearance = 'light'
-        self.images = {key: QPixmap(str(ASSETS / f'GOK_logo_{key}_UI_1024.png')) for key in ('light', 'dark')}
         self.setFixedHeight(64)
         self.setMinimumWidth(120)
 
     def set_appearance(self, appearance):
-        self.appearance = appearance
-        self.update()
+        if appearance != self.appearance:
+            self.appearance = appearance
+            self.update()
 
     def paintEvent(self, event):
+        width = min(self.width() - 18, 164)
+        if width <= 0:
+            return
+        image = _brand_logo(self.appearance, max(1, round(width * self.devicePixelRatioF())))
+        if image.isNull():
+            return
+        height = width * image.height() / image.width()
         painter = QPainter(self)
         painter.setRenderHint(QPainter.SmoothPixmapTransform)
-        image = self.images[self.appearance]
-        width = min(self.width() - 18, 164)
-        height = width * image.height() / max(1, image.width())
         painter.drawPixmap(QRectF(8, (self.height() - height) / 2, width, height), image, QRectF(image.rect()))

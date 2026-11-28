@@ -17,7 +17,7 @@ def test_navigation_fades_in_and_never_blocks_input(qtbot, tmp_path):
     veil = window.page_transition.veil
     window.navigate('weight')
     assert window.stack.currentWidget() is window.pages['weight']   # page switches immediately
-    assert veil.isVisible() and veil.get_opacity() > .5
+    assert veil.isVisible() and 0 < veil.get_opacity() < .5
     from PySide6.QtCore import Qt
     assert veil.testAttribute(Qt.WA_TransparentForMouseEvents)
     assert veil.geometry() == window.stack.rect()
@@ -38,6 +38,23 @@ def test_transition_can_be_disabled_and_is_remembered(qtbot, tmp_path):
     again = MainWindow(tmp_path / 'settings.json'); qtbot.addWidget(again)
     assert again.page_transition.enabled is False
     again.settings.flush()
+
+
+def test_pending_transition_is_replaced_and_cancelled_when_window_is_hidden(qtbot, tmp_path):
+    window = make_window(qtbot, tmp_path)
+    transition = window.page_transition
+    window.navigation['bolt'].click()
+    window.navigation['weight'].click()
+    assert window.stack.currentWidget() is window.pages['weight']
+    assert transition.start_timer.isActive()
+    assert window.navigation['weight'].isChecked()
+    assert not window.navigation['bolt'].isChecked()
+
+    window.hide()
+    assert not transition.start_timer.isActive()
+    assert not transition.veil.isVisible()
+    assert transition.veil.get_opacity() == 0
+    window.settings.flush()
 
 
 def test_headless_runs_skip_the_animation_by_default(qtbot, tmp_path):
