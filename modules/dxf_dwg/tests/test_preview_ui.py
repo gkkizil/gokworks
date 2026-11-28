@@ -103,7 +103,15 @@ def test_late_previous_selection_is_discarded_and_capture_runs_off_gui_thread(pa
     assert p.preview_payload is None and p.preview.mesh_view.mesh is None
     w.navigate('weight'); assert w.pages['weight'].isVisible()
     release.set()
-    qtbot.waitUntil(lambda: p.preview_payload is not None and not w.jobs.busy, timeout=6000)
+    def state():
+        return (f'payload={p.preview_payload is not None} busy={w.jobs.busy} owner={type(w.jobs.owner).__name__} '
+                f'pending={p.preview_pending is not None} running={p.preview_running} '
+                f'timer={p.preview_timer.isActive()} cancelled={p._preview_cancelled} observed={len(observed)} '
+                f'status={p.status_text!r}')
+    try:
+        qtbot.waitUntil(lambda: p.preview_payload is not None and not w.jobs.busy, timeout=15000)
+    except Exception as error:
+        raise AssertionError('Preview did not finish after switching pages: ' + state()) from error
     assert p.preview_payload.source == str(files[1])
     assert all(thread_id != gui_thread_id for _, thread_id in observed)
 

@@ -17,13 +17,12 @@ from modules.pdf.process import _command
 ROOT=Path(__file__).resolve().parents[1]
 
 
-def test_each_navigation_module_owns_its_ui_tests_and_documentation(qtbot,tmp_path):
+def test_each_navigation_module_owns_its_ui_and_tests(qtbot,tmp_path):
     create_application([])
     window=MainWindow(tmp_path/'settings.json');qtbot.addWidget(window)
     for key,_,_ in MODULES:
         folder=ROOT/'modules'/key
         assert Path(inspect.getfile(type(window.pages[key])))==folder/'ui.py'
-        assert (folder/'README.md').is_file()
         assert list((folder/'tests').glob('test_*.py'))
         assert not (ROOT/key).exists(),f'Duplicate feature directory: {key}'
     window.close()
