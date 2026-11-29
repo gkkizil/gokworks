@@ -104,10 +104,13 @@ def test_late_previous_selection_is_discarded_and_capture_runs_off_gui_thread(pa
     w.navigate('weight'); assert w.pages['weight'].isVisible()
     release.set()
     def state():
-        return (f'payload={p.preview_payload is not None} busy={w.jobs.busy} owner={type(w.jobs.owner).__name__} '
-                f'pending={p.preview_pending is not None} running={p.preview_running} '
-                f'timer={p.preview_timer.isActive()} cancelled={p._preview_cancelled} observed={len(observed)} '
-                f'status={p.status_text!r}')
+        # No '=' or line breaks: the CI annotation shows this message whole.
+        return ' | '.join(f'{k}: {v}' for k, v in (
+            ('payload', p.preview_payload is not None), ('busy', w.jobs.busy),
+            ('owner', type(w.jobs.owner).__name__), ('pending', p.preview_pending is not None),
+            ('running', p.preview_running), ('timer', p.preview_timer.isActive()),
+            ('cancelled', p._preview_cancelled), ('observed', len(observed)),
+            ('generation', p.preview_generation), ('status', str(p.status_text).replace(chr(10), ' '))))
     try:
         qtbot.waitUntil(lambda: p.preview_payload is not None and not w.jobs.busy, timeout=15000)
     except Exception as error:

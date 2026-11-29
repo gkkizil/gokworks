@@ -57,3 +57,19 @@ def test_pages_show_coverage_and_pass_meaning(window):
     from types import SimpleNamespace
     press.result = SimpleNamespace(status='clear'); press.show_result_badge()
     assert press.result_badge.toolTip() == brake.PASS_MEANING
+
+
+def test_empty_message_follows_a_table_filled_while_its_tab_is_hidden(qtbot):
+    from PySide6.QtWidgets import QTabWidget, QTableView
+    from gui_qt.components import configure_view, empty_state
+    from gui_qt.models import TableModel, Column
+    tabs = QTabWidget(); qtbot.addWidget(tabs)
+    first, second = QTableView(), configure_view(QTableView())
+    model = TableModel((Column('A', 'a'),)); second.setModel(model)
+    state = empty_state(second, 'Boş')
+    tabs.addTab(first, '1'); tabs.addTab(second, '2'); tabs.show()
+    tabs.setCurrentIndex(1); qtbot.waitUntil(lambda: state.isVisible())
+    tabs.setCurrentIndex(0)
+    model.replace([dict(a=1)])                       # filled while its tab is hidden
+    tabs.setCurrentIndex(1); qtbot.wait(10)
+    assert not state.isVisible()
