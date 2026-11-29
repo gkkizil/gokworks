@@ -186,6 +186,29 @@ class Inventory:
                          profile_id=profile.id, quantity=count, length=length, description=note)
         return operation
 
+    def add_offcuts(self, section, material, length, count=1, *, location='', project='Elle giriş'):
+        """Offcuts already lying in the shop: each piece gets its own ART number. Returns (operation, numbers)."""
+        length = text(dec(length, 'Artık boyu', positive=True))
+        try:
+            count = int(str(count).strip())
+        except ValueError:
+            raise InventoryError('Adet tam sayı olmalı.') from None
+        if count <= 0: raise InventoryError('Adet en az 1 olmalı.')
+        if count > 500: raise InventoryError('Tek seferde en çok 500 artık girilebilir.')
+        profile = self.ensure_profile(section, material)
+        operation, numbers = self._operation(), []
+        with database.transaction(self.db):
+            for _ in range(count):
+                number = repo.next_number(self.db, 'ART', self.clock().year)
+                cut_id = repo.insert_offcut(self.db, number, profile.id, length, location.strip(), project, 'Elle giriş',
+                                            self._now())
+                self._record(operation, OFFCUT_CREATED, project=project, profile_id=profile.id, ref_kind='offcut',
+                             ref_id=cut_id, quantity=1, length=length,
+                             before={'status': None, 'location': None, 'length': None},
+                             after=repo.state(self.db, 'offcut', cut_id), description=f'{number} elle girildi')
+                numbers.append(number)
+        return operation, numbers
+
     # ---- reservations --------------------------------------------------------------------------
     def _parse(self, stock_id):
         kind, _, number = str(stock_id).partition(':')
