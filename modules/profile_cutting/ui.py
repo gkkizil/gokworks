@@ -350,7 +350,6 @@ class ProfileCuttingPage(BasePage):
             path = getattr(self.settings, 'path', None)
             folder = Path(path).parent if path else default_path().parent
             self._inventory = Inventory(folder/'profile_stock.db')
-            self.destroyed.connect(lambda *_, inventory=self._inventory: inventory.close())
             try:
                 summary = migrate(self.settings, self._inventory, settings_path=path)
             except Exception as error:      # never block the page on an old, damaged settings entry
@@ -359,6 +358,11 @@ class ProfileCuttingPage(BasePage):
             if summary:
                 self.set_status(describe(summary))
         return self._inventory
+
+    def release_resources(self):
+        """Close the stock database when the window closes (Windows keeps open files locked)."""
+        inventory, self._inventory = getattr(self, '_inventory', None), None
+        if inventory is not None: inventory.close()
 
     def _build_inventory_tabs(self):
         from .stock_ui import InventoryTab, LedgerTab, CatalogTab

@@ -574,6 +574,10 @@ class MainWindow(QMainWindow):
                 event.ignore()
                 return
         self.closing = True
+        for page in self.pages.loaded_values():
+            # Pages holding files open (e.g. a SQLite database) release them now, not at deleteLater.
+            release = getattr(page, 'release_resources', None)
+            if release is not None: release()
         diagnostics.record('gui_close_accepted')
         event.accept()
 

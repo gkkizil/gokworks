@@ -58,6 +58,11 @@ class Inventory:
         self.clock = clock or (lambda: datetime.now().replace(microsecond=0))
 
     def close(self):
+        try:
+            # Fold the WAL back into the database file so no -wal/-shm files stay behind.
+            self.db.execute('PRAGMA wal_checkpoint(TRUNCATE)')
+        except Exception:
+            pass
         self.db.close()
 
     # ---- helpers --------------------------------------------------------------------------

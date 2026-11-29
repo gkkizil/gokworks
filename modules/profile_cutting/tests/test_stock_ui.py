@@ -171,3 +171,19 @@ def test_workshop_sheet_and_exports(page, qtbot, monkeypatch, tmp_path):  # noqa
     from openpyxl import load_workbook
     needs = list(load_workbook(tmp_path/'n.xlsx').active.iter_rows(values_only=True))
     assert needs[0][0] == 'Neden' and any(r[0] == 'Kesim planı' for r in needs[1:])
+
+
+def test_closing_the_window_closes_the_stock_database(qtbot, tmp_path):
+    # Windows cannot delete a folder (self-check's temporary folder) while SQLite keeps the file open.
+    from gui_qt.app import MainWindow, create_application
+    create_application([])
+    w = MainWindow(tmp_path/'settings.json'); qtbot.addWidget(w); w.navigate('profile_cutting')
+    p = w.pages['profile_cutting']
+    inventory = p.inventory
+    inventory.purchase('40x40x2', 'S235JR', '6000', 1)
+    w.close()
+    assert p._inventory is None
+    import sqlite3
+    with __import__('pytest').raises(sqlite3.ProgrammingError):
+        inventory.db.execute('SELECT 1')
+    assert not list(tmp_path.glob('profile_stock.db-*'))          # no -wal / -shm left behind
