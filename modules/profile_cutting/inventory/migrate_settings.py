@@ -92,8 +92,7 @@ def _mark(inventory):
 
 def describe(summary):
     if not summary: return ''
-    text_ = (f'Stok yeni veritabanına taşındı: {summary["profiles"]} profil kartı, {summary["bars"]} tam boy çubuk, '
-             f'{summary["offcuts"]} artık (toplam {summary["length_mm"]/1000:.3f} m), {summary["history"]} eski hareket.')
+    text_ = (f'Eski stok listesi stok veritabanına taşındı: {summary["bars"]} tam boy çubuk, '
+             f'{summary["offcuts"]} artık.')
     if summary['skipped']: text_ += f' Okunamayan {summary["skipped"]} satır atlandı.'
-    if summary.get('backup'): text_ += f' Yedek: {Path(summary["backup"]).name}'
     return text_

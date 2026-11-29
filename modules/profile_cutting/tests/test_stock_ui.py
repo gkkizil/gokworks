@@ -40,7 +40,7 @@ def test_purchase_plan_reserve_cut_and_reverse_from_the_ledger(page, qtbot, monk
     assert [(r['length'], r['count'], r['location']) for r in p.stock_tab.bar_model.rows] == [('6000', 3, 'A-1')]
     assert 'kg' in p.stock_tab.kpis.cards[1].value.text()
     p.project.demands = [Demand('a', '40x40x2', 'S235JR', '1400', 5)]; p.refresh_demands()
-    assert 'Stokta: 3 çubuk' in p.stock_note.text()
+    assert '3 çubuk' in p.stock_note.text()
     p.calculate(); qtbot.waitUntil(lambda: not w.jobs.busy and p.plan is not None, timeout=8000)
     assert all(b.stock_id.startswith('bar:') for b in p.plan.bars) and 'satın alma yok' in p.plan_summary.text()
     assert p.plan_kpis.cards[0].value.text() == str(len(p.plan.bars)) and p.cut_map.groups
@@ -80,7 +80,7 @@ def test_old_settings_stock_moves_into_the_database_on_first_use(qtbot, tmp_path
     p = w.pages['profile_cutting']
     inv = p.inventory
     assert sum(b.count for b in inv.bars()) == 4 and len(inv.offcuts()) == 2
-    assert 'Stok yeni veritabanına taşındı' in p.status_text
+    assert 'stok veritabanına taşındı' in p.status_text
     assert list(tmp_path.glob('settings.json.bak-*'))
     assert len(json.loads(settings.read_text(encoding='utf-8'))[SETTINGS_KEY]) == 2     # old keys untouched
     w.close()
@@ -187,3 +187,35 @@ def test_closing_the_window_closes_the_stock_database(qtbot, tmp_path):
     with __import__('pytest').raises(sqlite3.ProgrammingError):
         inventory.db.execute('SELECT 1')
     assert not list(tmp_path.glob('profile_stock.db-*'))          # no -wal / -shm left behind
+
+
+def test_quick_entry_adds_bars_and_numbered_offcuts_with_enter(page, qtbot):  # noqa: F811
+    p, _ = page
+    p.open_stock_entry()
+    q = p.stock_tab.quick
+    assert p.tabs.currentWidget() is p.stock_tab
+    q.section.setEditText('50x50x3'); q.material.setEditText('S235JR'); q.length.setEditText('6000')
+    q.count.setValue(4); q.location.setText('R-2')
+    q.section.lineEdit().returnPressed.emit()
+    rows = p.stock_tab.bar_model.rows
+    assert [(r['profile'], r['length'], r['count'], r['location']) for r in rows] == [('50x50x3', '6000', 4, 'R-2')]
+    assert q.feedback.isVisible() and 'Eklendi: 4 × 50x50x3' in q.feedback.text()
+    assert p.stock_tab.bar_view.selectionModel().selectedRows() and '4 çubuk' in p.stock_note.text()
+    assert q.count.value() == 1
+    q.kind.setCurrentText('Artık parça'); assert q.add_button.text() == 'Artık ekle' and q.length.currentText() == ''
+    q.length.setEditText('1450'); q.count.setValue(2); q.add()
+    cuts = p.inventory.offcuts()
+    assert [c.length for c in cuts] == ['1450', '1450'] and all(c.location == 'R-2' for c in cuts)
+    assert p.stock_tab.views.currentIndex() == 1 and len(p.stock_tab.offcut_view.selectionModel().selectedRows()) == 1
+    op = p.inventory.operations()[0]['operation']
+    p.inventory.reverse(op); p.stock_changed()
+    assert p.inventory.offcuts() == []
+
+
+def test_quick_entry_explains_missing_or_bad_values_in_place(page):  # noqa: F811
+    p, _ = page
+    p.tabs.setCurrentWidget(p.stock_tab); q = p.stock_tab.quick
+    q.section.setEditText(''); q.add()
+    assert q.feedback.property('role') == 'error' and 'Profil kesitini' in q.feedback.text()
+    q.section.setEditText('40x40x2'); q.length.setEditText('abc'); q.add()
+    assert q.feedback.property('role') == 'error' and p.inventory.bars() == []

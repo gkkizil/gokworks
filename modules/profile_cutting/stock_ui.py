@@ -6,7 +6,7 @@ from PySide6.QtCore import Qt, QDate, QTimer
 from PySide6.QtGui import QColor, QPalette, QKeySequence, QShortcut
 from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QGridLayout, QTabWidget, QTableView, QSplitter,
                                QLineEdit, QComboBox, QCheckBox, QMenu, QMessageBox, QInputDialog, QFileDialog,
-                               QStyledItemDelegate, QAbstractItemView, QDateEdit, QFrame, QLabel, QSizePolicy)
+                               QStyledItemDelegate, QAbstractItemView, QDateEdit, QFrame, QLabel, QSizePolicy, QSpinBox)
 
 from gui_qt.components import (label, button, card, configure_view, fit_columns, empty_state, StableScrollArea)
 from gui_qt.models import TableModel, FilterProxy, Column
@@ -116,6 +116,121 @@ def right(value):
     return value
 
 
+COMMON_SECTIONS = ('40x40x2', '40x40x3', '30x30x2', '50x50x3', '60x60x3', '80x80x4', '40x20x2', '60x40x3',
+                   '80x40x3', '100x50x3', 'Ø42,4x2', 'Ø48,3x3', 'Ø60,3x3')
+COMMON_MATERIALS = ('S235JR', 'S355J2', 'St37', 'AISI 304', '6063-T5')
+BAR, PIECE = 'Tam boy çubuk', 'Artık parça'
+GUIDE = ('1 · Stoğa ekle: gelen çubukları ve elinizdeki artıkları yukarıdaki satırdan girin.\n'
+         '2 · Kesim planı: liste hesaplanırken önce artıklar, sonra stoktaki çubuklar kullanılır; '
+         'eksikler “satın al” olarak yazılır.\n'
+         '3 · Stoktan düş: kesim bitince Kesim planı sekmesindeki düğmeye basın; kullanılanlar düşer, '
+         'uzun artanlar numaralı artık olarak eklenir.\n\n'
+         'Her işlem Hareketler sekmesine yazılır ve oradan geri alınabilir. Bir satır seçince ayrıntısı burada görünür.')
+
+
+class QuickEntry(QFrame):
+    """One-line stock receipt: type, profile, material, length, count, location -> Enter adds it."""
+    def __init__(self, tab):
+        super().__init__()
+        self.tab = tab
+        self.setProperty('card', True); self.setObjectName('stockQuickEntry')
+        body = QVBoxLayout(self); body.setContentsMargins(12, 10, 12, 10); body.setSpacing(6)
+        head = QHBoxLayout(); head.setSpacing(8)
+        head.addWidget(label('Stoğa ekle', 'section', wrap=False))
+        head.addWidget(label('Gelen çubukları veya elinizdeki artıkları tek satırda girin; Enter ile eklenir.',
+                             'muted', wrap=False), 1)
+        body.addLayout(head)
+        grid = QGridLayout(); grid.setHorizontalSpacing(8); grid.setVerticalSpacing(2)
+        self.kind = QComboBox(); self.kind.addItems([BAR, PIECE])
+        self.section = QComboBox(); self.section.setEditable(True); self.section.setInsertPolicy(QComboBox.NoInsert)
+        self.section.lineEdit().setPlaceholderText('ör. 40x40x2')
+        self.material = QComboBox(); self.material.setEditable(True); self.material.setInsertPolicy(QComboBox.NoInsert)
+        self.length = QComboBox(); self.length.setEditable(True); self.length.setInsertPolicy(QComboBox.NoInsert)
+        self.count = QSpinBox(); self.count.setRange(1, 10000); self.count.setValue(1)
+        self.location = QLineEdit(); self.location.setPlaceholderText('ör. A-3')
+        self.add_button = button('Stoğa ekle', self.add, primary=True)
+        fields = (('Tür', self.kind, 0), ('Profil kesiti', self.section, 3), ('Malzeme', self.material, 2),
+                  ('Boy · mm', self.length, 2), ('Adet', self.count, 1), ('Konum (isteğe bağlı)', self.location, 2))
+        for column, (title, widget, stretch) in enumerate(fields):
+            caption = label(title, 'muted', wrap=False); caption.setBuddy(widget)
+            widget.setAccessibleName('Stoğa ekle: ' + title.lower())
+            grid.addWidget(caption, 0, column); grid.addWidget(widget, 1, column); grid.setColumnStretch(column, stretch)
+        grid.addWidget(self.add_button, 1, len(fields))
+        self.count.setMinimumWidth(70); self.kind.setMinimumWidth(130)
+        body.addLayout(grid)
+        self.feedback = label('', 'muted'); self.feedback.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        body.addWidget(self.feedback); self.feedback.hide()
+        self.kind.currentTextChanged.connect(self.kind_changed)
+        self.section.currentTextChanged.connect(self.suggest)
+        for line in (self.section.lineEdit(), self.material.lineEdit(), self.length.lineEdit(), self.location):
+            line.returnPressed.connect(self.add)
+        self.count.lineEdit().returnPressed.connect(self.add)
+        self.kind_changed(BAR)
+
+    def fill(self):
+        """Suggestions: catalogue first, then the current cut list, then common sizes."""
+        inv = self.tab.page.inventory
+        profiles = inv.profiles(active_only=True)
+        demands = self.tab.page.project.demands
+        for box, values, default in (
+                (self.section, [*[p.section for p in profiles], *[d.profile for d in demands], *COMMON_SECTIONS], ''),
+                (self.material, [*[p.material for p in profiles], *[d.material for d in demands], *COMMON_MATERIALS],
+                 'S235JR')):
+            current = box.currentText() or default
+            box.blockSignals(True); box.clear(); box.addItems([v for v in dict.fromkeys(values) if v])
+            box.setCurrentText(current); box.blockSignals(False)
+            completer = box.completer()
+            if completer is not None:
+                completer.setFilterMode(Qt.MatchContains); completer.setCaseSensitivity(Qt.CaseInsensitive)
+        self.suggest()
+
+    def kind_changed(self, kind):
+        bar = kind == BAR
+        self.length.lineEdit().setPlaceholderText('6000' if bar else 'ör. 1450')
+        self.length.setToolTip('Satın alınan çubuğun boyu.' if bar else
+                               'Artığın ölçülen boyu. Her artık ayrı numara (ART-yıl-sıra) alır.')
+        self.add_button.setText('Stoğa ekle' if bar else 'Artık ekle')
+        if not bar: self.length.setEditText('')
+        self.suggest()
+
+    def suggest(self, *args):
+        if self.kind.currentText() != BAR: self.length.clear(); return
+        p = self.tab.page.inventory.find_profile(self.section.currentText(), self.material.currentText())
+        lengths = list(p.purchase_lengths) if p and p.purchase_lengths else ['6000', '12000']
+        current = self.length.currentText()
+        self.length.blockSignals(True); self.length.clear(); self.length.addItems(lengths)
+        self.length.setEditText(current if current else lengths[0]); self.length.blockSignals(False)
+
+    def say(self, text, role='muted'):
+        self.feedback.setText(text); self.feedback.setProperty('role', role); self.feedback.setVisible(bool(text))
+        self.feedback.style().unpolish(self.feedback); self.feedback.style().polish(self.feedback)
+
+    def add(self):
+        inv = self.tab.page.inventory
+        section, material = self.section.currentText().strip(), self.material.currentText().strip()
+        length, count, location = self.length.currentText().strip(), self.count.value(), self.location.text().strip()
+        if not section:
+            self.say('Profil kesitini yazın, ör. 40x40x2.', 'error'); self.section.setFocus(); return
+        if not material:
+            self.say('Malzemeyi yazın, ör. S235JR.', 'error'); self.material.setFocus(); return
+        try:
+            if self.kind.currentText() == BAR:
+                inv.purchase(section, material, length or '6000', count, location=location, project='Stok girişi')
+                done = f'Eklendi: {count} × {section} {material} · {length_mm(length or "6000")} mm' + \
+                       (f' · {location}' if location else '')
+                numbers = []
+            else:
+                _, numbers = inv.add_offcuts(section, material, length, count, location=location)
+                done = f'Eklendi: {count} artık {section} {material} · {length_mm(length)} mm · ' + \
+                       (numbers[0] if len(numbers) == 1 else f'{numbers[0]} … {numbers[-1]}')
+        except (InventoryError, ValueError) as error:
+            self.say(str(error), 'error'); self.length.setFocus(); return
+        self.say(done + '  ·  Yanlışsa Hareketler sekmesinden geri alın.', 'success')
+        self.tab.changed(done + '.')
+        self.tab.reveal(section, material, length or '6000', location, numbers)
+        self.count.setValue(1); self.count.setFocus(); self.count.selectAll()
+
+
 class InventoryTab(QWidget):
     """Stok: KPI cards, filters, full bars / offcuts / reservations, detail panel and actions."""
     def __init__(self, page):
@@ -123,9 +238,10 @@ class InventoryTab(QWidget):
         self.page = page
         appearance = lambda: page.context.appearance
         body = QVBoxLayout(self); body.setContentsMargins(0, 8, 0, 0); body.setSpacing(8)
+        self.quick = QuickEntry(self); body.addWidget(self.quick)
         self.kpis = kpi_row('Stok değeri', 'Toplam ağırlık', 'Artık', 'Kritik stok', 'Rezerve', appearance=appearance)
         body.addWidget(self.kpis)
-        # Toolbar: search + filters, then actions.
+        # One toolbar: search + filters on the left, less frequent actions on the right.
         bar = QHBoxLayout(); bar.setSpacing(6)
         self.search = QLineEdit(); self.search.setPlaceholderText('Profil, malzeme, konum, artık no ara…  (Ctrl+F)')
         self.search.setClearButtonEnabled(True); self.search.setAccessibleName('Stokta ara')
@@ -134,16 +250,21 @@ class InventoryTab(QWidget):
         self.location.setAccessibleName('Konum filtresi')
         self.state = QComboBox(); self.state.addItems(['Tüm durumlar', 'Normal', 'Kritik', 'Tükendi'])
         self.state.setAccessibleName('Durum filtresi')
-        self.only_critical = QCheckBox('Sadece kritik')
-        bar.addWidget(self.search, 3); bar.addWidget(self.material, 1); bar.addWidget(self.location)
-        bar.addWidget(self.state); bar.addWidget(self.only_critical)
-        body.addLayout(bar)
-        actions = QHBoxLayout(); actions.setSpacing(6)
-        self.purchase_button = button('Satın alma girişi', self.purchase, primary=True)
+        self.only_critical = QCheckBox('Sadece kritik'); self.only_critical.hide()   # same as state = Kritik
+        self.location.hide()                     # the search box already matches locations
+        bar.addWidget(self.search, 4); bar.addWidget(self.material, 1); bar.addWidget(self.state, 1)
+        self.purchase_button = button('İrsaliyeli giriş…', self.purchase)
+        self.purchase_button.setToolTip('Tedarikçi, irsaliye no, birim maliyet ve lot ile ayrıntılı satın alma girişi.')
         self.count_button = button('Sayım…', self.count)
-        self.scrap_button = button('Hurdaya ayır', self.scrap)
-        self.transfer_button = button('Transfer…', self.transfer)
-        self.label_button = button('Etiket yazdır…', self.labels)
+        self.count_button.setToolTip('Rafta sayılan adetleri girin; farklar düzeltme hareketi olarak yazılır.')
+        self.selection_button = button('Seçili kayıt')
+        selection = QMenu(self.selection_button)
+        self.scrap_button = selection.addAction('Hurdaya ayır', self.scrap)
+        self.transfer_button = selection.addAction('Konumunu değiştir…', self.transfer)
+        selection.addSeparator()
+        self.label_button = selection.addAction('Artık etiketi yazdır…', self.labels)
+        self.selection_button.setMenu(selection)
+        self.selection_button.setToolTip('Tabloda seçili çubuk veya artık için işlemler. Artık seçiliyken Delete: hurdaya ayır.')
         self.export_button = button('Dışa aktar')
         menu = QMenu(self.export_button)
         for title, kind in (('Stok listesi…', 'stock'), ('Artık listesi…', 'offcuts'),
@@ -151,10 +272,10 @@ class InventoryTab(QWidget):
             menu.addAction(title, lambda k=kind: self.export(k))
         self.export_button.setMenu(menu)
         self.demo_button = button('Stok demosu', self.demo); self.demo_button.setToolTip('Boş stoğa örnek çubuk ve artık ekler.')
-        for b in (self.purchase_button, self.count_button, self.scrap_button, self.transfer_button, self.label_button):
-            actions.addWidget(b)
-        actions.addStretch(); actions.addWidget(self.demo_button); actions.addWidget(self.export_button)
-        body.addLayout(actions)
+        bar.addSpacing(12)
+        for b in (self.purchase_button, self.count_button, self.selection_button, self.demo_button, self.export_button):
+            bar.addWidget(b)
+        body.addLayout(bar)
         # Tables and detail panel.
         self.splitter = QSplitter(Qt.Horizontal); self.splitter.setChildrenCollapsible(False)
         self.views = QTabWidget(); self.views.setDocumentMode(True)
@@ -165,16 +286,16 @@ class InventoryTab(QWidget):
             Column('Rezerve', 'reserved'), Column('Kullanılabilir', 'available'), Column('Durum', 'state')),
             appearance, name='Tam boy stok: profil, boy, adet, konum, rezerve ve durum')
         fit_columns(self.bar_view, elastic=6, minimum=60, defaults={0: 110, 1: 80}, autofit=(2, 3, 4, 5, 7, 8, 9))
-        empty_state(self.bar_view, 'Stokta tam boy çubuk yok', 'Satın alma girişi ile gelen profilleri ekleyin; '
-                    'kesim planı önce bu çubukları kullanır.', 'profile_cutting')
+        empty_state(self.bar_view, 'Stokta tam boy çubuk yok', 'Yukarıdaki “Stoğa ekle” satırına profil, boy ve adedi '
+                    'yazıp Enter’a basın. Kesim planı önce bu çubukları kullanır.', 'profile_cutting')
         self.offcut_model, self.offcut_proxy, self.offcut_view = table((
             Column('Artık no', 'number'), Column('Profil', 'profile'), Column('Malzeme', 'material'),
             Column('Boy · mm', 'length', length_mm), Column('Konum', 'location'), Column('Kaynak proje', 'source'),
             Column('Yaş · gün', 'age'), Column('Durum', 'state')),
             appearance, name='Artıklar: artık no, boy, konum, kaynak, yaş ve durum')
         fit_columns(self.offcut_view, elastic=5, minimum=70, defaults={0: 130, 1: 110}, autofit=(3, 4, 6, 7))
-        empty_state(self.offcut_view, 'Artık yok', 'Kesim onaylandığında sınırdan uzun artanlar burada '
-                    'numaralanır (ART-yıl-sıra).')
+        empty_state(self.offcut_view, 'Artık yok', 'Stoktan düşülen her kesimde sınırdan uzun artanlar burada '
+                    'numaralanır. Elinizdeki artıkları “Stoğa ekle” satırında Tür: Artık parça seçerek girin.')
         self.reservation_model, self.reservation_proxy, self.reservation_view = table((
             Column('İş emri / proje', 'name'), Column('Tarih', 'created'), Column('Kullanıcı', 'user'),
             Column('Çubuk', 'bars'), Column('Artık', 'offcuts'), Column('Durum', 'state')),
@@ -189,12 +310,16 @@ class InventoryTab(QWidget):
         self.views.addTab(reservations, 'Rezervasyonlar')
         self.splitter.addWidget(self.views)
         self.detail = QWidget(); d = QVBoxLayout(self.detail); d.setContentsMargins(10, 0, 0, 0); d.setSpacing(6)
-        self.detail_title = label('Bir satır seçin', 'section')
-        self.detail_card = label('Seçili profilin kartı, artıkları ve son hareketleri burada görünür.', 'muted')
+        self.detail_title = label('Stok nasıl işler?', 'section')
+        self.detail_card = label(GUIDE, 'muted')
         self.detail_card.setTextInteractionFlags(Qt.TextSelectableByMouse)
         d.addWidget(self.detail_title); d.addWidget(self.detail_card)
-        d.addWidget(label('Artıklar', 'section')); self.detail_offcuts = label('—', 'muted'); d.addWidget(self.detail_offcuts)
-        d.addWidget(label('Son hareketler', 'section')); self.detail_moves = label('—', 'muted'); d.addWidget(self.detail_moves)
+        self.detail_offcuts_title = label('Artıklar', 'section'); d.addWidget(self.detail_offcuts_title)
+        self.detail_offcuts = label('—', 'muted'); d.addWidget(self.detail_offcuts)
+        self.detail_moves_title = label('Son hareketler', 'section'); d.addWidget(self.detail_moves_title)
+        self.detail_moves = label('—', 'muted'); d.addWidget(self.detail_moves)
+        for widget in (self.detail_offcuts_title, self.detail_offcuts, self.detail_moves_title, self.detail_moves):
+            widget.hide()
         d.addStretch()
         detail_scroll = StableScrollArea(); detail_scroll.setWidget(self.detail); detail_scroll.setWidgetResizable(True)
         detail_scroll.setMinimumWidth(220)
@@ -260,6 +385,7 @@ class InventoryTab(QWidget):
         k[4].set(f'{tr(t["reserved_m"] or 0, 2)} m', f'{len(res)} rezervasyon')
         self.summary.setText(f'{len(rows)} çubuk satırı · {sum(r["count"] for r in rows)} çubuk · {len(cuts)} artık')
         self.views.setTabText(1, f'Artıklar ({len(cuts)})'); self.views.setTabText(2, f'Rezervasyonlar ({len(res)})')
+        self.quick.fill()
         self.update_actions()
 
     def apply_search(self):
@@ -282,14 +408,20 @@ class InventoryTab(QWidget):
         current = self.selected(self.bar_view if self.views.currentIndex() == 0 else self.offcut_view)
         self.transfer_button.setEnabled(idle and self.views.currentIndex() in (0, 1) and bool(current))
         self.label_button.setEnabled(idle and bool(self.offcut_model.rows))
+        self.selection_button.setEnabled(any(x.isEnabled() for x in (self.scrap_button, self.transfer_button, self.label_button)))
         self.cancel_reservation_button.setEnabled(idle and bool(self.selected(self.reservation_view)))
-        for b in (self.purchase_button, self.count_button, self.export_button): b.setEnabled(idle)
+        for b in (self.purchase_button, self.count_button, self.export_button, self.quick.add_button): b.setEnabled(idle)
         self.demo_button.setVisible(not self.bar_model.rows and not self.offcut_model.rows)
 
     def show_detail(self, *args):
         view = self.bar_view if self.views.currentIndex() == 0 else self.offcut_view
         rows = self.selected(view)
-        if not rows: return
+        extras = (self.detail_offcuts_title, self.detail_offcuts, self.detail_moves_title, self.detail_moves)
+        if not rows:
+            self.detail_title.setText('Stok nasıl işler?'); self.detail_card.setText(GUIDE)
+            for widget in extras: widget.hide()
+            return
+        for widget in extras: widget.show()
         inv = self.page.inventory; p = inv.profile(rows[0]['profile_id'])
         summary = next(r for r in inv.summary() if r['profile'].id == p.id)
         self.detail_title.setText(p.name + (f' · {p.code}' if p.code else ''))
@@ -307,6 +439,24 @@ class InventoryTab(QWidget):
         moves = inv.ledger(profile_id=p.id, limit=8)
         self.detail_moves.setText('\n'.join(f'{m.time[:16].replace("T", " ")} · {m.kind} · {m.description or m.project}'
                                             for m in moves) if moves else 'Hareket yok.')
+
+    def reveal(self, section, material, length, location, numbers=()):
+        """Select the row a quick entry just created so the user sees where it went."""
+        from .stock import match_key
+        key = match_key(section, material)
+        if numbers:
+            self.views.setCurrentIndex(1); model, view = self.offcut_model, self.offcut_view
+            found = [i for i, r in enumerate(model.rows) if r['number'] in numbers]
+        else:
+            self.views.setCurrentIndex(0); model, view = self.bar_model, self.bar_view
+            try: wanted = Decimal(str(length))
+            except Exception: wanted = None
+            found = [i for i, r in enumerate(model.rows) if match_key(r['profile'], r['material']) == key
+                     and r['location'] == location and wanted is not None and Decimal(str(r['length'])) == wanted]
+        if not found: return
+        proxy = view.model()
+        index = proxy.mapFromSource(model.index(found[0], 0))
+        if index.isValid(): view.selectRow(index.row()); view.scrollTo(index)
 
     # ---- actions -----------------------------------------------------------------------------------
     def changed(self, message):
