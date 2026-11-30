@@ -170,6 +170,7 @@ class Result:
     timestamp: str
     stopped: bool = False
     timed_out: bool = False
+    production_id: str | None = None
 
 
 @dataclass

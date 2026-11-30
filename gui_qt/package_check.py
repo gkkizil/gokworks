@@ -250,6 +250,18 @@ def check(output):
         remnant_output, = nesting_dxf(remnant_project,remnant_result,Path(folder)/'Remnant-nesting-DXF')
         boundaries = ezdxf.readfile(remnant_output).modelspace().query('LWPOLYLINE[layer=="SHEET_BOUNDARY"]')
         assert len(boundaries)==2
+        from gui_qt.settings import SettingsStore
+        from modules.nesting.remnants import recover_stock
+        from modules.nesting.stock_library import StockLibrary
+        cut_library = StockLibrary(SettingsStore(Path(folder)/'cut-stock-settings.json'))
+        recovered = recover_stock(nesting_project,nesting_result,minimum_area=5000,minimum_width=40,extra_clearance=1.)
+        chosen = [sheet.id for sheet in recovered.remnants]
+        assert chosen
+        cut_library.confirm_cut(nesting_project,recovered,chosen)
+        remaining = cut_library.new_project()
+        source = nesting_project.sheets[0]
+        assert remaining.sheet(source.id).stock==source.stock-1
+        assert all(remaining.sheet(key).stock==1 for key in chosen) and cut_library.has_cut(recovered.key)
         w.pages['nesting'].project = nesting_project
         w.pages['nesting'].refresh(); w.pages['nesting'].show_result(nesting_result,nesting_totals)
         assert w.pages['nesting'].workspace.count() == 2
@@ -405,6 +417,7 @@ def check(output):
                       'hole nesting / five parts on one plate / contour cut-order CSV',
                       'nesting production marking / bundled stroke font, DXF layer and marking CSV',
                       'irregular remnant / DXF intake, void-aware stock, true area and boundary export',
+                      'confirmed cut inventory / atomic stock consumption and recovered material for the next job',
                       'nesting shared parts-and-layout workspace / document plate tabs',
                       'live press-brake tooling profiles and dimensions',
                       'press-brake workbench / native 2 mm holed L / 120 inside to 60 turn / three phases / operator PDF / no live COM',

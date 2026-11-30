@@ -119,3 +119,39 @@ def test_remnant_stock_dialog_imports_persists_and_previews_the_void(window,qtbo
                  if isinstance(item,QGraphicsPathItem) and item.zValue()==-3]
     assert boundary.path().contains(QPointF(5,-5))
     assert not boundary.path().contains(QPointF(15,-15))
+
+
+def test_completed_cut_command_requires_confirmation_and_updates_next_job(window,qtbot,monkeypatch):
+    from PySide6.QtWidgets import QCheckBox, QDialogButtonBox
+    from modules.nesting.remnant_dialog import RemnantDialog
+    from .test_recover_stock import cut_order
+
+    page = window.pages['nesting']
+    page.project,result = cut_order()
+    page.sync_forms(); page.refresh(); page.show_result(result)
+    source = page.project.sheets[0]
+    assert page.cut_stock_action.isEnabled()
+
+    def thresholds(dialog):
+        dialog.form.set_value('extra_clearance','.2')
+        dialog.submit()
+        return dialog.result()
+
+    def accept(dialog):
+        ok = dialog.findChild(QDialogButtonBox).button(QDialogButtonBox.Ok)
+        assert not ok.isEnabled() and dialog.list.count()==1
+        dialog.findChild(QCheckBox).setChecked(True)
+        assert ok.isEnabled()
+        ok.click()
+        return dialog.result()
+
+    monkeypatch.setattr(Editor,'exec',thresholds)
+    monkeypatch.setattr(RemnantDialog,'exec',accept)
+    page.cut_stock_action.trigger()
+    qtbot.waitUntil(lambda:'Kesim stoğa işlendi' in page.status_text,timeout=6000)
+    assert page.result is result and page.dxf_button.isEnabled()
+    assert not page.cut_stock_action.isEnabled()
+    next_order = page.fresh_stock_project()
+    assert next_order.sheet(source.id).stock==0
+    remnant, = [sheet for sheet in next_order.sheets if sheet.stock>0]
+    assert remnant.stock==1 and remnant.polygon.interiors

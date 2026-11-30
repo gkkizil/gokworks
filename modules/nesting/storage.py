@@ -14,8 +14,11 @@ def save_project(project, path, result=None, *, overwrite=False, stop=None, impo
     if result is not None:
         validate_result(project, result, complete=False, stop=stop)
     from modules.nesting.accounting import calculate
+    result_data = asdict(result) if result else None
+    if result_data is not None and result.production_id is None:
+        result_data.pop('production_id')
     payload = dict(format='GOKWORKS-NESTING', version=1, unit='mm', project=project.to_data(),
-                   result=asdict(result) if result else None,
+                   result=result_data,
                    accounting=calculate(project, result, complete=False, stop=stop) if result else None)
     if imports is not None:
         payload['import_sources'] = validate_imports(imports)

@@ -10,6 +10,21 @@ import pytest
 from shared.settings import save_settings
 
 
+def test_settings_store_merges_unrelated_writers_and_keeps_a_json_baseline(qapp,tmp_path):
+    from gui_qt.settings import SettingsStore
+
+    path = tmp_path/'settings.json'
+    first = SettingsStore(path)
+    second = SettingsStore(path)
+    first.set('outline',((0,0),(10,10)))
+    second.set('appearance','light')
+    assert first.flush() and second.flush()
+    first.set('outline',((0,0),(20,10)))
+    assert first.flush()
+    assert second.current('outline')==[[0,0],[20,10]]
+    assert json.loads(path.read_text())=={'outline':[[0,0],[20,10]],'appearance':'light'}
+
+
 @pytest.mark.parametrize('value',['1e309','-1e999'])
 def test_overflowing_json_number_is_backed_up_and_does_not_break_future_saves(qtbot,tmp_path,value):
     from gui_qt.settings import SettingsStore

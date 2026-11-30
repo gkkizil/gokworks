@@ -4,7 +4,7 @@ import time
 
 from . import ENGINE_VERSION
 from .layout_score import layout_score
-from .models import Result
+from .models import Result, uid
 from .search_budget import for_project
 from .validation import validate_result
 
@@ -63,6 +63,7 @@ def nest(project, *, stop=None, progress=None):
         if native_won:
             final.engine_version += f'; PackingSolver {packing_solver.REVISION[:7]}'
     final.iterations = iterations
+    final.production_id = uid()
     final.elapsed = time.monotonic()-started
     final.stopped = stop is not None and stop.is_set()
     if final.stopped: final.timed_out = False

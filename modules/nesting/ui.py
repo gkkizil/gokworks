@@ -60,6 +60,7 @@ class NestingPage(BasePage):
         self.preview_target = None; self._refreshing = False; self._syncing_sheet = False
         self.imports = []; self.sheet_totals = []; self.totals = None; self.preferred_sheet = None
         self.price_candidate = None
+        self.pending_cut = None
         self.price_timer = QTimer(self); self.price_timer.setSingleShot(True); self.price_timer.setInterval(220)
         self.price_timer.timeout.connect(self.reprice)
         self.jobs.finished.connect(lambda:self.price_timer.start() if self.price_candidate is not None else None)
@@ -258,6 +259,7 @@ class NestingPage(BasePage):
         detail_menu = QMenu(self)
         self.detail_button = detail_menu.addAction('Hesap ve maliyet ayrıntıları',self.show_calculations)
         self.verify_button = detail_menu.addAction('Yerleşimi yeniden doğrula',self.verify)
+        self.cut_stock_action = detail_menu.addAction('Kesimi stoğa işle…',self.prepare_cut_stock)
         self.details_button = button('Ayrıntılar'); self.details_button.setMenu(detail_menu); footer.addWidget(self.details_button)
         export_menu = QMenu(self)
         self.dxf_button = export_menu.addAction('Plakaları DXF olarak kaydet…',self.export_dxf)
@@ -269,7 +271,8 @@ class NestingPage(BasePage):
         self.results_toggle.setToolTip('Plaka ve parça sonuç tablolarını göster / gizle'); footer.addWidget(self.results_toggle)
         strip.addWidget(self.result_actions); layout.addWidget(self.results_strip)
         self.build_result_tables(layout)
-        self.result_controls = [self.verify_button,self.detail_button,self.dxf_button,self.excel_button,self.pdf_button]
+        self.result_controls = [self.verify_button,self.detail_button,self.cut_stock_action,self.dxf_button,
+                                self.excel_button,self.pdf_button]
         self.controls.extend(self.result_controls)
         self.bind_commands()
         self.module_status = QStatusBar(); self.module_status.setSizeGripEnabled(False)
@@ -349,6 +352,7 @@ class NestingPage(BasePage):
         self.results_toggle.toggled.connect(self.results_action.setChecked)
         report.addAction(self.detail_button); report.addSeparator()
         for item in (self.dxf_button,self.excel_button,self.pdf_button): report.addAction(item)
+        placement.addSeparator(); placement.addAction(self.cut_stock_action)
 
     def build_result_tables(self, layout):
         self.result_tabs = QTabWidget(); self.result_tabs.setMaximumHeight(172); self.result_tabs.setMinimumHeight(90)
@@ -609,6 +613,8 @@ class NestingPage(BasePage):
             if signature != self.project.placement_fingerprint(): return self.invalidate()
             snapshot = deepcopy(self.project); candidate = deepcopy(candidate); candidate.digest = snapshot.fingerprint()
             from datetime import datetime,timezone
+            from .remnants import cut_key
+            candidate.production_id = cut_key(candidate)
             candidate.timestamp = datetime.now(timezone.utc).isoformat()
             self.project.validate()
         except ValueError as error: return self.set_status(error,True)
@@ -625,6 +631,12 @@ class NestingPage(BasePage):
         for control in (self.detail_button,self.details_button,self.results_toggle): control.setEnabled(ready)
         for control in (self.verify_button,self.export_button,self.dxf_button,self.excel_button,self.pdf_button):
             control.setEnabled(complete)
+        recorded = False
+        if complete:
+            from .remnants import cut_key
+            try: recorded = self.stock_library.has_cut(cut_key(self.result))
+            except ValueError: pass  # The action can show the actionable library error.
+        self.cut_stock_action.setEnabled(complete and not recorded)
         self.export_button.setToolTip('Tüm parçalar yerleştiğinde DXF, Excel veya PDF kaydedebilirsiniz.'
                                      if not complete else 'DXF, Excel veya PDF kaydet')
         self.nest_button.setEnabled(not self.busy and bool(self.project.parts))
@@ -653,7 +665,7 @@ class NestingPage(BasePage):
     def fresh_stock_project(self):
         self.stock_load_error=''
         try:project = self.stock_library.new_project()
-        except ValueError as error:
+        except (ValueError,OSError) as error:
             self.stock_load_error=str(error)+' Kayıt korundu; geçici varsayılan stok gösteriliyor.'
             project = new_project()
         # A new GUI job explicitly starts in continuous mode. Opening a saved
@@ -976,13 +988,15 @@ class NestingPage(BasePage):
 
     def commit_sheet(self,sheet):
         self.cost_changed()
+        previous = None
         for index,current in enumerate(self.project.sheets):
             if current.id==sheet.id:
+                previous = current
                 self.project.sheets[index] = sheet
                 break
         else: self.project.sheets.append(sheet)
         self.refresh()
-        self.persist_stock(sheet=sheet)
+        self.persist_stock(sheet=sheet,previous=previous)
 
     def remove_sheet(self):
         if not self.can_start(): return
@@ -1447,6 +1461,68 @@ class NestingPage(BasePage):
             sink.put(('nest_message',f'{len(paths)} levha DXF olarak kaydedildi: {target}'))
         self.jobs.start(self,operation)
 
+    def prepare_cut_stock(self):
+        if not self.can_start() or self.result is None: return
+        if self.result.unplaced:
+            return self.set_status('Kesimi stoğa işlemek için tüm parçalar yerleşmeli.',True)
+        from .remnants import cut_key, recover_stock
+        try:
+            if self.stock_library.has_cut(cut_key(self.result),refresh=True):
+                self.update_buttons()
+                return self.set_status('Bu yerleşim stoğa işlendi.')
+        except (ValueError,OSError) as error:
+            return self.set_status(error,True)
+        def build(form):
+            form.text('minimum_area','Asgari artık alanı · mm²',5000)
+            form.text('minimum_width','Asgari kullanılabilir açıklık · mm',40)
+            form.text('extra_clearance','Ek kesim rezervi · mm',1)
+        def parse(form):
+            return {key:number(form.value(key),title) for key,title in (
+                ('minimum_area','Asgari artık alanı'),('minimum_width','Asgari kullanılabilir açıklık'),
+                ('extra_clearance','Ek kesim rezervi'))}
+        dialog = Editor(self,'Artık sacları hesapla',build,parse)
+        try:
+            if dialog.exec()!=QDialog.Accepted: return
+            settings = dialog.value
+        finally:
+            dialog.deleteLater()
+        project,result = deepcopy(self.project),deepcopy(self.result)
+        def operation(sink,stop):
+            from .dxf_import import check_cancel
+            plan = recover_stock(project,result,stop=stop,**settings)
+            check_cancel(stop)
+            sink.put(('nest_cut_stock',(plan,stop)))
+        self.jobs.start(self,operation)
+        self.set_status('Kesimden kalan sac konturları hesaplanıyor…')
+
+    def job_finished(self):
+        super().job_finished()
+        pending,self.pending_cut = self.pending_cut,None
+        if pending is not None and not pending[1].is_set():
+            QTimer.singleShot(0,lambda:self.review_cut_stock(pending[0]))
+
+    def review_cut_stock(self,plan):
+        from .remnants import cut_key
+        from .remnant_dialog import RemnantDialog
+        if (self.result is None or self.busy or self.jobs.busy
+                or plan.key!=cut_key(self.result) or plan.digest!=self.project.fingerprint()):
+            return self.set_status('Yerleşim değişti. Kesim kaydını yeniden hazırlayın.',True)
+        dialog = RemnantDialog(self,self.project,plan,self.context.appearance)
+        try:
+            if dialog.exec()!=QDialog.Accepted: return self.set_status('Kesim kaydı iptal edildi.')
+            selected = dialog.selected()
+        finally:
+            dialog.deleteLater()
+        try:
+            if self.result is None or plan.key!=cut_key(self.result):
+                raise ValueError('Yerleşim değişti. Kesim kaydını yeniden hazırlayın.')
+            self.stock_library.confirm_cut(self.project,plan,selected)
+        except (ValueError,OSError,StopIteration) as error:
+            return self.set_status(str(error),True)
+        self.update_buttons()
+        count = sum(quantity for _,quantity in plan.consumed)
+        self.set_status(f'Kesim stoğa işlendi · {count} levha kullanıldı · {len(selected)} artık sac eklendi.')
+
     def save_project(self):
         if not self.can_start(): return
         if hasattr(self,'inspector') and not self.inspector.apply_sheet(): return
@@ -1504,6 +1580,8 @@ class NestingPage(BasePage):
                                 bool(value['errors'] or value['cancelled'] or value.get('reviews')))
             elif kind == 'nest_result':
                 self.progress_timer.stop(); self.pending_progress = None; self.show_result(*value)
+            elif kind == 'nest_cut_stock':
+                self.pending_cut = value
             elif kind == 'nest_stock_outline':
                 self.set_status(f'{value.name} · {fmt(value.area/1_000_000,4)} m² artık sac eklendi.')
                 self.commit_sheet(value)

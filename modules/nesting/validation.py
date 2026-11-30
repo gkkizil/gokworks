@@ -2,6 +2,7 @@
 
 from collections import Counter, defaultdict
 import math
+import re
 
 from shapely import affinity
 from shapely.geometry import box
@@ -16,6 +17,9 @@ def validate_result(project, result, *, complete=True, stop=None):
     project.validate()
     if any(type(getattr(result,key)) is not bool for key in ('stopped','timed_out')):
         raise ValueError('Yerleşim durdurma ve süre bilgisi doğru/yanlış olmalı.')
+    if result.production_id is not None and (not isinstance(result.production_id,str)
+            or not re.fullmatch('[0-9a-f]{32}',result.production_id)):
+        raise ValueError('Kesim fişi kimliği geçersiz.')
     if result.digest != project.fingerprint():
         raise ValueError('Ayarlar veya parçalar değişti. Yeniden otomatik yerleşim yapın.')
     if complete and result.unplaced:
