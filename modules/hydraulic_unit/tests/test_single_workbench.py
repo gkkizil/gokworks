@@ -7,6 +7,7 @@ from PySide6.QtWidgets import QFileDialog
 
 from gui_qt import projects
 from modules.hydraulic_unit.core.models import Project
+from modules.hydraulic_unit.core.service import calculate_project
 from modules.hydraulic_unit.serialization import load, save
 from modules.hydraulic_unit.view_parts import show, text_number
 
@@ -46,6 +47,22 @@ def test_save_from_unsaved_dialog_calculates_the_draft_before_continuing(page, t
     assert page.project.cylinders[0].bore == .063 and not page.has_unsaved_changes()
 
 
+def test_invalid_recovery_does_not_detach_or_dirty_the_open_project(page, tmp_path):
+    saved = tmp_path/'asıl.gwhyd'
+    save(page.project, saved)
+    page.load_path(saved)
+    project = page.project
+    result = page.result
+    broken = tmp_path/'bozuk.gwhyd'
+    broken.write_text('{broken', encoding='utf-8')
+
+    with pytest.raises(ValueError):
+        page.restore_recovery(broken)
+
+    assert page.path == saved and page.project == project and page.result == result
+    assert not page.has_unsaved_changes()
+
+
 def test_advanced_pump_input_and_uncalculated_stroke_keep_both_values(page):
     edit(page, stroke='400')
     page.open_detailed(2)
@@ -80,6 +97,27 @@ def test_project_units_and_name_do_not_rewrite_a_speed_based_movement(page, tmp_
     page.quick.calculate()
 
     assert page.project == replace(saved, name='Pres 2', display_units='us')
+
+
+def test_opening_and_recalculating_keep_exact_unedited_pipe_loss_coefficients(page, tmp_path):
+    zeta = (0.12345678912345, 1.23456789987654)
+    source = replace(page.project, pipe=replace(page.project.pipe, zeta=zeta))
+    path = tmp_path/'detayli-kayip.gwhyd'
+    save(source, path)
+    page.load_path(path)
+
+    assert page.project == source
+    assert page.result.input_fingerprint == calculate_project(source).input_fingerprint
+    page.units.setCurrentIndex(page.units.findData('us'))
+    page.quick.calculate()
+    assert page.project.pipe.zeta == zeta
+    assert load(path) == source
+
+    field = page.fields['pipe.zeta'][0]
+    field.setText('0,75; 2')
+    field.textEdited.emit(field.text())
+    page.quick.calculate()
+    assert page.project.pipe.zeta == (0.75, 2.0)
 
 
 def test_detail_section_preserves_independent_cylinder_check_inputs(page):
