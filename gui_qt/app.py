@@ -676,8 +676,16 @@ def main():
     app = create_application()
     app.lastWindowClosed.connect(lambda: diagnostics.record('gui_last_window_closed'))
     app.aboutToQuit.connect(lambda: diagnostics.record('gui_about_to_quit'))
+    # Small frameless window while the main window builds; replaces the EXE's unpacking image.
+    from .splash import SplashWindow, close_boot_splash, short_version
+    splash = SplashWindow(version=short_version())
+    splash.show(); splash.step('Arayüz hazırlanıyor…', 0.35)
+    close_boot_splash()
+    app.processEvents()
     window = MainWindow()
+    splash.step('Açılıyor…', 1.0)
     window.show()
+    splash.close()
     diagnostics.record('gui_ready')
     result = app.exec()
     diagnostics.record(f'gui_event_loop_returned code={result}')
