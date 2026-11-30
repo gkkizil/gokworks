@@ -138,11 +138,16 @@ def test_old_nfp_hashes_and_sparrow_project_results_round_trip(tmp_path):
     for part in legacy['parts']:
         part.pop('marking')
         part.pop('source_marking')
+    for sheet in legacy['sheets']:
+        sheet.pop('geometry')
+        sheet.pop('geometry_error')
     expected=hashlib.sha256(json.dumps(legacy,ensure_ascii=False,sort_keys=True,allow_nan=False).encode()).hexdigest()
     assert p.fingerprint()==expected
     path=tmp_path/'old.goknest.json'
     save_project(p,path)
-    data=json.loads(path.read_text()); data['project']['options'].pop('engine')
+    data=json.loads(path.read_text())
+    assert data['project']['sheets']==legacy['sheets']
+    data['project']=legacy
     path.write_text(json.dumps(data)); old,_=load_project(path)
     assert old.fingerprint()==expected and old.options.engine=='GOKWORKS NFP'
     old.options.engine='Sparrow'; assert old.fingerprint()!=expected
