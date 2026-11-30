@@ -42,7 +42,9 @@ def test_native_windows_renderer_shows_real_mesh_and_open_hole(qtbot):
     from gui_qt.theme import COLORS
     widget = MeshView(); qtbot.addWidget(widget); widget.resize(600, 400)
     frames = []; widget.frameReady.connect(lambda: frames.append(True))
-    widget.set_mesh(ring_mesh()); widget.view('Ön'); widget.show()
+    widget.show()
+    assert widget.hardware is None and not widget.context_timer.isActive()
+    widget.set_mesh(ring_mesh()); widget.view('Ön')
     for appearance in ('dark', 'light'):
         canvas = QColor(COLORS[appearance]['canvas'])
         if canvas != widget.background:

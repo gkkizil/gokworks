@@ -207,6 +207,7 @@ class HydraulicPage(BasePage):
                          'Silindir ölçülerini ve yapılacak hareketleri girin; motor, pompa ve soğutma ihtiyacını öğrenin.')
         self.project = self.restore_project()
         self.result = None; self.pdf_job = None; self.loading = False; self.path = None
+        self._result_appearance = None
         self.fields = {}; self.invalid_widgets = []; self.advanced_sections = {}
         self.problem_field = None
         self.open_button = self.action('Proje aç…', self.open_project)
@@ -246,7 +247,7 @@ class HydraulicPage(BasePage):
         self.splitter = QSplitter(Qt.Horizontal, self); self.splitter.setChildrenCollapsible(False)
         self.layout.addWidget(self.splitter, 1)
         self.input_stack=QStackedWidget(self.splitter); self.splitter.addWidget(self.input_stack)
-        self.simple=BeginnerView(self); self.input_stack.addWidget(self.simple)
+        self.simple=BeginnerView(self,self.input_stack); self.input_stack.addWidget(self.simple)
         self.tabs = QTabWidget(self.input_stack); self.tabs.setDocumentMode(True); self.input_stack.addWidget(self.tabs)
         self.tabs.addTab(self.build_cylinders(), 'Silindirler')
         self.tabs.addTab(self.build_phases(), 'Çevrim')
@@ -256,7 +257,7 @@ class HydraulicPage(BasePage):
         self.tabs.addTab(self.form_tab(('accumulator', 'Akümülatör'), result_key='accumulator'), 'Akümülatör')
         self.tabs.addTab(self.build_results(), 'Rapor')
         self.tabs.currentChanged.connect(self.update_step)
-        self.quick=PracticalView(self);self.input_stack.addWidget(self.quick)
+        self.quick=PracticalView(self,self.input_stack);self.input_stack.addWidget(self.quick)
         self.summary_panel=self.build_summary()
         self.splitter.addWidget(self.summary_panel)
         self.splitter.setStretchFactor(0, 3); self.splitter.setStretchFactor(1, 1); self.splitter.setSizes([900, 360])
@@ -960,6 +961,7 @@ class HydraulicPage(BasePage):
             ('En düşük basınç · bar (gösterge)', convert(a['minimum_absolute']-p.accumulator.atmospheric_pressure,'Pa','bar')),
             ('En yüksek basınç · bar (gösterge)', convert(a['maximum_absolute']-p.accumulator.atmospheric_pressure,'Pa','bar'))])
         self.assumptions.setText('\n'.join('• ' + text for text in r.assumptions))
+        self._result_appearance = self.context.appearance
         self.refresh_actions()
         self.set_status('Hesap güncel · ' + ('kritik kontrol yok' if r.feasible else 'kritik uyarılar var'),
                         tone='success' if r.feasible else 'warning')
@@ -1217,5 +1219,5 @@ class HydraulicPage(BasePage):
             self.simple.apply_theme()
         for chart in getattr(self, 'charts', {}).values():
             chart.appearance = self.context.appearance; chart.update()
-        if self.result is not None:
+        if self.result is not None and self._result_appearance != self.context.appearance:
             self.show_result()

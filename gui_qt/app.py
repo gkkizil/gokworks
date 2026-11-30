@@ -183,8 +183,12 @@ class MainWindow(QMainWindow):
         page = getattr(import_module(module), class_name)(self)
         page.statusChanged.connect(lambda text, error, page=page: self.page_status(page, text, error))
         page.progressChanged.connect(self.set_progress)
+        # Qt toggles updates recursively on the stack during a page switch.
+        # Keep parked pages explicitly disabled so that traversal stops at
+        # their roots. Their models and background jobs continue to run.
+        if self.stack.count():
+            page.setUpdatesEnabled(False)
         self.stack.addWidget(page)
-        page.refresh_command_icons()
         page.theme_changed()
         if page.project_title:
             page.mark_project_saved()      # a freshly opened tool has nothing unsaved
@@ -287,27 +291,36 @@ class MainWindow(QMainWindow):
     def navigate(self, mode):
         if mode not in self.pages:
             return
-        changed = getattr(self, 'mode', None) not in (None, mode)
+        previous = getattr(self, 'mode', None)
+        page = self.pages[mode]
+        outgoing = self.stack.currentWidget()
+        if outgoing is not None and outgoing is not page:
+            outgoing.setUpdatesEnabled(False)
         self.mode = mode
-        self.stack.setCurrentWidget(self.pages[mode])
-        if changed:
-            self.page_transition.play(COLORS[self.appearance]['bg'])
-        for key, nav in self.navigation.items():
-            nav.setChecked(key == mode)
+        self.stack.setCurrentWidget(page)
+        if not page.updatesEnabled():
+            page.setUpdatesEnabled(True)
         self.settings.set('mode', mode)
         if self.browser.buttons[mode].isHidden() and self.browser.search.text():self.browser.search.clear()
         self.browser.activate(mode)
-        for key,nav in self.navigation.items():nav.setIcon(icon(key,COLORS[self.appearance]['accent' if key==mode else 'muted']))
+        colors = COLORS[self.appearance]
+        if previous != mode:
+            if previous is not None:
+                self.navigation[previous].setIcon(icon(previous, colors['muted']))
+            self.navigation[mode].setIcon(icon(mode, colors['accent']))
         self.update_inspector()
         owner = self.jobs.owner
-        page = owner if owner in self.pages.loaded_values() else self.pages[mode]
-        self.show_status(page.status_text,page.status.property('role')=='error')
+        status_page = owner if owner in self.pages.loaded_values() else page
+        self.page_status(status_page, status_page.status_text, status_page.status.property('role') == 'error')
+        if previous is not None and previous != mode:
+            self.page_transition.play(colors['bg'])
 
     def set_theme(self, appearance):
         if appearance not in COLORS:
             return
         if appearance == self.appearance and getattr(self,'_theme_applied',False):
             return
+        self.page_transition.stop()
         self.appearance = appearance
         if hasattr(self,'theme_picker'):
             blocked = self.theme_picker.blockSignals(True)

@@ -63,6 +63,17 @@ def digest(value):
     return hashlib.sha256(json.dumps(value,sort_keys=True,allow_nan=False).encode()).hexdigest()
 
 
+def idle_cpu_percent(milliseconds):
+    from PySide6.QtCore import QEventLoop, QTimer
+
+    clock = time.perf_counter()
+    cpu = time.process_time()
+    loop = QEventLoop()
+    QTimer.singleShot(milliseconds, loop.quit)
+    loop.exec()
+    return 100 * (time.process_time() - cpu) / (time.perf_counter() - clock)
+
+
 def startup(root, folder):
     start=time.perf_counter();cpu=time.process_time();before=resources()
     from solidworks.runtime import configure_libraries
@@ -81,23 +92,28 @@ def startup(root, folder):
     if os.environ.get('GOKWORKS_PERF_TRACE'):
         import tracemalloc
         data['python_heap_ready']=tracemalloc.get_traced_memory()
-    cpu=time.process_time();started=time.perf_counter()
-    loop=QEventLoop();QTimer.singleShot(1000,loop.quit);loop.exec()
-    data['idle_cpu_percent']=100*(time.process_time()-cpu)/(time.perf_counter()-started)
+    data['idle_cpu_percent'] = idle_cpu_percent(2000)
     first={}
     for key,_,_ in MODULES:
         started=time.perf_counter();window.navigate(key);app.processEvents();first[key]=time.perf_counter()-started
     data['first_navigation_s']=first;data['resources_all_modules']=resources()
     import gc
     gc.collect();data['rss_before_cycles']=resources()['rss'];warm=[]
+    cpu = time.process_time()
     for _ in range(5):
         for key,_,_ in MODULES:
             started=time.perf_counter();window.navigate(key);app.processEvents();warm.append(time.perf_counter()-started)
+    data['warm_navigation_cpu_s'] = time.process_time() - cpu
+    data['warm_navigation_p95_s'] = statistics.quantiles(warm, n=20, method='inclusive')[18]
     gc.collect();QCoreApplication.sendPostedEvents(None,QEvent.DeferredDelete)
     data['warm_navigation_median_s']=statistics.median(warm);data['warm_navigation_max_s']=max(warm)
     data['rss_after_cycles']=resources()['rss']
     if os.environ.get('GOKWORKS_PERF_TRACE'):
         data['python_heap_after_cycles']=tracemalloc.get_traced_memory()
+    loop = QEventLoop()
+    QTimer.singleShot(300, loop.quit)
+    loop.exec()
+    data['idle_all_modules_cpu_percent'] = idle_cpu_percent(2000)
     # Real JobManager/Qt queued delivery with a cooperative long task.
     import threading
     page=window.pages['pdf'];ticks=[];timer=QTimer();timer.setInterval(10)

@@ -9,20 +9,15 @@ import re
 
 from modules.dxf_dwg import exporter as sw
 from solidworks.connection import connect_to_solidworks
-from modules.naming import native
+from modules.naming import CAD_TYPES, Cancelled, native
 
 pythoncom, win32com = sw.pythoncom, sw.win32com
-CAD_TYPES = {'.sldprt': 'Parça', '.sldasm': 'Montaj', '.slddrw': 'Teknik resim'}
 REPORT_NAME = 'GOKWORKS-isimlendirme.json'
 # Both documented interfaces are dual (derive from IDispatch). Preserve the
 # requested interface pointer instead of asking the object for its default
 # IDispatch, which can expose a different Automation view.
 MODEL_EXTENSION_IID = '{99F4D4AF-F268-4EE1-8C55-041F7BECF879}'
 PACK_AND_GO_IID = '{A30DE102-5568-4A39-B7CA-D26B526D293A}'
-
-
-class Cancelled(Exception):
-    pass
 
 
 class NameCollision(ValueError):

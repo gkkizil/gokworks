@@ -401,6 +401,7 @@ class MeshView(QWidget):
         self.auto_fit = True
         self.pool = QThreadPool(self); self.pool.setMaxThreadCount(1)
         self.generation = 0; self.running = None; self.pending = False
+        self.frame_generation = -1
         # Mesh/canvas identity: a frame of the same part and canvas may be
         # shown while dragging even if the camera has moved on since.
         self.scene_generation = 0; self.dragging = False; self.context_checks = 0
@@ -408,18 +409,17 @@ class MeshView(QWidget):
         self.software.background = self.background
         self.stack = QStackedLayout(self); self.stack.setContentsMargins(0, 0, 0, 0)
         self.stack.addWidget(self.software)
+        self.software.setAttribute(Qt.WA_TransparentForMouseEvents)
         self.hardware = None
-        if QApplication.platformName() not in ('offscreen', 'minimal'):
-            self.hardware = gl_canvas(self)
-            self.hardware.failed.connect(self.fallback, Qt.QueuedConnection)
-            self.stack.addWidget(self.hardware); self.stack.setCurrentWidget(self.hardware)
-        # Child canvases paint only; all interaction is handled by this wrapper.
-        for canvas in (self.software, self.hardware):
-            if canvas: canvas.setAttribute(Qt.WA_TransparentForMouseEvents)
+        self.hardware_allowed = QApplication.platformName() not in ('offscreen', 'minimal')
         self.overlay = Overlay(self); self.overlay.raise_()
         self.setMouseTracking(True)
         self.timer = QTimer(self); self.timer.setSingleShot(True); self.timer.setInterval(35)
         self.timer.timeout.connect(self.render)
+        self.context_timer = QTimer(self)
+        self.context_timer.setSingleShot(True)
+        self.context_timer.setInterval(150)
+        self.context_timer.timeout.connect(self.check_context)
         # A slot bound to this QWidget is disconnected during its teardown.
         # Capture only the stop token so cancellation happens before Qt waits
         # for the child thread pool to finish.
@@ -451,6 +451,8 @@ class MeshView(QWidget):
 
     @Slot(str)
     def fallback(self, message=''):
+        self.hardware_allowed = False
+        self.context_timer.stop()
         if message:
             self.setToolTip(TIP + '\n' + message)
         self.stack.setCurrentWidget(self.software)
@@ -463,17 +465,22 @@ class MeshView(QWidget):
         self.mesh = mesh
         self.generation += 1; self.scene_generation += 1
         self.software.image = QImage(); self.software.update()
+        if self.isVisible():
+            self.prepare_hardware()
         if self.hardware: self.hardware.dirty = True; self.hardware.update()
         self.overlay.update()
         self.cancel_render()
         self.auto_fit = True
         self.fit_camera()
-        self.timer.start()
+        if self.can_render():
+            self.timer.start()
 
     def changed(self):
         self.generation += 1
         self.overlay.update()
         if self.hardware: self.hardware.update()
+        if not self.can_render():
+            return
         if self.dragging:
             # CPU fallback while dragging: let the running frame finish and
             # render at most every timer interval, instead of restarting the
@@ -507,7 +514,7 @@ class MeshView(QWidget):
             self.camera.zoom = min(50., max(.05, .88/extent))
 
     def render(self):
-        if self.mesh is None or self.stack.currentWidget() is self.hardware:
+        if not self.can_render():
             return
         if self.running:
             self.pending = True
@@ -525,12 +532,20 @@ class MeshView(QWidget):
         self._render_state[0] = task.stop
         self.pool.start(task)
 
+    def can_render(self):
+        return (self.isVisible() and self.mesh is not None
+                and self.stack.currentWidget() is self.software)
+
     @Slot(int, object)
     def rendered(self, generation, image):
         task, self.running = self.running, None
         self._render_state[0] = None
+        if not self.can_render():
+            self.pending = False
+            return
         same_scene = task is not None and getattr(task, 'scene_generation', None) == self.scene_generation
         if image is not None and (generation == self.generation or (self.dragging and same_scene)):
+            self.frame_generation = generation
             self.software.image = image; self.software.update(); self.frameReady.emit()
         if self.pending or generation != self.generation:
             self.pending = False; self.timer.start()
@@ -543,8 +558,33 @@ class MeshView(QWidget):
 
     def showEvent(self, event):
         super().showEvent(event)
-        if self.hardware:
-            QTimer.singleShot(150, self.check_context)
+        self.prepare_hardware()
+        if (self.hardware is not None and self.hardware is self.stack.currentWidget()
+                and not self.hardware.isValid()):
+            self.context_timer.start()
+        elif self.can_render() and self.frame_generation != self.generation:
+            self.timer.start()
+
+    def hideEvent(self, event):
+        self.context_timer.stop()
+        self.context_checks = 0
+        self.timer.stop()
+        self.pending = self.dragging = False
+        self.cancel_render()
+        super().hideEvent(event)
+
+    def prepare_hardware(self):
+        if not self.hardware_allowed or self.hardware is not None or self.mesh is None:
+            return
+        # A blank or hidden preview uses the lightweight canvas. Initialize a
+        # native context only when there is actual 3D geometry to show.
+        self.hardware = gl_canvas(self)
+        self.hardware.setAttribute(Qt.WA_TransparentForMouseEvents)
+        self.hardware.failed.connect(self.fallback, Qt.QueuedConnection)
+        self.stack.addWidget(self.hardware)
+        self.stack.setCurrentWidget(self.hardware)
+        self.overlay.raise_()
+        self.context_timer.start()
 
     def check_context(self):
         if not self.hardware or self.stack.currentWidget() is not self.hardware or self.hardware.isValid():
@@ -558,7 +598,7 @@ class MeshView(QWidget):
         if self.context_checks < 10:
             self.context_checks += 1
             self.hardware.update()
-            QTimer.singleShot(150, self.check_context)
+            self.context_timer.start()
             return
         self.fallback('OpenGL bağlamı oluşturulamadı; yazılımsal görüntüleyici etkin.')
 

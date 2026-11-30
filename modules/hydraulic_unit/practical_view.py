@@ -115,8 +115,8 @@ class Metric(ResultCard):
 
 
 class PracticalView(QWidget):
-    def __init__(self, owner):
-        super().__init__(); self.owner = owner; self.inputs = {}; self.pending = False; self.ready = False
+    def __init__(self, owner, parent=None):
+        super().__init__(parent); self.owner = owner; self.inputs = {}; self.pending = False; self.ready = False
         self.allowed = False; self._force_unit = 'tonf'
         self.reveal_timer = QTimer(self); self.reveal_timer.setSingleShot(True)
         self.reveal_timer.timeout.connect(self.reveal_result)

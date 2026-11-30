@@ -130,7 +130,7 @@ def test_api_scan_failure_cannot_leave_previous_assembly_ready_to_save(page, qtb
     def failed_scan(sink, stop, **kwargs):
         assert kwargs['operation'] == 'scan' and kwargs['source_path'] is None
         sink.put(('naming_done', dict(state='error', error='GetDocumentNames: test failure')))
-    monkeypatch.setattr('modules.naming.ui.engine.worker', failed_scan)
+    monkeypatch.setattr('modules.naming.exporter.worker', failed_scan)
     p.read_active()
     qtbot.waitUntil(lambda: not w.jobs.busy)
     assert p.snapshot is None and not p.entries and not visible_sources(p)
@@ -165,7 +165,7 @@ def test_scan_still_locks_the_rules(page, qtbot, tmp_path, monkeypatch):
     p, w = page
     import threading
     release = threading.Event()
-    monkeypatch.setattr('modules.naming.ui.engine.worker', lambda sink, stop, **kw: release.wait(5))
+    monkeypatch.setattr('modules.naming.exporter.worker', lambda sink, stop, **kw: release.wait(5))
     p.read_active(); qtbot.waitUntil(lambda: w.jobs.busy)
     assert not p.rules_panel.isEnabled()
     release.set(); qtbot.waitUntil(lambda: not w.jobs.busy)

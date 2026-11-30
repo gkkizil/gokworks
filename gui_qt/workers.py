@@ -149,6 +149,8 @@ class JobManager(QObject):
         finally:
             if self._events:
                 self.delivery_timer.start()
+            elif self._joining and not self.join_timer.isActive():
+                self._finished()
 
     def cancel(self):
         if self.stop is not None:
@@ -174,8 +176,9 @@ class JobManager(QObject):
             return
         self.join_timer.stop()
         if self._events or self.delivery_timer.isActive():
+            # The native thread is done. The last delivery will finish the
+            # job; there is no need to poll while queued events drain.
             self._joining = True
-            self.join_timer.start()
             return
         self._joining = False
         diagnostics.record('qt_job_native_joined')

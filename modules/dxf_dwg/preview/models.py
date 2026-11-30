@@ -2,6 +2,18 @@
 
 from collections import OrderedDict
 from dataclasses import dataclass
+from pathlib import Path
+
+from modules.cad_converter.api import ApiError
+
+
+def file_stamp(path):
+    """Read the source revision without loading the CAD preview engine."""
+    try:
+        info = Path(path).stat()
+    except OSError as error:
+        raise ApiError('Kaynak parça bulunamadı veya okunamıyor: ' + Path(path).name) from error
+    return info.st_size, info.st_mtime_ns
 
 
 @dataclass(frozen=True)
