@@ -10,7 +10,7 @@ import pytest
 
 ROOT=Path(__file__).resolve().parents[1]
 PROBE=r'''
-import json,runpy,subprocess,sys
+import contextlib,io,json,runpy,subprocess,sys,types
 from pathlib import Path
 builder=Path(sys.argv[1]);mode=sys.argv[2]
 # Direct Python script execution searches the script directory, not its parent.
@@ -23,6 +23,7 @@ main.__globals__['collect_licenses']=lambda:None
 # The pinned LibreDWG download and its Windows end-to-end check are build steps, not entry wiring.
 main.__globals__['fetch_libredwg']=lambda:Path('vendor-libredwg')
 main.__globals__['verify_libredwg']=lambda target:None
+sys.modules['fetch_packingsolver']=types.SimpleNamespace(fetch_packingsolver=lambda:None)
 sys.platform='win32'
 sys.argv=[str(builder)]+(['--onedir'] if mode=='onedir' else [])
 class CapturedBuild(Exception):pass
@@ -31,7 +32,9 @@ def capture(command,**kwargs):
     calls.append(command)
     raise CapturedBuild()
 subprocess.run=capture
-try:main()
+try:
+    with contextlib.redirect_stdout(io.StringIO()):
+        main()
 except CapturedBuild:pass
 assert len(calls)==1 and calls[0][1:3]==['-m','PyInstaller']
 assert '--'+mode in calls[0]
