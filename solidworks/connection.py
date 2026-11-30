@@ -5,22 +5,21 @@ sürüm kuruluysa ya da kayıt eski kaldıysa açık oturum (ör. 2023 = sürüm
 bulunamaz (MK_E_UNAVAILABLE, -2147221021). Bu yüzden sırayla:
 
 1. sürümsüz ProgID,
-2. sürümlü ProgID'ler (SldWorks.Application.40 … .20),
-3. Running Object Table'da CLSID'i bir SldWorks.Application ProgID'ine ait her kayıt
+2. Running Object Table'da CLSID'i bir SldWorks.Application(.NN) ProgID'ine ait her kayıt
 
 denenir. Hiçbiri yoksa neden kullanıcıya açıkça söylenir: SolidWorks kapalı, hâlâ açılıyor
 ya da biri yönetici olarak çalıştığı için Windows iki programı birbirinden ayırıyor.
 """
 
 PROGID = 'SldWorks.Application'
-VERSIONS = range(40, 19, -1)          # 2032 … 2012; 2023 = 31, 2025 = 33
 
 
 def connect_to_solidworks(*, raw=False):
     """Çalışan SolidWorks oturumuna bağlan."""
     try:
-        import pythoncom
-        if not raw:
+        if raw:
+            import pythoncom
+        else:
             import win32com.client
     except ImportError as error:
         raise RuntimeError(
@@ -28,21 +27,25 @@ def connect_to_solidworks(*, raw=False):
             "PyCharm terminalinde .venv\\Scripts\\python.exe -m pip install pywin32 komutunu çalıştırın."
         ) from error
 
-    first_error = None
-    for progid in (PROGID, *(f'{PROGID}.{v}' for v in VERSIONS)):
-        try:
-            active = pythoncom.GetActiveObject(progid)
-        except Exception as error:          # not registered or not running under this name
-            first_error = first_error or error
-            continue
-        return _wrap(active, raw)
     try:
+        if raw:
+            # Avoid win32com's automatic MakePy/type-info wrapping for callers
+            # that invoke the published dual interfaces explicitly.
+            return pythoncom.GetActiveObject(PROGID).QueryInterface(pythoncom.IID_IDispatch)
+        return win32com.client.GetActiveObject(PROGID)
+    except Exception as error:
+        first_error = error
+    # The generic ProgID may name another installed version: any running SolidWorks class.
+    try:
+        import pythoncom
         active = _from_running_object_table(pythoncom)
     except Exception:
         active = None
     if active is not None:
         return _wrap(active, raw)
-    raise RuntimeError(diagnose() + '\n' + str(first_error))
+    raise RuntimeError(
+        'SolidWorks açık değil veya oturuma bağlanılamadı. ' + diagnose() + '\n' + str(first_error)
+    ) from first_error
 
 
 def _wrap(active, raw):
@@ -87,7 +90,7 @@ def diagnose():
     """One sentence the user can act on."""
     pids = _solidworks_pids()
     if not pids:
-        return 'SolidWorks açık değil. SolidWorks\'ü açın, açılış tamamlanınca tekrar deneyin.'
+        return 'SolidWorks çalışmıyor; açın ve açılış tamamlanınca tekrar deneyin.'
     self_elevated, other_elevated = _is_elevated(), _process_elevated(pids[0])
     if other_elevated is not None and other_elevated != self_elevated:
         who = 'SolidWorks yönetici olarak, GOKWORKS normal' if other_elevated else 'GOKWORKS yönetici olarak, SolidWorks normal'

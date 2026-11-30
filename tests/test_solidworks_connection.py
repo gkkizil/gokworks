@@ -42,8 +42,8 @@ def fake_pythoncom(monkeypatch, available, rot=()):
     return module
 
 
-def test_versioned_progid_is_used_when_the_generic_one_points_elsewhere(monkeypatch):
-    fake_pythoncom(monkeypatch, {'SldWorks.Application.31'})          # SolidWorks 2023 running
+def test_generic_progid_is_tried_first(monkeypatch):
+    fake_pythoncom(monkeypatch, {'SldWorks.Application'})
     assert connection.connect_to_solidworks(raw=True) == 'dispatch'
 
 
@@ -55,7 +55,7 @@ def test_running_object_table_finds_any_solidworks_class(monkeypatch):
 
 
 @pytest.mark.parametrize('pids, self_admin, other_admin, expected', [
-    ([], False, None, 'SolidWorks açık değil'),
+    ([], False, None, 'SolidWorks çalışmıyor'),
     ([42], False, True, 'SolidWorks yönetici olarak, GOKWORKS normal'),
     ([42], True, False, 'GOKWORKS yönetici olarak, SolidWorks normal'),
     ([42], False, False, 'bağlantıyı kabul etmedi'),

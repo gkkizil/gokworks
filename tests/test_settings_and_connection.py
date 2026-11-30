@@ -91,7 +91,9 @@ class ConnectionTests(unittest.TestCase):
         get_active.assert_called_once_with('SldWorks.Application')
 
     def test_inactive_session_reports_actionable_error(self):
-        with self.stub_modules(Mock(side_effect=RuntimeError('COM unavailable'))):
+        # No running-object-table fallback either: a SolidWorks open on the test machine must not answer.
+        with self.stub_modules(Mock(side_effect=RuntimeError('COM unavailable'))), \
+                patch('solidworks.connection._from_running_object_table', return_value=None):
             with self.assertRaisesRegex(RuntimeError, 'SolidWorks açık değil') as caught:
                 connect_to_solidworks()
         self.assertIn('COM unavailable', str(caught.exception))
