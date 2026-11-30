@@ -10,6 +10,7 @@ from types import SimpleNamespace
 import pytest
 
 from modules.automatic_drawing import live_acceptance as acceptance
+from modules.automatic_drawing.models import OutputCheck
 
 
 def test_live_scenarios_cover_the_requested_cases():
@@ -81,9 +82,21 @@ def test_assembly_bom_is_judged_from_the_recorded_native_bom_rows(tmp_path, rows
     scenario = next(s for s in acceptance.SCENARIOS if s.key == 'assembly_suppressed_component')
     root = SimpleNamespace(state='', children=[SimpleNamespace(state='suppressed', children=[])])
     result = SimpleNamespace(status='WARNING', outputs={'pdf': str(pdf), 'slddrw': str(slddrw)}, findings=[],
+                             output_checks={'pdf': OutputCheck('VERIFIED', evidence={'page_count': 1}),
+                                            'slddrw': OutputCheck('VERIFIED', evidence={'sheets': 1})},
                              analysis=SimpleNamespace(kind='assembly', tree=root),
                              sheets=[{'expected': ['main']}], measurements={'bom': {'rows': rows}})
     assert ('BOM tablosu yok' not in acceptance.check(scenario, result, {})) is ok
+
+
+def test_acceptance_requires_saved_and_rendered_evidence_even_with_a_pdf_file(tmp_path):
+    pdf = tmp_path/'a.pdf'; pdf.write_bytes(b'%PDF-1.7')
+    drawing = tmp_path/'a.slddrw'; drawing.write_bytes(b'fixture')
+    scenario = next(s for s in acceptance.SCENARIOS if s.key == 'stepped_shaft')
+    result = SimpleNamespace(status='WARNING', outputs={'pdf': str(pdf), 'slddrw': str(drawing)},
+                             output_checks={'slddrw': OutputCheck('VERIFIED', evidence={'sheets': 1})},
+                             analysis=SimpleNamespace(classification='shaft'), sheets=[{'expected': ['main']}])
+    assert acceptance.check(scenario, result, {}) == ['pdf için doğrulama kanıtı yok']
 
 
 @pytest.mark.skipif(os.name == 'nt', reason='Linux/macOS harness check only')

@@ -55,8 +55,9 @@ def validate_views(sheet, actual, source, *, flat_configurations=(), projection=
                 view['label'] not in (view['expected_label'], view['expected_label']+'-'+view['expected_label'])):
             findings.append(Finding('FAIL', 'derived_label', 'Kesit/detay etiketi doğrulanamadı.',
                                     sheet['name'], label))
-        if view['role'] == 'detail' and not math.isclose(view['view_scale'], view['expected_scale'], rel_tol=1e-6):
-            findings.append(Finding('FAIL', 'detail_scale', 'Kayıtlı detay ölçeği seçilen değerle uyuşmuyor.',
+        if 'expected_scale' in view and not math.isclose(view['view_scale'], view['expected_scale'], rel_tol=1e-6):
+            code = 'detail_scale' if view['role'] == 'detail' else 'view_scale'
+            findings.append(Finding('FAIL', code, 'Kayıtlı görünüş ölçeği seçilen değerle uyuşmuyor.',
                                     sheet['name'], label))
         if view['role'] in ('top', 'side', 'section') and main_position and view.get('position'):
             axis = 1-view['offset_axis'] if view['role'] == 'section' else int(view['role'] == 'side')
@@ -112,16 +113,39 @@ def validate_annotations(records, outlines, area, sheet='', *, bounds=None):
     return findings
 
 
+def same_dimensions(before: list[dict], after: list[dict]) -> bool:
+    """A saved dimension retains its view, identity, type and readable nominal value."""
+    def by_name(records):
+        return {(record['owner'], record['name']): record for record in records}
+
+    expected, actual = by_name(before), by_name(after)
+    if len(before) != len(expected) or len(after) != len(actual) or expected.keys() != actual.keys():
+        return False
+    for key, old in expected.items():
+        new = actual[key]
+        if any(old[field] != new[field] for field in ('kind', 'reference', 'annotation_kind')):
+            return False
+        # Drawing-owned dimension FullName contains the changing drawing filename.
+        # Its stable identifier here is the selection name within its owning view.
+        old_value, new_value = old.get('value'), new.get('value')
+        if old_value is None or new_value is None:
+            if old_value != new_value:
+                return False
+        elif not math.isclose(old_value, new_value, rel_tol=1e-9, abs_tol=1e-6):
+            return False
+    return True
+
+
 def validate_annotation_obstacles(dimensions, extras, outlines, area, sheet):
     findings = []
     for record in extras:
         box = record['box']
         if record['kind'] == 'wizard_note' and record.get('dangling') is True:
             findings.append(Finding('FAIL', 'hole_note_link', 'Delik notunun geometri bağı kopmuş: '+record['name'], sheet))
-        if box is None:
+        if box is None and record['kind'] != 'title':
             findings.append(Finding('WARNING', 'annotation_bounds',
                                     'Anotasyon sınırları okunamadı: '+record['name'], sheet))
-        elif record['kind'] != 'title':
+        elif box is not None and record['kind'] != 'title':
             if not area.contains(box):
                 findings.append(Finding('WARNING', 'annotation_outside',
                     'Anotasyon pafta veya antet alanına taşıyor: '+record['name'], sheet))

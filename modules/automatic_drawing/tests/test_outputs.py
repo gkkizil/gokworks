@@ -3,9 +3,10 @@ from pathlib import Path
 
 import pytest
 
-from modules.automatic_drawing.models import ModelInfo, Options, Source, DrawingResult
+from modules.automatic_drawing.models import Box, ModelInfo, Options, Source, DrawingResult
 from modules.automatic_drawing.outputs import (ExistingOutput, OutputTransaction, check_file,
-                                              fingerprint, output_stem, safe_name, write_batch_report)
+                                              fingerprint, output_stem, safe_name, verify_dxf, verify_pdf,
+                                              write_batch_report)
 
 
 def info(tmp_path):
@@ -90,6 +91,72 @@ def test_naming_fields_cannot_access_python_attributes_or_format_expressions(tmp
 def test_invalid_or_incomplete_output_headers_are_rejected(tmp_path, kind, content):
     path = tmp_path/('output.'+kind); path.write_bytes(content)
     with pytest.raises(RuntimeError): check_file(path, kind)
+
+
+TEST_VIEW = Box(60., 90., 50., 40.)
+
+
+def write_test_pdf(path, *, box=TEST_VIEW, pages=1, width=420., height=297.):
+    from PySide6.QtCore import QLineF, QMarginsF, QSizeF
+    from PySide6.QtGui import QPageSize, QPainter, QPdfWriter
+
+    writer = QPdfWriter(str(path))
+    writer.setPageSize(QPageSize(QSizeF(width, height), QPageSize.Unit.Millimeter))
+    writer.setPageMargins(QMarginsF())
+    writer.setResolution(254)  # ten drawing units per mm
+    painter = QPainter(writer)
+    try:
+        for index in range(pages):
+            if index:
+                assert writer.newPage()
+            painter.drawLine(QLineF(box.x*10, (height-box.y)*10, box.right*10, (height-box.top)*10))
+    finally:
+        painter.end()
+
+
+def test_pdf_reads_size_page_order_and_rendered_view_ink(qapp, tmp_path):
+    path = tmp_path/'output.pdf'
+    write_test_pdf(path)
+    sheet = dict(name='Birinci', width_mm=420., height_mm=297., views=[dict(name='Ana', outline=TEST_VIEW)])
+    assert verify_pdf(path, [sheet])['pages'][0]['rendered_views'] == 1
+    with pytest.raises(RuntimeError, match='sayfa sayısı'):
+        verify_pdf(path, [sheet, dict(sheet, name='İkinci')])
+    with pytest.raises(RuntimeError, match='sayfa boyutu'):
+        verify_pdf(path, [dict(sheet, width_mm=297., height_mm=210.)])
+
+
+def test_pdf_with_only_frame_or_title_ink_cannot_verify_a_missing_view(qapp, tmp_path):
+    path = tmp_path/'output.pdf'
+    write_test_pdf(path, box=Box(250., 15., 120., 20.))
+    sheet = dict(name='Birinci', width_mm=420., height_mm=297., views=[dict(name='Ana', outline=TEST_VIEW)])
+    with pytest.raises(RuntimeError, match='görünüş alanı boş'):
+        verify_pdf(path, [sheet])
+
+
+@pytest.mark.parametrize('units_code, factor, has_view, error', (
+    (4, 1., True, None), (1, 1., True, 'mm birimi'), (4, 2., True, 'pafta ölçeği'),
+    (4, 1., False, 'pafta ölçeği'),
+))
+def test_dxf_requires_millimetres_and_the_native_visible_geometry_at_sheet_scale(
+        tmp_path, units_code, factor, has_view, error):
+    import ezdxf
+
+    path = tmp_path/'output.dxf'
+    doc = ezdxf.new('R2000', units=units_code)
+    model = doc.modelspace()
+    model.add_line((20., 15.), (405., 15.))  # frame alone cannot verify a view
+    if has_view:
+        model.add_lwpolyline([(60., 90.), (60.+50.*factor, 90.),
+                              (60.+50.*factor, 90.+40.*factor), (60., 90.+40.*factor)], close=True)
+    doc.saveas(path)
+    sheet = dict(scale=.5, views=[dict(name='Ana', geometry_outline=TEST_VIEW)])
+    if error:
+        with pytest.raises(RuntimeError, match=error):
+            verify_dxf(path, sheet)
+    else:
+        check = verify_dxf(path, sheet)
+        assert check['unit'] == 'mm' and check['mode'] == 'sheet' and check['scale'] == .5
+        assert check['views'] == [dict(view='Ana', width_mm=50., height_mm=40., entities=1)]
 
 
 @pytest.mark.parametrize('header', (

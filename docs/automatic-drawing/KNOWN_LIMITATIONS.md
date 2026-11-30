@@ -2,6 +2,17 @@
 
 ## Gerçek CAD doğrulaması
 
+30 Kasım sürümünde her çıktı türü için doğrulama durumu işlem raporunda
+gösterilir. SLDDRW açılır ve yeniden oluşturulur. PDF sayfa sayısı, fiziksel
+boyutları ve görünüş bölgelerindeki çizim izi denetlenir. PDF geometrisinin
+ayrıntılı karşılaştırması, yazı ve sembol okunabilirliği görsel kabul kapsamındadır.
+
+Tek paftalı DXF, pafta koordinatlarında ve mm cinsindendir. Aktarılan eğri
+sınırları kayıtlı SolidWorks görünüşlerinden ölçülen sınırlarla karşılaştırılır.
+Pafta ölçeğini uygulamak için gerekli SolidWorks ayarı yalnız aktarım boyunca
+kullanılır. Sürüm ve özel layer eşleme ayarları SolidWorks oturumundan gelir.
+DWG, Otomatik Teknik Resim modülünün çıktı seçenekleri arasında yer almaz.
+
 19 Kasım 2026'da gerçek SolidWorks 2025 SP5 (33.5.0, Türkçe) üzerinde önceki
 akışın sekiz kabul senaryosundan yedisi geçti. Firma şablonları ve SolidWorks
 2026 canlı kabul bekliyor. Yeni delik bilgisi, kesit, detay ve açınım akışları

@@ -358,6 +358,21 @@ def test_saved_path_string_is_not_enough_when_referenced_model_cannot_be_resolve
     assert any(f.code == 'resolved_source' and f.severity == 'FAIL' for f in findings)
 
 
+def test_imported_part_dimension_is_read_from_the_exact_referenced_model_and_view(case):
+    dimension = RawDispatch('IDimension')
+    requests = []
+    model = RawDispatch('IModelDoc2', methods={'GetPathName': lambda: case.info.source.path,
+        'Parameter': lambda name: requests.append(name) or dimension})
+    view = RawDispatch('IView', methods={'GetName2': lambda: 'Üst'},
+                      properties={'ReferencedDocument': model})
+    assert case.native.part_dimension(view, 'D1@Ekstrüzyon@p-2@Üst') is dimension
+    assert case.native.part_dimension(view, 'D1@Ekstrüzyon@p-2@Başka') is None
+    assert case.native.part_dimension(view, 'D1@Ekstrüzyon@q-2@Üst') is None
+    model.methods['GetPathName'] = lambda: 'C:/other/p.sldprt'
+    assert case.native.part_dimension(view, 'D1@Ekstrüzyon@p-2@Üst') is None
+    assert requests == ['D1@Ekstrüzyon']
+
+
 def test_missing_model_title_property_clears_stale_template_value_instead_of_reusing_it(case):
     case.constants.update(swCustomInfoText=30, swCustomPropertyReplaceValue=2,
                           swCustomInfoAddResult_AddedOrChanged=0)
@@ -475,6 +490,44 @@ def test_created_drawing_close_is_owned_and_verified_without_closing_user_docume
     else:
         session.close_created(model)
         assert not session.created
+    assert ('CloseDoc', 1, ('C:/out/Generated.SLDDRW',)) in app.calls
+
+
+def test_unsaved_owned_drawing_with_sheet_in_title_closes_only_when_active():
+    drawing = RawDispatch('IModelDoc2', methods={'GetTitle': lambda: 'Teknik Resim3 - Genel görünüşler',
+                                                'GetPathName': lambda: ''})
+    user = RawDispatch('IModelDoc2', methods={'GetTitle': lambda: 'Parça1', 'GetPathName': lambda: ''})
+    documents = [user, drawing]
+    app = RawDispatch('ISldWorks', methods={'CloseDoc': lambda name: documents.pop() if name == '' else None,
+                                           'GetDocuments': lambda: tuple(documents)},
+                      properties={'ActiveDoc': drawing})
+    session = Session()
+    session.owner_thread, session.app, session.created = get_ident(), app, [drawing]
+    session.close_created(drawing)
+    assert documents == [user] and not session.created
+
+
+@pytest.mark.parametrize('fails', (False, True))
+def test_dxf_scale_override_restores_the_users_setting_even_after_export_error(fails):
+    key, settings = 136, {136: 1}
+    def change(option, value):
+        settings[option] = value
+        return True
+
+    session = Session()
+    session.owner_thread = get_ident()
+    session.constants = {'swDxfOutputNoScale': key}
+    session.app = RawDispatch('ISldWorks', methods={'GetUserPreferenceIntegerValue': settings.get,
+                                                   'SetUserPreferenceIntegerValue': change})
+    if fails:
+        with pytest.raises(ApiError, match='export'):
+            with session.dxf_sheet_scale():
+                assert settings[key] == 0
+                raise ApiError('export failed')
+    else:
+        with session.dxf_sheet_scale():
+            assert settings[key] == 0
+    assert settings[key] == 1
 
 
 def test_isometric_with_its_own_scale_leaves_the_sheet_scale_and_reads_back(case):

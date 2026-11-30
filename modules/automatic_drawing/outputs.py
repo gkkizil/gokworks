@@ -1,6 +1,7 @@
 """No-clobber drawing packages, same-folder staging and source fingerprints."""
 
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -9,7 +10,7 @@ from tempfile import mkstemp
 import uuid
 
 from shared.files import write_text_atomic
-from .models import SCHEMA_VERSION
+from .models import Box, SCHEMA_VERSION, checkpoint
 
 
 class ExistingOutput(RuntimeError):
@@ -198,8 +199,118 @@ def check_file(path, kind):
         if not doc.modelspace() and not any(len(layout) for layout in doc.layouts):
             raise RuntimeError('DXF içinde görünüş geometrisi bulunamadı.')
         audit = doc.audit()
-        if audit.has_errors:
-            raise RuntimeError('DXF yapısal denetimi başarısız.')
+        if audit.has_errors or audit.fixes:
+            raise RuntimeError('DXF yapısal denetimi başarısız veya dosya onarım gerektiriyor.')
+        return doc
+
+
+def _view_has_ink(image, outline: Box, width_mm: float, height_mm: float) -> bool:
+    # The native sheet origin is at the bottom left. The raster starts at the top left.
+    sx, sy = image.width()/width_mm, image.height()/height_mm
+    left = max(0, math.floor(outline.x*sx))
+    right = min(image.width(), math.ceil(outline.right*sx))
+    top = max(0, math.floor((height_mm-outline.top)*sy))
+    bottom = min(image.height(), math.ceil((height_mm-outline.y)*sy))
+    if right <= left or bottom <= top:
+        return False
+    pixels, stride = image.constBits(), image.bytesPerLine()
+    return any(min(pixels[row*stride+left:row*stride+right]) < 245 for row in range(top, bottom))
+
+
+def verify_pdf(path: Path, sheets: list[dict], stop=None) -> dict:
+    """Read and render the saved PDF against the reopened SolidWorks sheets."""
+    from PySide6.QtCore import QFile, QIODevice, QSize, Qt
+    from PySide6.QtGui import QImage, QPainter
+    from PySide6.QtPdf import QPdfDocument
+
+    check_file(path, 'pdf')
+    file = QFile(str(path))
+    if not file.open(QIODevice.OpenModeFlag.ReadOnly):
+        raise RuntimeError('Kaydedilen PDF okunamadı.')
+    document = QPdfDocument()
+    try:
+        document.load(file)
+        if document.error() != QPdfDocument.Error.None_ or document.status() != QPdfDocument.Status.Ready:
+            raise RuntimeError('Kaydedilen PDF açılamadı.')
+        page_count = document.pageCount()
+        if not sheets or page_count != len(sheets):
+            raise RuntimeError(f'PDF sayfa sayısı SLDDRW ile uyuşmuyor ({page_count}/{len(sheets)}).')
+        pages = []
+        for index, sheet in enumerate(sheets):
+            checkpoint(stop)
+            size = document.pagePointSize(index)
+            width_mm, height_mm = (value*25.4/72 for value in (size.width(), size.height()))
+            # The PDF MediaBox can be rounded to whole points by the exporter.
+            if not (math.isclose(width_mm, sheet['width_mm'], abs_tol=1.) and
+                    math.isclose(height_mm, sheet['height_mm'], abs_tol=1.)):
+                raise RuntimeError(f'PDF sayfa boyutu SLDDRW ile uyuşmuyor: {sheet["name"]}.')
+            factor = 1800/max(size.width(), size.height())
+            image = document.render(index, QSize(round(size.width()*factor), round(size.height()*factor)))
+            if image.isNull():
+                raise RuntimeError(f'PDF sayfası görüntülenemedi: {sheet["name"]}.')
+            # Qt PDF renders an unpainted area with alpha zero. Composite onto paper before sampling.
+            paper = QImage(image.size(), QImage.Format.Format_RGB32)
+            if paper.isNull():
+                raise RuntimeError('PDF sayfası için bellek ayrılamadı.')
+            paper.fill(Qt.GlobalColor.white)
+            painter = QPainter(paper)
+            painter.drawImage(0, 0, image)
+            painter.end()
+            paper = paper.convertToFormat(QImage.Format.Format_Grayscale8)
+            views = sheet['views']
+            if not views:
+                raise RuntimeError(f'PDF ile karşılaştırılacak kayıtlı görünüş yok: {sheet["name"]}.')
+            for view in views:
+                if not _view_has_ink(paper, view['outline'], width_mm, height_mm):
+                    raise RuntimeError(f'PDF görünüş alanı boş: {sheet["name"]} / {view["name"]}.')
+            pages.append(dict(sheet=sheet['name'], width_mm=round(width_mm, 3),
+                              height_mm=round(height_mm, 3), rendered_views=len(views)))
+        return dict(page_count=page_count, pages=pages)
+    finally:
+        document.close()
+        file.close()
+
+
+def verify_dxf(path: Path, sheet: dict, stop=None) -> dict:
+    """Compare exported vector bounds to native visible model edges at sheet scale."""
+    from ezdxf import bbox, units
+    from ezdxf.disassemble import recursive_decompose
+
+    from .layout import union
+
+    document = check_file(path, 'dxf')
+    if document.units != units.MM:
+        raise RuntimeError('DXF dosyasında mm birimi doğrulanamadı.')
+    layouts = [layout for layout in document.layouts if len(layout)]
+    if len(layouts) != 1:
+        raise RuntimeError('DXF geometrisi tek pafta alanında bulunamadı.')
+    layout = layouts[0]
+    curves = {'LINE', 'ARC', 'CIRCLE', 'ELLIPSE', 'SPLINE', 'LWPOLYLINE', 'POLYLINE'}
+    drawable = curves | {'INSERT'}
+    boxes, layers = [], set()
+    for entity in recursive_decompose(entity for entity in layout if entity.dxftype() in drawable):
+        checkpoint(stop)
+        if entity.dxftype() not in curves:
+            continue
+        bounds = bbox.extents([entity])
+        if bounds.has_data and (bounds.size.x > 0. or bounds.size.y > 0.):
+            boxes.append(Box(bounds.extmin.x, bounds.extmin.y, bounds.size.x, bounds.size.y))
+            layers.add(entity.dxf.layer)
+    evidence = []
+    for view in sheet['views']:
+        expected = view['geometry_outline']
+        tolerance = max(.1, .005*max(expected.width, expected.height))
+        region = expected.grow(tolerance)
+        matching = [box for box in boxes if region.contains(box)]
+        actual = union(matching)
+        if actual is None or not actual.grow(tolerance).contains(expected):
+            raise RuntimeError(f'DXF görünüş geometrisi veya pafta ölçeği uyuşmuyor: {view["name"]}.')
+        evidence.append(dict(view=view['name'], width_mm=round(actual.width, 3),
+                             height_mm=round(actual.height, 3), entities=len(matching)))
+    if not evidence:
+        raise RuntimeError('DXF ile karşılaştırılacak kayıtlı görünüş yok.')
+    return dict(layout=layout.name, mode='sheet', scale=sheet['scale'], unit='mm',
+                version=document.dxfversion, geometry_layers=sorted(layers), views=evidence)
 
 
 def write_batch_report(path, results):

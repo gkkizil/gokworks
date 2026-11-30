@@ -6,7 +6,7 @@ from pathlib import Path
 
 from modules.cad_converter.api import ApiError
 from .manufacturing import table_box
-from .models import Box, checkpoint, to_m
+from .models import Box, Hole, checkpoint, to_m
 from .part_features import circle, dot
 from .rules import MODEL_VIEWS, VIEW_AXES
 from .solidworks import call, get, hresult, null_dispatch, optional, put, values, variant
@@ -113,6 +113,26 @@ def import_callouts(native, view, holes):
             if len(candidates) == 1:
                 matched.add(candidates[0])
     call(native.model, 'ClearSelection2', True)
+    return matched
+
+
+def dimensioned_holes(native, name: str, role: str, holes: list[Hole]) -> set[Hole]:
+    """Keep a diameter already attached to the same circular rim or model sketch arc."""
+    if not holes:
+        return set()
+    matched = set()
+    for record in native.dimensions(name, roles=(role,)):
+        if record['kind'] != 'diameter' or record['dangling'] is not False or record['value'] is None:
+            continue
+        annotation = native.annotations[record['key']]
+        for entity in values(optional(annotation, 'GetAttachedEntities3', default=())):
+            if entity is None or optional(entity, 'GetCurve') is None:
+                continue
+            geometry = circle(entity)
+            candidates = [hole for hole in holes if rim_match(geometry, hole)
+                          and math.isclose(record['value'], hole.diameter_mm, abs_tol=.01)]
+            if len(candidates) == 1:
+                matched.add(candidates[0])
     return matched
 
 
@@ -238,7 +258,7 @@ def annotate_holes(native, name):
             report.append(row)
             if row['source'] == 'geometri':
                 native.result.warn('hole_type_unknown',
-                                   'Delik tipi modelden okunamadı. Çizime yalnız doğrulanan çap ölçüsü eklenir.',
+                                   'Delik tipi modelden okunamadı. Çap ve delik konumlarını kontrol edin.',
                                    name, row['view'])
             if role:
                 per_view[role].append((row, items))
@@ -252,10 +272,14 @@ def annotate_holes(native, name):
         missing = {hole for index, hole in enumerate(all_wizard) if index not in imported}
         table_edges = [edge for _, items in wizard for hole, edge in items if hole in missing]
         in_table = hole_table(native, name, view, table_edges)
+        existing = dimensioned_holes(native, name, role,
+                                     [hole for _, items in groups for hole, _ in items if not hole.wizard_type])
         for row, items in groups:
-            pending = [(hole, edge) for hole, edge in items if not hole.wizard_type or hole in missing]
+            pending = [(hole, edge) for hole, edge in items
+                       if hole in missing or (not hole.wizard_type and hole not in existing)]
             row['annotated_count'] = len(items)-len(pending)
-            methods = ['model_callout'] if row['annotated_count'] else []
+            existing_method = 'model_callout' if row['source'] == 'Hole Wizard' else 'existing_diameter'
+            methods = [existing_method] if row['annotated_count'] else []
             if row['source'] == 'Hole Wizard' and pending:
                 if in_table:
                     ok = True
@@ -269,10 +293,12 @@ def annotate_holes(native, name):
                 if ok:
                     row['annotated_count'] += len(pending)
             elif pending:
+                added = 0
                 for _, edge in pending:
                     if add_hole_annotation(native, view, edge):
-                        row['annotated_count'] += 1
-                if row['annotated_count']:
+                        added += 1
+                if added:
+                    row['annotated_count'] += added
                     methods.append('diameter')
             row['method'] = '+'.join(methods) or 'unplaced'
             if row['annotated_count'] < len(items):
