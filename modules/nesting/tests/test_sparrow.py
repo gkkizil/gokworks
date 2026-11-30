@@ -135,6 +135,9 @@ def test_oversized_or_disconnected_parts_do_not_get_resized_or_hulled():
 def test_old_nfp_hashes_and_sparrow_project_results_round_trip(tmp_path):
     p=project(); p.options.engine='GOKWORKS NFP'
     legacy=asdict(p); legacy['options'].pop('engine')
+    for part in legacy['parts']:
+        part.pop('marking')
+        part.pop('source_marking')
     expected=hashlib.sha256(json.dumps(legacy,ensure_ascii=False,sort_keys=True,allow_nan=False).encode()).hexdigest()
     assert p.fingerprint()==expected
     path=tmp_path/'old.goknest.json'

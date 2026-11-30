@@ -175,6 +175,8 @@ def check(output):
         from modules.nesting.materials import new_project
         from modules.nesting.dxf_import import read_dxf
         from modules.nesting.solver import nest
+        from modules.nesting.models import Marking, Part
+        from modules.nesting.marking import LAYER as MARKING_LAYER
         from modules.nesting.accounting import calculate as nesting_cost, mass as nesting_mass
         from modules.nesting.dxf_export import export_dxf as nesting_dxf
         from modules.nesting.report import export_excel as nesting_excel, export_pdf as nesting_pdf
@@ -184,17 +186,20 @@ def check(output):
         doc.modelspace().add_lwpolyline([(0,0),(100,0),(100,50),(0,50)],close=True)
         doc.modelspace().add_circle((25,25),5); doc.saveas(sample)
         nesting_project = new_project(); nesting_project.parts = read_dxf(sample,quantity=3)
+        nesting_project.parts[0].marking = Marking('İŞ-{sira}',height=3)
         nesting_project.options.quality = 'Hızlı'; nesting_project.options.seconds = 2
         nesting_result = nest(nesting_project)
         assert len(nesting_result.placements) == 3 and not nesting_result.unplaced
         assert abs(nesting_mass(1250*2500,2,7850)-49.0625) < 1e-9
         nesting_totals = nesting_cost(nesting_project,nesting_result)
         assert nesting_totals['net_weight'] <= nesting_totals['gross_weight']
-        nesting_dxf(nesting_project,nesting_result,Path(folder)/'Nesting-DXF')
+        marked_paths = nesting_dxf(nesting_project,nesting_result,Path(folder)/'Nesting-DXF')
+        marked_dxf = ezdxf.readfile(marked_paths[0])
+        assert any(e.dxf.layer == MARKING_LAYER for e in marked_dxf.modelspace().query('LWPOLYLINE'))
+        assert (Path(folder)/'Nesting-DXF/MARKALAMA.csv').is_file()
         nesting_excel(nesting_project,nesting_result,Path(folder)/'Nesting.xlsx')
         nesting_pdf(nesting_project,nesting_result,Path(folder)/'Nesting.pdf')
         from shapely.geometry import Polygon,box
-        from modules.nesting.models import Part
         hole_project=new_project()
         hole_project.sheets[0].width=110;hole_project.sheets[0].height=110;hole_project.sheets[0].stock=1
         hole_project.options.margin=4;hole_project.options.seconds=.7;hole_project.options.quality='Hızlı'
@@ -273,6 +278,7 @@ def check(output):
         import zipfile
         notices = license_files()
         assert 'THIRD_PARTY_NOTICES.md' in notices and any('LGPL' in key for key in notices)
+        assert 'HERSHEY-NOTICE.txt' in notices
         notice_archive = Path(folder)/'licenses.zip'
         export_licenses(notice_archive, notices)
         with zipfile.ZipFile(notice_archive) as archive:
@@ -356,6 +362,7 @@ def check(output):
                         '3D CAD converter / eight formats / queue, options and clear / no live COM',
                       'Sparrow + GOKWORKS true-contour nesting / 49.0625 kg / DXF-XLSX-PDF',
                       'hole nesting / five parts on one plate / contour cut-order CSV',
+                      'nesting production marking / bundled stroke font, DXF layer and marking CSV',
                       'nesting shared parts-and-layout workspace / document plate tabs',
                       'live press-brake tooling profiles and dimensions',
                       'press-brake workbench / native 2 mm holed L / 120 inside to 60 turn / three phases / operator PDF / no live COM',

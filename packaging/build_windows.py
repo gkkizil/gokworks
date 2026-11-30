@@ -140,6 +140,7 @@ def main():
             '--add-binary', f'{libredwg / "libredwg-0.dll"};tools/libredwg',
             '--add-data', f'{ROOT / "packaging/licenses"};licenses',
             '--add-data', f'{ROOT / "docs/THIRD_PARTY_NOTICES.md"};licenses',
+            '--add-data', f'{ROOT / "modules/nesting/fonts/rowmans.jhf"};modules/nesting/fonts',
             '--add-data', f'{ROOT / "docs/unfolding/source_inventory.json"};docs/unfolding',
             '--add-data', f'{ROOT / "docs/unfolding/examples/source_models.json"};docs/unfolding/examples',
             '--add-data', f'{ROOT / "assets/GOK_logo_light_UI_1024.png"};assets',

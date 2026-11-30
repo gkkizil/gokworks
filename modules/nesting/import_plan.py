@@ -4,11 +4,13 @@ from copy import deepcopy
 from dataclasses import dataclass, field
 
 from .filename_parser import FilenameInfo, parse_filename
+from .marking import LAYER
 from .models import integer, number
 
 
 DEFAULT_OPTIONS = dict(material='S235JR', thickness=2., quantity=1, unit=None,
-                       tolerance=.02, join_tolerance=.001, excluded_layers=[], grouped=False, drawing_layout=False)
+                       tolerance=.02, join_tolerance=.001, excluded_layers=[], marking_layers=[LAYER],
+                       grouped=False, drawing_layout=False)
 
 
 def normalize_options(options):
@@ -23,8 +25,8 @@ def normalize_options(options):
         raise ValueError('Eğri toleransı en fazla 1 mm; uç birleştirme toleransı en fazla 0,1 mm olabilir.')
     if (result['unit'] not in (None,'mm','cm','inch') or not isinstance(result['material'],str)
             or not result['material'] or type(result['grouped']) is not bool or type(result['drawing_layout']) is not bool
-            or not isinstance(result['excluded_layers'],list)
-            or not all(isinstance(s,str) for s in result['excluded_layers'])):
+            or any(not isinstance(result[key],list) or not all(isinstance(s,str) for s in result[key])
+                   for key in ('excluded_layers','marking_layers'))):
         raise ValueError('DXF birim, malzeme veya katman seçeneği geçersiz.')
     if result['drawing_layout'] and result['grouped']:
         raise ValueError('Çerçeveli toplu çizimde tek grup seçimini kapatın; her çerçeve ayrı parçadır.')

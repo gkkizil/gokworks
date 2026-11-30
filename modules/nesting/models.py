@@ -39,6 +39,16 @@ class Material:
 
 
 @dataclass
+class Marking:
+    text: str = '{parca}'
+    height: float = 4.0
+    clearance: float = 1.0
+    angle: float = 0.0
+    x: float | None = None
+    y: float | None = None
+
+
+@dataclass
 class Part:
     id: str
     code: str
@@ -56,6 +66,8 @@ class Part:
     notes: list[str] = field(default_factory=list)
     grain_locked: bool = False
     endpoint_error: float = 0
+    marking: Marking | None = None
+    source_marking: dict | None = None
 
     @property
     def polygon(self):
@@ -68,6 +80,10 @@ class Part:
     @property
     def geometry_error(self):
         return self.curve_tolerance+self.endpoint_error
+
+    @property
+    def has_marking(self):
+        return self.marking is not None or self.source_marking is not None
 
     @classmethod
     def create(cls, code, polygon, material='S235JR', thickness=2, **kwargs):
@@ -146,8 +162,16 @@ class Project:
     options: Options = field(default_factory=Options)
     operations: Operations = field(default_factory=Operations)
 
-    def fingerprint(self):
+    def to_data(self):
         data = asdict(self)
+        for part in data['parts']:
+            for key in ('marking','source_marking'):
+                if part[key] is None:
+                    part.pop(key)
+        return data
+
+    def fingerprint(self):
+        data = self.to_data()
         # Preserve hashes of existing version-1 projects and their verified results.
         if self.options.engine == 'GOKWORKS NFP': data['options'].pop('engine')
         return hashlib.sha256(json.dumps(data, ensure_ascii=False, sort_keys=True,
@@ -155,11 +179,11 @@ class Project:
 
     def placement_fingerprint(self):
         """Costs, labels and densities do not change where contours may be placed."""
-        data = asdict(self)
+        data = self.to_data()
         if self.options.engine == 'GOKWORKS NFP': data['options'].pop('engine')
         data.pop('name'); data.pop('operations'); data['materials'] = [m.id for m in self.materials]
         for part in data['parts']:
-            for key in ('code','description','notes','source','source_sha256','source_unit'):
+            for key in ('code','description','notes','source','source_sha256','source_unit','marking','source_marking'):
                 part.pop(key,None)
         for sheet in data['sheets']:
             for key in ('name','price_kg','price_sheet','pricing'):
@@ -204,6 +228,12 @@ class Project:
             number(p.endpoint_error,'Uç birleştirme hata payı')
             if not math.isfinite(p.geometry_error):
                 raise ValueError(p.code + ': toplam kontur hata payı hesaplama aralığını aşıyor.')
+            if p.marking is not None:
+                from .marking import validate_settings
+                validate_settings(p.marking)
+            if p.source_marking is not None:
+                from .marking import source_strokes
+                source_strokes(p)
         if sum(p.quantity for p in self.parts) > 10000:
             raise ValueError('Bir projede en fazla 10000 parça örneği desteklenir.')
         for s in self.sheets:

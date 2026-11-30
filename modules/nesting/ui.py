@@ -17,7 +17,7 @@ from gui_qt.models import TableModel, Column, FilterProxy
 from gui_qt.theme import COLORS
 from modules.nesting.ui_widgets import Editor, Values, NestingCanvas, NestingTableModel
 from modules.nesting.materials import new_project, SIZES
-from modules.nesting.models import Material, Sheet, Options, Operations, uid, number, integer
+from modules.nesting.models import Marking, Material, Sheet, Options, Operations, uid, number, integer
 from modules.nesting.geometry import polygons
 from modules.nesting.accounting import mass, calculate
 from .workspace_models import PartTreeModel, PartTree, PartQuantityDelegate, SheetTreeModel, configure_sheet_tree
@@ -310,6 +310,7 @@ class NestingPage(BasePage):
         self.controls.append(folder_action)
         edit = self.command_menus['DÜZENLE']
         self.edit_action = action(edit,'Seçili parçayı düzenle…',self.edit_part)
+        self.marking_action = action(edit,'Seçili parçalara markalama…',self.edit_marking)
         self.remove_action = action(edit,'Seçili parçaları kaldır',self.remove_part)
         action(edit,'Tüm parçaları seç',self.part_table.selectAll)
         edit.addSeparator(); action(edit,'Sac ekle…',lambda:self.edit_sheet(new=True))
@@ -539,6 +540,7 @@ class NestingPage(BasePage):
         self.remove_part_button.setText(f'Kaldır ({count})' if count > 1 else 'Kaldır')
         if hasattr(self,'edit_action'):
             self.edit_action.setEnabled(not self.busy and count==1)
+            self.marking_action.setEnabled(not self.busy and bool(self.selected_part_ids()))
             self.remove_action.setEnabled(not self.busy and count>0)
 
     def selected(self, table):
@@ -673,7 +675,7 @@ class NestingPage(BasePage):
         kept = self.project.options, self.project.operations
         try:
             self.read_parameters()
-            project = asdict(self.project)
+            project = self.project.to_data()
         finally:
             self.project.options, self.project.operations = kept
         # Sheet definitions live in the stock library: saved automatically and kept by
@@ -844,7 +846,8 @@ class NestingPage(BasePage):
         for p in self.project.parts:
             g = p.polygon; m = self.project.material(p.material)
             rows.append(dict(id=p.id,code=p.code,display_code=p.code,quantity=p.quantity,thickness=p.thickness,weight=mass(g.area,p.thickness,m.density),
-                             material=m.name,status='success',source=p.source,detail='Kesim konturu hazır.',kind='part'))
+                             material=m.name,status='success',source=p.source,
+                             detail='Markalama etkin.' if p.has_marking else 'Kesim konturu hazır.',kind='part'))
         rows.extend(dict(id=e['id'],code=Path(e['source']).name,display_code=Path(e['source']).name+' · '+IMPORT_LABELS[e['status']],
                          quantity=None,thickness=e['options'].get('thickness',2),weight=None,
                          material=next((m.name for m in self.project.materials if m.id == e['options'].get('material','S235JR')),'—'),
@@ -991,6 +994,91 @@ class NestingPage(BasePage):
                 self.project.parts[self.project.parts.index(item)] = dialog.value; self.invalidate(); self.refresh()
         finally: dialog.deleteLater()
 
+    def edit_marking(self, *args):
+        if not self.can_start():
+            return
+        from modules.nesting.marking import part_mark, validate_settings
+
+        selected = self.selected_part_ids()
+        parts = [part for part in self.project.parts if part.id in selected]
+        if not parts:
+            return self.set_status('Markalama için en az bir parça seçin.')
+        existing = next((part.marking for part in parts if part.marking is not None),None)
+        defaults = existing or Marking()
+
+        def settings(form):
+            if not form.value('enabled'):
+                return None
+            x,y = form.value('x').strip(),form.value('y').strip()
+            record = Marking(text=form.value('text').strip(),
+                             height=number(form.value('height'),'Harf yüksekliği',positive=True),
+                             clearance=number(form.value('clearance'),'Kontur payı'),
+                             angle=number(form.value('angle'),'Dönüş',minimum=-360),
+                             x=number(x,'X') if x else None, y=number(y,'Y') if y else None)
+            validate_settings(record)
+            return record
+
+        def build(form):
+            subject = parts[0].code if len(parts)==1 else f'{len(parts)} seçili parçaya aynı şablonu uygula'
+            form.form.addRow(label(subject,'section'))
+            form.check('enabled','Üretim yazısı ekle',existing is not None)
+            form.text('text','Metin',defaults.text)
+            form.form.addRow(label('{parca} parça kodu · {sira} örnek sırası · {adet} toplam adet · {proje} proje adı','muted'))
+            form.text('height','Harf yüksekliği · mm',defaults.height)
+            form.text('clearance','Kontur payı · mm',defaults.clearance)
+            form.text('angle','Parçaya göre dönüş · °',defaults.angle)
+            form.text('x','Merkez X · mm',defaults.x if defaults.x is not None else '')
+            form.text('y','Merkez Y · mm',defaults.y if defaults.y is not None else '')
+            form.form.addRow(label('X ve Y boşken konum otomatik seçilir. Manuel merkez, parçanın sınırlayıcı kutusunun sol altından ölçülür.','muted'))
+            preview = NestingCanvas(); preview.theme = self.context.appearance
+            preview.setMinimumHeight(170); preview.setAccessibleName('Markalama önizlemesi')
+            preview_status = label('','muted')
+            form.form.addRow(preview); form.form.addRow(preview_status)
+
+            def update_preview(*_):
+                enabled = form.value('enabled')
+                for key in ('text','height','clearance','angle','x','y'):
+                    form.fields[key].setEnabled(enabled)
+                draft = replace(parts[0],marking=None)
+                try:
+                    draft.marking = settings(form)
+                    mark = part_mark(self.project,draft,1)
+                except ValueError as error:
+                    draft.marking = None
+                    preview_status.setText(str(error))
+                else:
+                    preview_status.setText(mark.text if mark else '')
+                preview.render_part(replace(self.project,parts=[draft]),draft)
+
+            form.changed.connect(update_preview)
+            update_preview()
+
+        def parse(form):
+            record = settings(form)
+            for part in parts:
+                draft = replace(part,marking=record)
+                # Validate both the first and last serial before storing the draft.
+                for instance in {1,part.quantity}:
+                    part_mark(self.project,draft,instance)
+            return record
+
+        dialog = Editor(self,'Üretim markalaması',build,parse)
+        try:
+            if dialog.exec() != QDialog.Accepted:
+                return
+            previous = self.project.fingerprint()
+            self.project.parts = [replace(part,marking=dialog.value) if part.id in selected else part
+                                  for part in self.project.parts]
+            if self.result is not None:
+                if self.result.digest == previous:
+                    self.result = replace(self.result,digest=self.project.fingerprint())
+                else:
+                    self.invalidate()
+            self.refresh(); self.render_sheet()
+            self.set_status(f'{len(parts)} parça için markalama yazısı '+('güncellendi.' if dialog.value else 'kaldırıldı.'))
+        finally:
+            dialog.deleteLater()
+
     def remove_part(self):
         if not self.can_start(): return
         rows = [index.data(Qt.UserRole) for index in self.part_table.selectionModel().selectedRows()]
@@ -1061,6 +1149,7 @@ class NestingPage(BasePage):
             f.text('tolerance','Eğri kiriş toleransı · mm',values['tolerance'])
             f.text('join_tolerance','Uç birleştirme toleransı · mm',values['join_tolerance'])
             f.text('excluded_layers','Dışlanacak katmanlar · ; ile ayırın',';'.join(values['excluded_layers']))
+            f.text('marking_layers','Markalama katmanları · ; ile ayırın',';'.join(values['marking_layers']))
             f.check('drawing_layout','Çerçeveli toplu çizim · her parçanın adedini çizimden oku',values['drawing_layout'])
             f.check('grouped','Her dosyadaki bağımsız konturları tek grup olarak tut',values['grouped'])
         def parse(f):
@@ -1068,6 +1157,7 @@ class NestingPage(BasePage):
                         quantity=f.value('quantity'),unit=None if f.value('unit') == 'Birim seçilmedi' else f.value('unit'),
                         tolerance=f.value('tolerance'),join_tolerance=f.value('join_tolerance'),
                         excluded_layers=[s.strip() for s in f.value('excluded_layers').split(';') if s.strip()],
+                        marking_layers=[s.strip() for s in f.value('marking_layers').split(';') if s.strip()],
                         grouped=f.value('grouped'),drawing_layout=f.value('drawing_layout')))
         retained = {k:defaults[k] for k in ('thickness','quantity')} if entry else None
         dialog = ImportDialog(self,files,defaults,build,parse,retained=retained,
