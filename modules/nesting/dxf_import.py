@@ -276,6 +276,22 @@ def read_dxf(filename, *, join_tolerance=.001, drawing_layout=False, **options):
         return parts
 
 
+def plane_height(vertices, plane, tolerance):
+    """Common Z of a flat drawing: every contour parallel to XY and at one height.
+
+    CAD exports (e.g. Inventor flat patterns) often place a flat part at a large constant Z;
+    that is still a 2D drawing and is moved to Z = 0. Tilted or multi-height (3D) geometry
+    is refused: projecting it would silently change the part.
+    """
+    z0 = vertices[0].z
+    if max(abs(v.z - z0) for v in vertices) > tolerance:
+        raise ValueError('Kesim konturları XY düzlemine paralel olmalı; eğik veya 3B konturlar otomatik izdüşürülmez.')
+    if plane is not None and abs(z0 - plane) > tolerance:
+        raise ValueError('Kesim konturları farklı Z yüksekliklerinde; hepsi aynı düzlemde olmalı '
+                         '(3B çizim otomatik izdüşürülmez).')
+    return z0 if plane is None else plane
+
+
 def _read_dxf(filename, *, material='S235JR', thickness=2, quantity=1, unit=None,
               tolerance=.02, join_tolerance=.001, excluded_layers=None, grouped=False, stop=None,
               _document=None):
@@ -301,7 +317,7 @@ def _read_dxf(filename, *, material='S235JR', thickness=2, quantity=1, unit=None
         raise ValueError('DXF $INSUNITS birimi desteklenmiyor.') from None
     excluded = set(excluded_layers or [])
     excluded.update(layer.dxf.name for layer in doc.layers if layer.is_off() or layer.is_frozen())
-    records = []; ends = Counter(); curved = False; endpoint_error = 0.; point_count = 0
+    records = []; ends = Counter(); curved = False; endpoint_error = 0.; point_count = 0; plane = None
     endpoints = defaultdict(list)
     def snap(point):
         nonlocal endpoint_error
@@ -326,8 +342,7 @@ def _read_dxf(filename, *, material='S235JR', thickness=2, quantity=1, unit=None
             raise ValueError(f'{entity.dxftype()} geometrisi okunamadı: {error}') from error
         if not vertices:
             continue
-        if max(abs(v.z-vertices[0].z) for v in vertices) > join_tolerance or abs(vertices[0].z) > join_tolerance:
-            raise ValueError('Kesim konturları XY düzleminde (Z=0) olmalı; 3B konturlar otomatik izdüşürülmez.')
+        plane = plane_height(vertices, plane, join_tolerance)
         points = [(v.x, v.y) for v in vertices]
         if closed:
             points[-1] = points[0]
@@ -409,7 +424,7 @@ def _read_dxf(filename, *, material='S235JR', thickness=2, quantity=1, unit=None
             check_cancel(stop)
             entity, line = records[candidate]
             if line.difference(boundary_band).length <= join_tolerance*2:
-                copy = entity.copy(); copy.transform(Matrix44.translate(-minx, -miny, 0))
+                copy = entity.copy(); copy.transform(Matrix44.translate(-minx, -miny, -(plane or 0.)))
                 copy.dxf.layer = '0'; copies.append(copy)
         part_writer = part_writer or PartDxfWriter()
         original_text = part_writer.text(copies)
@@ -427,7 +442,8 @@ def _read_dxf(filename, *, material='S235JR', thickness=2, quantity=1, unit=None
                                      f'Uç birleştirme toleransı: {join_tolerance:g} mm.',
                                      f'Birleştirilen uçlarda en büyük hareket: {endpoint_error:g} mm; çarpışma payına eklendi.',
                                      f'Eğriler en fazla {tolerance:g} mm kiriş sapmasıyla düzleştirildi.' if curved else 'Doğrusal kontur.',
-                                     'Dışlanan katmanlar: ' + ', '.join(sorted(excluded))]))
+                                     'Dışlanan katmanlar: ' + ', '.join(sorted(excluded)),
+                                     *([f'Çizim Z = {plane:.1f} mm yüksekliğindeydi; Z = 0 düzlemine taşındı.'.replace('.', ',')] if plane else [])]))
     if filename.read_bytes() != before:
         raise ValueError('DXF okunurken değişti; yeniden yükleyin.')
     return result
