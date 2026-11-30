@@ -301,6 +301,7 @@ def nest(project, *, stop=None, progress=None, initial=None, budget=None):
         if best is None or score<best[0]:
             validate_result(project,draft,complete=False)
             best = (score,deepcopy(draft))
+            budget.note_polish_score(score,time.monotonic())
             if progress:
                 progress(budget.percent(time.monotonic()),
                          f'Stok iyileştirildi · {len(plates)} plaka · {len(draft.placements)} parça')
@@ -454,6 +455,7 @@ def nest(project, *, stop=None, progress=None, initial=None, budget=None):
         improved = meaningful_improvement(score,best[0] if best else None)
         if best is None or score < best[0]:
             best = (score, result)
+            budget.note_polish_score(score,time.monotonic())
         if interrupted:
             break
         if (initial is None and trial>0 and stock_floor is not None and best[0][0]==0

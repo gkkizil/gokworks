@@ -1,13 +1,14 @@
 """Sparrow is the primary seed; actual NFP refinement improves that same plan."""
 from copy import deepcopy
-from dataclasses import asdict
+from contextlib import contextmanager
+from dataclasses import asdict, replace
 from threading import Event
 import time
 
 import pytest
 from shapely.geometry import box, MultiPolygon, Polygon
 
-from modules.nesting import engine, sparrow, solver
+from modules.nesting import constructive, engine, packing_solver, sparrow, solver
 from modules.nesting import ENGINE_VERSION
 from modules.nesting.layout_score import layout_score
 from modules.nesting.models import Part, Placement, Result
@@ -121,6 +122,46 @@ def test_native_failure_is_explicit_and_not_hidden_by_refinement(monkeypatch):
     def forbidden(*args,**kwargs):raise AssertionError('Must not hide native failure')
     monkeypatch.setattr(sparrow,'nest',failed);monkeypatch.setattr(engine,'nest',forbidden)
     with pytest.raises(ValueError,match='native failure'):solver.nest(p)
+
+
+@pytest.mark.parametrize('complete',[False,True])
+def test_automatic_handoff_preserves_verified_native_work_and_requires_full_demand_to_shorten(
+        monkeypatch,complete):
+    p = setup([Part.create('A',box(0,0,24,20),quantity=2)])
+    p.options.seconds = None
+    part = p.parts[0]
+    empty = Result(p.fingerprint(),[],[part.id]*2,'test','',0.,0,'')
+    rows = [Placement(part.id,i,p.sheets[0].id,1,i*30,5,0) for i in range(1,3 if complete else 2)]
+    proposal = replace(empty,placements=rows,unplaced=[] if complete else [part.id])
+    validate_result(p,proposal,complete=False)
+    stop = Event()
+
+    class Completed:
+        def completed_workers(self): return (self,)
+        def contender(self,incumbent,stop): return proposal
+
+    @contextmanager
+    def finite(*args):
+        yield Completed()
+
+    def strip(*args,**kw):
+        assert kw['stop'].is_set() is complete
+        assert not stop.is_set()
+        return replace(empty,stopped=complete,timestamp='2026-11-30T14:00:00+00:00')
+
+    def refine(*args,**kw):
+        assert kw['initial'].placements==proposal.placements and kw['initial'].unplaced==proposal.unplaced
+        assert (kw['budget'].polish_until is not None) is complete
+        return replace(kw['initial'])
+
+    monkeypatch.setattr(packing_solver,'search',finite)
+    monkeypatch.setattr(sparrow,'nest',strip)
+    monkeypatch.setattr(constructive,'nest',lambda *args,**kw:kw['initial'])
+    monkeypatch.setattr(engine,'nest',refine)
+    result = solver.nest(p,stop=stop)
+    assert validate_result(p,result,complete=complete) and not result.stopped
+    assert result.timestamp=='2026-11-30T14:00:00+00:00'
+    assert 'PackingSolver' in result.engine_version
 
 
 def test_integrated_result_saves_and_loads_with_its_provenance(tmp_path):

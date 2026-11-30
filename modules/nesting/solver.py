@@ -1,14 +1,65 @@
 """Compare verified finite-stock and strip-based plans under one job budget."""
+from dataclasses import replace
 from datetime import datetime, timezone
 import time
 
 from . import ENGINE_VERSION
 from .layout_score import layout_score
 from .models import Result, uid
-from .search_budget import for_project
+from .search_budget import for_project, reaches_stock_floor, uniform_stock_floor
 from .validation import validate_result
 
 ENGINE = 'Sparrow + GOKWORKS'
+
+
+class _EarlyNative:
+    """Check completed native results while Sparrow is still searching."""
+
+    def __init__(self,project,finite,floor,stop):
+        self.project, self.finite, self.floor, self.stop = project,finite,floor,stop
+        missing = [p.id for p in project.parts for _ in range(p.quantity)]
+        self.best = Result(project.fingerprint(),[],missing,ENGINE,'',0.,0,'')
+        self.score = (len(missing),0,0.,0.)
+        self.seen = set()
+        self.completed = []
+        self.next_poll = 0.
+
+    def poll(self, *, force=False):
+        now = time.monotonic()
+        if not force and now<self.next_poll:
+            return
+        self.next_poll = now+.2
+        for worker in self.finite.completed_workers():
+            key = id(worker)
+            if key in self.seen:
+                continue
+            self.seen.add(key)
+            self.completed.append(worker)
+            candidate = worker.contender(self.best,self.stop)
+            if candidate is not None:
+                score = layout_score(self.project,candidate)
+                if score<self.score:
+                    self.best,self.score = candidate,score
+
+    def is_set(self):
+        if self.stop is not None and self.stop.is_set():
+            return True
+        self.poll()
+        return reaches_stock_floor(self.score,self.floor)
+
+    def improve(self,incumbent):
+        self.poll(force=True)
+        winner,score = incumbent,layout_score(self.project,incumbent)
+        if self.score<score:
+            winner = replace(incumbent,placements=self.best.placements,unplaced=self.best.unplaced)
+            score = self.score
+        for worker in self.completed:
+            candidate = worker.contender(winner,self.stop)
+            if candidate is not None:
+                rank = layout_score(self.project,candidate)
+                if rank<score:
+                    winner,score = candidate,rank
+        return winner
 
 
 def nest(project, *, stop=None, progress=None):
@@ -31,20 +82,33 @@ def nest(project, *, stop=None, progress=None):
         first_deadline = min(budget.hard_deadline,started+min(cap,.7*(budget.deadline-started)))
         native_won = False
         with packing_solver.search(project,budget.deadline,stop) as finite:
-            seed = sparrow.nest(project,stop=stop,progress=report('İlk yerleşim',0,40),
+            floor = (uniform_stock_floor(project) if budget.automatic and project.options.quality!='Yüksek'
+                     else None)
+            early = _EarlyNative(project,finite,floor,stop) if finite is not None and floor else None
+            seed = sparrow.nest(project,stop=early if early is not None else stop,progress=report('İlk yerleşim',0,40),
                                 deadline=first_deadline,allow_disconnected=True)
             validate_result(project,seed,complete=False)
             iterations = seed.iterations
             if stop is not None and stop.is_set():
                 final = seed
             else:
+                initial = early.improve(seed) if early is not None else seed
+                native_won = initial is not seed
                 # Repair a fragmented finite prefix before detailed contour work.
                 now = time.monotonic()
                 allowance = min({'Hızlı':.25,'Dengeli':.6,'Yüksek':1.2}[project.options.quality],
                                 max(0.,budget.deadline-now)*.25)
-                incumbent = constructive.nest(project,initial=seed,stop=stop,deadline=now+allowance,
+                incumbent = constructive.nest(project,initial=initial,stop=stop,deadline=now+allowance,
                                                progress=report('Başlangıç yerleşimleri',40,8))
                 iterations += incumbent.iterations
+                if early is not None:
+                    improved = early.improve(incumbent)
+                    native_won = native_won or improved is not incumbent
+                    incumbent = improved
+                if floor is not None:
+                    budget.arm_polish(layout_score(project,incumbent),floor,time.monotonic(),project.options.quality)
+                    if budget.polish_until is not None and progress:
+                        progress(48,'En az levha sayısı doğrulandı · artık alan iyileştiriliyor')
                 final = engine.nest(project,stop=stop,initial=incumbent,budget=budget,
                                     progress=report('Kontur ve levha iyileştirme',48,51))
                 validate_result(project,final,complete=False)

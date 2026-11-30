@@ -121,7 +121,8 @@ def measure(case, seconds, datasets):
         validate_result(project, initial)
     if method == 'contour':
         started = time.monotonic()
-        result = engine.nest(project, initial=initial, budget=SearchBudget(started, started+seconds, started+seconds, 1))
+        budget = None if seconds is None else SearchBudget(started,started+seconds,started+seconds,1)
+        result = engine.nest(project,initial=initial,budget=budget)
     elif method == 'native':
         result = sparrow.nest(project)
     else:
@@ -141,13 +142,25 @@ def measure(case, seconds, datasets):
     return report
 
 
+def parse_seconds(value):
+    if value == 'auto':
+        return None
+    try:
+        seconds = float(value)
+    except ValueError:
+        raise argparse.ArgumentTypeError('auto veya pozitif bir saniye değeri gerekli.') from None
+    if not 0 < seconds <= 600:
+        raise argparse.ArgumentTypeError('Süre 0–600 saniye arasında olmalı.')
+    return seconds
+
+
 def main():
     script = Path(__file__).resolve()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--root', type=Path, default=script.parents[1])
     parser.add_argument('--baseline', type=Path)
     parser.add_argument('--datasets', type=Path)
-    parser.add_argument('--seconds', type=float, default=6.)
+    parser.add_argument('--seconds', type=parse_seconds, default=6., help='Saniye cinsinden bütçe veya auto.')
     parser.add_argument('--repeat', type=int, default=3)
     parser.add_argument('--output', type=Path)
     parser.add_argument('--cases', nargs='+', choices=CASES)
@@ -159,8 +172,8 @@ def main():
         sys.path.insert(0, str(root))
         print(json.dumps(measure(args.worker,args.seconds,datasets), ensure_ascii=True))
         return
-    if not args.output or not 1 <= args.repeat <= 20 or not 0 < args.seconds <= 600:
-        parser.error('--output, 1–20 tekrar ve 0–600 saniye arası süre gerekli.')
+    if not args.output or not 1 <= args.repeat <= 20:
+        parser.error('--output ve 1–20 tekrar gerekli.')
     cases = args.cases or [*LOCAL, *(PUBLIC if datasets else ())]
     if any(c in EXTERNAL for c in cases) and datasets is None:
         parser.error('Halka açık örnekler için --datasets gerekli.')
@@ -168,16 +181,18 @@ def main():
     if args.baseline:
         roots.insert(0,('baseline',args.baseline.resolve()))
     rows = []
+    seconds = 'auto' if args.seconds is None else str(args.seconds)
+    timeout = 150 if args.seconds is None else args.seconds+60
     for repetition in range(1,args.repeat+1):
         for case in cases:
             fingerprints = set()
             for revision, checkout in (roots if repetition%2 else reversed(roots)):
                 command = [sys.executable, str(script), '--root', str(checkout),
-                           '--seconds', str(args.seconds), '--worker', case]
+                           '--seconds', seconds, '--worker', case]
                 if datasets:
                     command += ['--datasets',str(datasets)]
                 run = subprocess.run(command,cwd=checkout,capture_output=True,
-                                     text=True,encoding='utf-8',timeout=args.seconds+60)
+                                     text=True,encoding='utf-8',timeout=timeout)
                 if run.returncode:
                     raise RuntimeError(f'{case} ({revision}):\n{run.stderr.strip()}')
                 row = json.loads(run.stdout.splitlines()[-1])

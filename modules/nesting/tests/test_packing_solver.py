@@ -176,6 +176,33 @@ def test_cancelling_group_portfolio_reaps_active_child_without_launching_next(mo
     assert process.returncode==1 and not folder.exists()
 
 
+def test_automatic_portfolio_retries_incomplete_cardinal_group_after_serving_each_group(monkeypatch,tmp_path):
+    parts = [Part.create(str(i),box(0,0,50,32),quantity=4,thickness=i+1) for i in range(2)]
+    stock = [Sheet(str(i),str(i),100,80,thickness=i+1,stock=2) for i in range(2)]
+    job = project(parts,stock)
+    job.options.angles = None
+    job.options.seconds = None
+    command_names = []
+    monkeypatch.setattr(packing_solver,'executable_path',lambda:tmp_path/'test.exe')
+
+    class Exited:
+        returncode = 0
+        def poll(self): return self.returncode
+        def wait(self): pass
+
+    def start(command, *, cwd, **options):
+        name = command[command.index('--input')+1]
+        command_names.append(name)
+        return Exited()
+
+    monkeypatch.setattr(packing_solver.subprocess,'Popen',start)
+    with packing_solver.search(job,time.monotonic()+15) as worker:
+        worker.future.result(timeout=2)
+    assert command_names[:4]==['g0-cardinal-input.json','g1-cardinal-input.json',
+                              'g0-cardinal-retry-input.json','g1-cardinal-retry-input.json']
+    assert command_names[4:]==['g0-full-input.json','g1-full-input.json']
+
+
 def test_pre_cancel_does_not_check_or_start_an_executable(monkeypatch):
     stop = Event(); stop.set()
     def forbidden(): raise AssertionError('Cancelled solver was invoked')

@@ -200,6 +200,7 @@ def check(output):
         assert (Path(folder)/'Nesting-DXF/MARKALAMA.csv').is_file()
         packing_verified = False
         mixed_packing_verified = False
+        automatic_budget_verified = False
         if packing_executable() is not None:
             finite_project = new_project()
             finite_project.parts = nesting_project.parts
@@ -235,6 +236,11 @@ def check(output):
                 assert {(row.part_id,row.sheet_id) for row in merged.placements}=={
                     (part.id,sheet.id) for part,sheet in zip(mixed.parts,mixed.sheets)}
                 mixed_packing_verified = True
+            messages = []
+            automatic = nest(mixed,progress=lambda _,message:messages.append(message))
+            assert len(automatic.placements)==4 and not automatic.unplaced
+            assert not automatic.stopped and any(message.startswith('En az levha sayısı doğrulandı') for message in messages)
+            automatic_budget_verified = True
         hole_project=new_project()
         hole_project.sheets[0].width=110;hole_project.sheets[0].height=110;hole_project.sheets[0].stock=1
         hole_project.options.margin=4;hole_project.options.seconds=.7;hole_project.options.quality='Hızlı'
@@ -417,6 +423,7 @@ def check(output):
         report = dict(status='passed',framework='PySide6 / Qt Widgets',pyside=pyside_version,qt=qVersion(),
                       distribution=distribution, bundled_dwg_converter=bundled_dwg, packing_solver_verified=packing_verified,
                       packing_solver_mixed_verified=mixed_packing_verified,
+                      packing_solver_automatic_budget_verified=automatic_budget_verified,
                       external_qt_verified=external_qt,external_cad_verified=external_cad,pdf_exit_observer=observer,
                       python=platform.python_version(),platform=platform.platform(),qt_platform=app.platformName(),
                       dpi_scale=app.primaryScreen().devicePixelRatio(),pages=pages,themes=['dark','light'],

@@ -258,16 +258,10 @@ class _Search:
     certificate: Path
     process: subprocess.Popen
 
-    def contender(self, incumbent, stop):
-        if stop is not None and stop.is_set():
-            return None
-        # At the deadline the native solver may have published an earlier
-        # certificate. Reap the writer before opening its last snapshot.
-        if self.process.poll() is None:
-            _reap(self.process)
-        elif self.process.returncode:
-            LOGGER.warning('PackingSolver exited with code %s', self.process.returncode)
-            return None
+    def completed_workers(self):
+        return () if self.process.poll() is None else (self,)
+
+    def _certificate_result(self, *, stopping=False):
         try:
             def read():
                 with self.certificate.open('rb') as stream:
@@ -275,7 +269,42 @@ class _Search:
             data = filesystem_call(read)
             if len(data)>CERTIFICATE_LIMIT:
                 raise ValueError('PackingSolver certificate exceeds the size limit.')
-            placements, counts = _placements(json.loads(data),self.parts,self.stocks,self.origins)
+            return _placements(json.loads(data),self.parts,self.stocks,self.origins)
+        except FileNotFoundError:
+            pass
+        except (OSError,ValueError,KeyError,IndexError,TypeError,OverflowError,GEOSException) as error:
+            log = LOGGER.debug if stopping else LOGGER.warning
+            log('PackingSolver certificate could not be read: %s',error)
+        return None
+
+    def meets_group_area_bound(self):
+        """Use certificate counts only to schedule a possible retry."""
+        certificate = self._certificate_result() if self.process.returncode==0 else None
+        if certificate is None:
+            return False
+        rows,counts = certificate
+        if any(counts[part.id]!=part.quantity for part in self.parts):
+            return False
+        load = sum(part.area*part.quantity for part in self.parts)
+        sheets = { (row.sheet_id,row.sheet_number) for row in rows }
+        return len(sheets)<=math.ceil(load/self.stocks[0][0].area)
+
+    def contender(self, incumbent, stop):
+        if stop is not None and stop.is_set():
+            return None
+        # At the deadline the native solver may have published an earlier
+        # certificate. Reap the writer before opening its last snapshot.
+        stopping = self.process.poll() is None
+        if stopping:
+            _reap(self.process)
+        elif self.process.returncode:
+            LOGGER.warning('PackingSolver exited with code %s', self.process.returncode)
+            return None
+        certificate = self._certificate_result(stopping=stopping)
+        if certificate is None:
+            return None
+        try:
+            placements, counts = certificate
             if not placements:
                 return None
             part_ids = {part.id for part in self.parts}
@@ -285,7 +314,7 @@ class _Search:
                                unplaced=unplaced)
             validate_result(self.project,combined,complete=False,stop=stop)
             return combined
-        except (FileNotFoundError, InterruptedError):
+        except InterruptedError:
             return None
         except (OSError,ValueError,KeyError,IndexError,TypeError,OverflowError,GEOSException) as error:
             LOGGER.warning('PackingSolver certificate rejected: %s', error)
@@ -301,6 +330,14 @@ class _Portfolio:
     def _finish(self):
         self.finished.set()
         return self.followup.result()
+
+    def completed_workers(self):
+        workers = self.first.completed_workers()
+        if self.followup.done():
+            second = self.followup.result()
+            if second is not None:
+                workers += second.completed_workers()
+        return workers
 
     def contender(self, incumbent, stop):
         second = self._finish()
@@ -328,6 +365,9 @@ class _GroupPortfolio:
     def _finish(self):
         self.finished.set()
         self.future.result()
+
+    def completed_workers(self):
+        return tuple(worker for worker in tuple(self.workers) if worker.process.poll() is not None)
 
     def contender(self, incumbent, stop):
         self._finish()
@@ -421,7 +461,7 @@ def search(project, deadline, stop=None):
                 raise InterruptedError()
             return min(seconds,time.monotonic()-started)
 
-        retry = []
+        retry = []; rescue = []
         try:
             for index,(parts,sheets) in enumerate(groups):
                 check()
@@ -431,6 +471,8 @@ def search(project, deadline, stop=None):
                     cardinal = _cardinal_request(payload,parts,check) if free_angles else None
                     if cardinal is not None:
                         spent = run(f'g{index}-cardinal',cardinal,parts,stocks,origins,min(2.25,cap))
+                        if project.options.seconds is None and not workers[-1].meets_group_area_bound():
+                            rescue.append((index,cardinal,parts,stocks,origins))
                         retry.append((index,payload,parts,stocks,origins))
                     else:
                         spent = run(f'g{index}-full',payload,parts,stocks,origins,cap)
@@ -439,6 +481,17 @@ def search(project, deadline, stop=None):
                     raise
                 except (OSError,ValueError,GEOSException) as error:
                     LOGGER.warning('PackingSolver group search could not start: %s',error)
+            for group,payload,parts,stocks,origins in rescue:
+                check()
+                cap = min(4.5,allowance*.55)
+                if cap<1.5:
+                    break
+                try:
+                    allowance -= run(f'g{group}-cardinal-retry',payload,parts,stocks,origins,cap)
+                except InterruptedError:
+                    raise
+                except OSError as error:
+                    LOGGER.warning('PackingSolver group retry could not start: %s',error)
             for index,(group,payload,parts,stocks,origins) in enumerate(retry):
                 check()
                 cap = min(allowance,max(.8,allowance/(len(retry)-index)))

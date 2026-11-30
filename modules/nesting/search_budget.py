@@ -17,6 +17,9 @@ class SearchBudget:
     completed: int = 0
     stale: int = 0
     reported_percent: int = 0
+    polish_seconds: float = 0.
+    polish_until: float | None = None
+    polish_score: tuple | None = None
 
     @property
     def automatic(self):
@@ -26,6 +29,8 @@ class SearchBudget:
         return now >= self.deadline
 
     def allow_work(self, now):
+        if self.polish_until is not None and now>=self.polish_until:
+            return False
         if not self.exhausted(now):
             return True
         if (self.automatic and now < self.hard_deadline
@@ -45,6 +50,8 @@ class SearchBudget:
     def continue_after_trial(self, now, duration, improved):
         """Allow useful work, but stop repeated non-improving complete passes."""
         self.completed += 1
+        if self.polish_until is not None and now>=self.polish_until:
+            return False
         if not self.automatic:
             return True
         self.stale = 0 if improved else self.stale+1
@@ -57,6 +64,17 @@ class SearchBudget:
         self.deadline = min(self.hard_deadline,max(self.deadline,now+allowance))
         return True
 
+    def arm_polish(self, score, floor, now, quality):
+        seconds = {'Hızlı':1.5,'Dengeli':3.}.get(quality,0.)
+        if self.automatic and seconds and reaches_stock_floor(score,floor):
+            self.polish_seconds = seconds
+            self.note_polish_score(score,now)
+
+    def note_polish_score(self, score, now):
+        if self.polish_seconds and meaningful_improvement(score,self.polish_score):
+            self.polish_score = score
+            self.polish_until = min(self.hard_deadline,now+self.polish_seconds)
+
 
 def meaningful_improvement(score, previous):
     if previous is None or score[:3] < previous[:3]:
@@ -65,6 +83,11 @@ def meaningful_improvement(score, previous):
         return False
     # Tiny floating-point changes in packed height must not prolong a plateau.
     return previous[3]-score[3] > max(1e-6,abs(previous[3])*1e-4)
+
+
+def reaches_stock_floor(score, floor):
+    return (floor is not None and score[0]==0 and score[1]==floor[0]
+            and abs(score[2]-floor[1])<1e-6)
 
 
 def uniform_stock_floor(project):

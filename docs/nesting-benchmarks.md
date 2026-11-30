@@ -19,6 +19,7 @@ Program konturları orantılı olarak en çok 1.500 mm şerit yüksekliğine öl
 python packaging/benchmark_nesting.py --baseline ../gokworks-nesting-baseline --datasets ../gokworks-nesting-public --seconds 6 --repeat 3 --output nesting-benchmark.json
 python packaging/benchmark_nesting.py --baseline ../gokworks-nesting-baseline --datasets ../gokworks-nesting-public --cases gardeyn4_c gardeyn7_c --seconds 6 --repeat 3 --output nesting-continuous.json
 python packaging/benchmark_nesting.py --baseline ../gokworks-nesting-1.14-final --datasets ../gokworks-nesting-public --cases gardeyn_mixed_c --seconds 6 --repeat 3 --output nesting-mixed.json
+python packaging/benchmark_nesting.py --baseline ../gokworks-nesting-1.15-final --datasets ../gokworks-nesting-public --cases gardeyn_mixed_c --seconds auto --repeat 3 --output nesting-mixed-auto.json
 ```
 
 Çıktıdaki puan sırasıyla yerleşmeyen parça adedini, kullanılan levha adedini, kullanılan levhaların toplam alanını ve kenardan ayrılabilen dikdörtgen şerit hesabında kaplanan alanı verir. Son ölçüt kullanılabilir artık alan için bir tahmindir. Süre sınırı ve ölçülen çalışma süresi ayrı alanlardadır.
@@ -38,6 +39,8 @@ Sparrow’a gönderilen yoğun konturlar, kesim aralığı eklenmiş özgün kon
 Windows paketinde PackingSolver, Sparrow ve GOKWORKS ile aynı iş süresi içinde sonlu stok yerleşimleri arar. Ayrı stokla çözülebilen malzeme ve kalınlık grupları kendi levhalarıyla sırayla aranır. Süre önce grupların ilk aramalarına ayrılır. Kalınlık toleransı nedeniyle birden çok grup ortak stoğa erişebiliyorsa bu grupları ortak GOKWORKS planı çözer. GOKWORKS her adayı özgün konturlarla doğrular, geçerli grup iyileştirmelerini birleştirir ve daha iyi puan alan sonucu korur. Raporun `engine_version` alanı PackingSolver’ın seçildiği işleri gösterir. [PackingSolver düzensiz yerleşim](https://fontanf.github.io/packingsolver/irregular.html)
 
 Parça alanı bir levhanın kullanılabilir alanını aşıyorsa, seçilen stok tek ölçüdeyse ve serbest dönebilen her parça 90° adımlarıyla levhaya sığıyorsa PackingSolver kısa bir ek arama yapar. Bu arama 0°, 90°, 180° ve 270° yönlerini dener. Ardından ayrılan sürenin kalanı tam açılı aramaya verilir. Her deneme ayrı bir sonuç dosyası üretir. Hadde yönü ve siparişte tanımlanan açılar her denemede uygulanır.
+
+Otomatik **Hızlı** ve **Dengeli** ayarlarında motor, tamamlanan PackingSolver sonuçlarını ilk yerleşim sürerken denetler. Tam bir sonuç levha adedi ve toplam levha alanı için hesaplanabilen alt sınıra ulaştığında, artık alanı iyileştirmek için sırasıyla 1,5 veya 3 saniyelik bir pencere kullanılır. Anlamlı bir iyileşme pencereyi yeniler. Alt sınırın hesaplanamadığı stoklarda, sabit saniyeli işlerde ve **Yüksek** ayarında normal arama bütçesi geçerlidir.
 
 Sac ekleme penceresinde **DXF/DWG konturu** seçilerek tek dış sınır ve iç boşlukları olan bir artık sac tanımlanabilir. Kontur stok kütüphanesine ve projeye gömülür. PackingSolver stok sınırını ve boşluklarını işler. GOKWORKS adayları ayrıca özgün geometri, kerf, çizim toleransı ve kenar mesafesiyle doğrular. Levha ağırlığı, fiyatı ve verimi gerçek malzeme alanından hesaplanır. Nesting DXF çıktısında stok dış sınırı ve boşluklar `SHEET_BOUNDARY` operatör katmanındadır.
 
