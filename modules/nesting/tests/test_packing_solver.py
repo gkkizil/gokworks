@@ -39,7 +39,7 @@ def test_request_preserves_holes_grain_and_disconnected_shapes_with_variable_sto
     job = project([part],[Sheet('a','Offcut',60,60,stock=1),Sheet('b','Full',100,100,stock=1)])
     job.options.kerf = 4; job.options.gap = 1
     request,stocks,origins = packing_solver._request(job,job.parts,job.sheets)
-    assert request['objective']=='variable-sized-bin-packing-with-leftovers'
+    assert request['objective']=='variable-sized-bin-packing'
     assert request['parameters']['item_item_minimum_spacing']>4
     assert [bin['copies'] for bin in request['bin_types']]==[1,1]
     assert request['bin_types'][0]['cost']<request['bin_types'][1]['cost']
@@ -147,3 +147,18 @@ def test_real_pinned_solver_assigns_finite_and_mixed_dimensions_when_available()
         layout = worker.contender(result(order,[]),None)
     assert layout and validate_result(order,layout)
     assert {row.sheet_id for row in layout.placements}=={'small','large'}
+
+
+@pytest.mark.parametrize('quantity,expected',[(1,'offcut'),(2,'full')])
+def test_real_pinned_solver_prioritizes_sheet_count_then_gross_used_area(quantity,expected):
+    if packing_solver.executable_path() is None:
+        pytest.skip('The pinned native Windows solver is required for the live test.')
+    part = Part.create('Bracket',box(0,0,40,40),quantity=quantity)
+    order = project([part],[Sheet('offcut','Offcut',65,65,stock=2),Sheet('full','Full',140,100,stock=1)])
+    order.options.rotation = False
+    with packing_solver.search(order,time.monotonic()+6) as worker:
+        assert worker is not None
+        worker.process.wait(timeout=8)
+        layout = worker.contender(result(order,[]),None)
+    assert layout and validate_result(order,layout)
+    assert {row.sheet_id for row in layout.placements}=={expected}

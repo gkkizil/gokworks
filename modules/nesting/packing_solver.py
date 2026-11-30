@@ -138,7 +138,9 @@ def _request(project, parts, sheets, checkpoint=lambda:None):
         shape = shapes[0] if len(shapes)==1 else dict(shapes=shapes)
         items.append(dict(shape,copies=part.quantity,allowed_rotations=allowed))
         origins.append(origin)
-    payload = dict(objective='variable-sized-bin-packing-with-leftovers' if multi_size else 'bin-packing-with-leftovers',
+    # A leftover refund across different dimensions would distort the stock
+    # priority. Equal-size stock can safely optimize the remaining strip.
+    payload = dict(objective='variable-sized-bin-packing' if multi_size else 'bin-packing-with-leftovers',
                    parameters=dict(item_item_minimum_spacing=max(options.gap,options.kerf)+2*guard),
                    bin_types=bins,item_types=items)
     return payload, list(by_size.values()), origins
@@ -268,8 +270,8 @@ def search(project, deadline, stop=None):
                     checkpoint()
                     cap = {'Hızlı':5.,'Dengeli':15.,'Yüksek':30.}[project.options.quality]
                     seconds = min(cap,.75*(deadline-time.monotonic()))
-                    process = subprocess.Popen([str(executable),'--input',str(request),
-                        '--certificate',str(certificate),'--time-limit',f'{seconds:.6f}',
+                    process = subprocess.Popen([str(executable),'--input',request.name,
+                        '--certificate',certificate.name,'--time-limit',f'{seconds:.6f}',
                         '--seed',str(project.options.seed),
                         '--verbosity-level','0'],cwd=folder,stdin=subprocess.DEVNULL,
                         stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,
