@@ -14,6 +14,12 @@ def sharing_error(code=32):
     return error
 
 
+def directory_not_empty():
+    error = OSError(41, 'directory not empty')
+    error.winerror = 145
+    return error
+
+
 def test_transient_windows_lock_is_bounded_and_other_failures_are_not_retried(monkeypatch):
     monkeypatch.setattr(sparrow_files, 'platform', 'linux')
     pauses = []; monkeypatch.setattr(sparrow_files.time, 'sleep', pauses.append)
@@ -31,7 +37,8 @@ def test_transient_windows_lock_is_bounded_and_other_failures_are_not_retried(mo
     with pytest.raises(PermissionError):
         sparrow_files.filesystem_call(permanent)
     assert sum(pauses) == pytest.approx(.25) and len(pauses) == 5
-    for error in (ValueError('invalid result'), PermissionError(13, 'ordinary permission denied'), OSError(28, 'no space')):
+    for error in (ValueError('invalid result'), PermissionError(13, 'ordinary permission denied'),
+                  OSError(28, 'no space'), directory_not_empty()):
         pauses.clear()
         with pytest.raises(type(error)) as raised:
             sparrow_files.filesystem_call(lambda: (_ for _ in ()).throw(error))
@@ -39,7 +46,8 @@ def test_transient_windows_lock_is_bounded_and_other_failures_are_not_retried(mo
         assert not pauses
 
 
-def test_cleanup_retries_a_locked_result_without_discarding_success(monkeypatch, tmp_path):
+@pytest.mark.parametrize('cleanup_error', [sharing_error, directory_not_empty])
+def test_cleanup_retries_without_discarding_success(monkeypatch, tmp_path, cleanup_error):
     location = tmp_path/'owned-worker'; location.mkdir(); (location/'result.json').write_text('complete')
     calls = []
     class Temporary:
@@ -47,7 +55,7 @@ def test_cleanup_retries_a_locked_result_without_discarding_success(monkeypatch,
         def cleanup(self):
             calls.append(True)
             if len(calls) < 3:
-                raise sharing_error()
+                raise cleanup_error()
             (location/'result.json').unlink(); location.rmdir()
     monkeypatch.setattr(sparrow_files, 'TemporaryDirectory', lambda **kwargs: Temporary())
     monkeypatch.setattr(sparrow_files.time, 'sleep', lambda _: None)
