@@ -12,7 +12,16 @@ def main():
 
 
 if __name__ == "__main__":
+    import os
     import sys
+    # Helper processes re-run this EXE: they must not show the opening image again.
+    os.environ['PYINSTALLER_SUPPRESS_SPLASH_SCREEN'] = '1'
+    if len(sys.argv) > 1:
+        try:
+            import pyi_splash          # only in the packaged EXE
+            pyi_splash.close()
+        except Exception:
+            pass
     if len(sys.argv) == 6 and sys.argv[1] == '--process-exit-watch':
         from solidworks.process_watch import run_watch
         raise SystemExit(run_watch(int(sys.argv[2]), int(sys.argv[3]), sys.argv[4], sys.argv[5]))
