@@ -17,11 +17,19 @@ belgesinin etkinliği, kaydetme bayrağı ve dosya özeti korundu.
 | Tek ve çok gövdeli sac | Tek gövde için iki, iki gövdeli parça için üç pafta. Her kayıtlı açınım konfigürasyonuna bağlı görünüş yeniden açılışta bulundu. |
 | Konfigürasyonlu ve bastırılmış bileşenli montaj | BOM paftası ve adetler yeniden okundu. Balon yerleşimi ve ölçü bulunmayan görünüşler için kontrol bulguları kaydedildi. |
 | Eksik referans | İşlem gerekçesiyle reddedildi ve resim yayımlanmadı. |
+| İç kademeli mil kesiti | Ayrı paftada ana görünüşe bağlı A-A kesiti, tarama ve iç kademeler SLDDRW ve PDF'de bulundu. İmalat ölçüleri eksik olduğu için kontrol bulguları var. |
+| Küçük radyüs detayı | B detay görünüşü ve 2:1 ölçeği doğrulandı. Pafta ölçeği değişince detayın mutlak ölçeği yeniden uygulanır. |
 
 A4 PDF’de 297 × 210 mm, gerçek A4 etiketi, 1:2 pafta ölçeği ve 1:5 izometri
 etiketi görsel olarak kontrol edildi. A3 mil PDF’sinde 420 × 297 mm,
 1:1 pafta, 1:2 izometri ve üç model ölçüsü doğrulandı. Şablon
 alanlarının ve büküm notlarının üretim kabulü ayrıca yapılır.
+
+Montaj balonları ve sac ölçülerinde çakışma / görünüş üzerine gelme bulguları
+var. A4 örneğinde çap ölçülerinin liderleri kesişiyor. Bu çizimler işlem
+raporunda WARNING durumundadır. Firma şablonları, Hole Wizard delikleri ve
+SolidWorks 2026 canlı kabul bekliyor. Hole Wizard test parçası bu oturumda
+oluşturulamadığı için bu senaryoya başarı verilmedi.
 
 ## 19 Kasım 2026 doğrulaması
 

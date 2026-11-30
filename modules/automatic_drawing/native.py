@@ -481,6 +481,15 @@ class NativeDrawing:
         if not call(sheet, 'SetScale', *scale_ratio(scale), True, False):
             raise ApiError('Pafta ölçeği uygulanamadı.')
         self.rebuild()
+        detail = self.pages[name]['views'].get('detail')
+        if detail is not None:
+            # SolidWorks 2025 can retain the detail label's previous ratio after
+            # a sheet-scale change. Reapply its absolute scale before exporting.
+            planned = next(view for view in self.pages[name]['plan'].views if view.role == 'detail')
+            put(detail, 'UseParentScale', False)
+            put(detail, 'UseSheetScale', 0)
+            put(detail, 'ScaleRatio', variant(0x2005, scale_ratio(planned.derived.scale)))
+            self.rebuild()
         actual = self.sheet_state(name)
         if not math.isclose(actual['scale'], scale, rel_tol=1e-8):
             raise ApiError('Gerçek pafta ölçeği istenen değerle uyuşmuyor.')

@@ -78,6 +78,7 @@ bilgisini rapora yazar; bulunmayan enum / metot sessizce tahmin edilmez.
 | NewSheet4 | 16 argüman; SetupSheet6’daki RemoveModifiedNotes argümanı burada yok |
 | GetProperties2 | Pafta genişlik / yükseklik indeksleri 5 / 6; ölçek 2 / 3; izdüşüm 4 |
 | SetScale | Sayfa oranı; annotation position ölçeklenebilir, metin yüksekliği küçültülmez |
+| IView.ScaleRatio / UseParentScale | SolidWorks 2025 SP5'te pafta ölçeği değiştikten sonra detay etiketinde eski oran kalabilir. Detayın bağımsız mutlak oranı yeniden uygulanır ve görünüş tekrar oluşturulur. [Ölçek oranı](https://help.solidworks.com/2024/english/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.IView~ScaleRatio.html) |
 | CreateDrawViewFromModelView3 | Kaynak dosya, standart model yönü, üç metre koordinatı |
 | CreateUnfoldedViewAt3 | Seçili parent görünüş; dört argüman; bağımsız kopya görünüş kullanılmaz |
 | IView.GetOutline | Gerçek sheet-space sınırlar; metre → mm dönüşümü |

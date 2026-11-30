@@ -361,6 +361,21 @@ def test_saved_path_string_is_not_enough_when_referenced_model_cannot_be_resolve
     assert any(f.code == 'resolved_source' and f.severity == 'FAIL' for f in findings)
 
 
+def test_sheet_scale_change_reapplies_absolute_detail_scale_for_its_label(case):
+    from modules.automatic_drawing.models import DerivedView, ViewPlan
+
+    plan = plan_sheet(plan_views(case.info, case.options), case.options)
+    case.native.create('fake.drwdot', plan)
+    case.native.create_views(plan)
+    detail = RawDispatch('IView', properties={'UseParentScale': True, 'UseSheetScale': 1, 'ScaleRatio': (4., 1.)})
+    case.native.pages[plan.name]['views']['detail'] = detail
+    plan.views.append(ViewPlan('detail', '', (5., 5.), derived=DerivedView('B', (0., 0., 0.), scale=2.)))
+
+    case.native.set_scale(plan.name, .5)
+
+    assert detail.properties == {'UseParentScale': False, 'UseSheetScale': 0, 'ScaleRatio': (2., 1.)}
+
+
 def test_dimension_import_returns_to_main_sheet_after_derived_sheet_creation(case):
     plan = plan_sheet(plan_views(case.info, case.options), case.options)
     case.native.create('fake.drwdot', plan)
