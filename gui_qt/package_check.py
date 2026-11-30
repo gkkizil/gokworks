@@ -175,7 +175,7 @@ def check(output):
         from modules.nesting.materials import new_project
         from modules.nesting.dxf_import import read_dxf
         from modules.nesting.solver import nest
-        from modules.nesting.models import Marking, Part
+        from modules.nesting.models import Marking, Part, Result
         from modules.nesting.marking import LAYER as MARKING_LAYER
         from modules.nesting.packing_solver import executable_path as packing_executable, search as finite_search
         from modules.nesting.accounting import calculate as nesting_cost, mass as nesting_mass
@@ -200,11 +200,21 @@ def check(output):
         assert (Path(folder)/'Nesting-DXF/MARKALAMA.csv').is_file()
         packing_verified = False
         if packing_executable() is not None:
-            with finite_search(nesting_project,time.monotonic()+5) as finite:
+            finite_project = new_project()
+            finite_project.parts = nesting_project.parts
+            sheet = finite_project.sheets[0]
+            sheet.width, sheet.height, sheet.stock = 145, 90, 3
+            finite_project.options.angles = None
+            part = finite_project.parts[0]
+            empty = Result(finite_project.fingerprint(),[],[part.id]*part.quantity,'smoke','',0.,0,'')
+            with finite_search(finite_project,time.monotonic()+8) as finite:
                 assert finite is not None
-                finite.process.wait(timeout=5)
-                alternative = finite.contender(nesting_result,None)
+                continuous = finite.followup.result(timeout=5)
+                assert continuous is not None
+                continuous.process.wait(timeout=6)
+                alternative = finite.contender(empty,None)
                 assert alternative and not alternative.unplaced and len(alternative.placements)==3
+                assert len({row.sheet_number for row in alternative.placements})==3
                 packing_verified = True
         nesting_excel(nesting_project,nesting_result,Path(folder)/'Nesting.xlsx')
         nesting_pdf(nesting_project,nesting_result,Path(folder)/'Nesting.pdf')

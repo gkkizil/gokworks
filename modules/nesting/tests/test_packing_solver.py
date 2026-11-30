@@ -5,6 +5,7 @@ from threading import Event
 import time
 
 import pytest
+from shapely import affinity
 from shapely.geometry import MultiPolygon, box
 
 from modules.nesting import packing_solver
@@ -114,9 +115,14 @@ def test_pre_cancel_does_not_check_or_start_an_executable(monkeypatch):
         assert worker is None
 
 
-def test_failed_primary_search_reaps_the_finite_worker_and_cleans_its_directory(monkeypatch,tmp_path):
-    job = project([Part.create('A',box(0,0,30,20))],[Sheet('s','Plate',100,80,stock=1)])
+@pytest.mark.parametrize('continuous,first_exits',[(False,False),(True,False),(True,True)])
+def test_failed_primary_search_reaps_all_finite_workers_and_cleans_the_directory(
+        monkeypatch,tmp_path,continuous,first_exits):
+    job = project([Part.create('A',box(0,0,50,32),quantity=4)],
+                  [Sheet('s','Plate',100,80,stock=2)])
+    job.options.angles = None if continuous else [17,197]
     monkeypatch.setattr(packing_solver,'executable_path',lambda:tmp_path/'test.exe')
+    processes = []
 
     class Running:
         returncode = None
@@ -125,14 +131,76 @@ def test_failed_primary_search_reaps_the_finite_worker_and_cleans_its_directory(
         def kill(self): self.returncode = 1
         def wait(self): self.waited = True
 
-    process = Running()
-    monkeypatch.setattr(packing_solver.subprocess,'Popen',lambda *args,**options:process)
+    def start(command, *, cwd, **options):
+        process = Running()
+        certificate = cwd/command[command.index('--certificate')+1]
+        processes.append((process,certificate))
+        return process
+
+    monkeypatch.setattr(packing_solver.subprocess,'Popen',start)
     with pytest.raises(RuntimeError,match='primary failure'):
         with packing_solver.search(job,time.monotonic()+6) as worker:
-            assert worker and worker.certificate.parent.is_dir()
+            assert len(processes)==1
+            if first_exits:
+                processes[0][0].returncode = 0
+                assert worker.followup.result(timeout=2) is not None
+            assert worker and len({path for _,path in processes})==len(processes)
+            assert all(path.parent.is_dir() for _,path in processes)
             raise RuntimeError('primary failure')
-    assert process.returncode == 1 and process.waited
-    assert not worker.certificate.parent.exists()
+    assert [p.returncode for p,_ in processes]==([0,1] if first_exits else [1])
+    assert all(p.waited and not path.parent.exists() for p,path in processes)
+
+
+def test_full_rotation_and_cardinal_certificates_are_independently_compared(monkeypatch,tmp_path):
+    wide = Part.create('Free',box(0,0,50,32),quantity=4)
+    locked = Part.create('Grain',box(0,0,12,10),grain_locked=True)
+    job = project([wide,locked],[Sheet('s','Plate',100,80,stock=2)])
+    job.options.angles = None
+    monkeypatch.setattr(packing_solver,'executable_path',lambda:tmp_path/'test.exe')
+    requests = []
+
+    class Exited:
+        returncode = 0
+        def poll(self): return self.returncode
+        def wait(self): pass
+
+    def start(command, *, cwd, **options):
+        request = cwd/command[command.index('--input')+1]
+        certificate = cwd/command[command.index('--certificate')+1]
+        requests.append(json.loads(request.read_text(encoding='utf-8')))
+        items = [pose(x=12,y=12)]
+        if len(requests)==1:
+            items.append(dict(pose(x=12,y=50),id=1))
+        certificate.write_text(json.dumps(dict(bins=[dict(id=0,copies=1,items=items)])),encoding='utf-8')
+        return Exited()
+
+    monkeypatch.setattr(packing_solver.subprocess,'Popen',start)
+    with packing_solver.search(job,time.monotonic()+6) as worker:
+        assert worker.followup.result(timeout=2) is not None
+        best = worker.contender(result(job,[]),None)
+    cardinal, full = (request['item_types'] for request in requests)
+    assert full[0]['allowed_rotations']==[dict(start=0,end=360)]
+    assert cardinal[0]['allowed_rotations']==[dict(start=a,end=a) for a in (0,90,180,270)]
+    assert full[1]==cardinal[1]
+    assert cardinal[1]['allowed_rotations']==[dict(start=0,end=0),dict(start=180,end=180)]
+    assert job.options.angles is None
+    assert best and validate_result(job,best,complete=False)
+    assert {row.part_id for row in best.placements}=={wide.id,locked.id}
+
+
+def test_real_pinned_solver_retains_off_axis_parts_in_loaded_continuous_stock():
+    if packing_solver.executable_path() is None:
+        pytest.skip('The pinned native Windows solver is required for the live test.')
+    tilted = affinity.translate(affinity.rotate(box(0,0,84,15),23,origin=(0,0)),312,-150)
+    part = Part.create('Off-axis',tilted,quantity=2,curve_tolerance=.02)
+    job = project([part],[Sheet('s','Strip',100,25,stock=2)])
+    job.options.angles = None
+    job.options.margin = 4
+    with packing_solver.search(job,time.monotonic()+6) as worker:
+        worker.process.wait(timeout=8)
+        layout = worker.contender(result(job,[]),None)
+    assert layout and validate_result(job,layout)
+    assert all(abs(row.angle/90-round(row.angle/90))>1e-5 for row in layout.placements)
 
 
 def test_real_pinned_solver_assigns_finite_and_mixed_dimensions_when_available():

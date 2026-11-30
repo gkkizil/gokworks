@@ -1,7 +1,8 @@
 """Independently verified finite-stock contender from a pinned native release."""
 
 from collections import Counter, defaultdict
-from contextlib import contextmanager
+from concurrent.futures import Future, ThreadPoolExecutor
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass, replace
 from functools import lru_cache
 from hashlib import file_digest, sha256
@@ -14,6 +15,7 @@ from pathlib import Path
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
+from threading import Event
 import time
 
 from shapely.errors import GEOSException
@@ -21,6 +23,7 @@ from shapely.geometry import Polygon
 from shapely.geometry.polygon import orient
 
 from .geometry import polygons
+from .layout_score import layout_score
 from .models import Placement, Project
 from .rotations import allowed_angles
 from .sparrow_files import filesystem_call
@@ -31,6 +34,8 @@ REVISION = '51ea17c173b9fe9e4ba810ede538c7cc885d05f2'
 EXECUTABLE = 'packingsolver_irregular.exe'
 EXECUTABLE_SHA256 = 'a2b3813e4a86f2ece95760a6be680c0233ec1e8486e7941421fda4a6b7239d22'
 CERTIFICATE_LIMIT = 64 * 1024 * 1024
+CONTINUOUS_ROTATION = [dict(start=0,end=360)]
+CARDINAL_ROTATIONS = [dict(start=angle,end=angle) for angle in (0,90,180,270)]
 LOGGER = logging.getLogger(__name__)
 
 
@@ -133,7 +138,7 @@ def _request(project, parts, sheets, checkpoint=lambda:None):
         angles = allowed_angles(part,options)
         if angles == []:
             raise ValueError('No rotation satisfies the grain lock.')
-        allowed = ([dict(start=0,end=360)] if angles is None else
+        allowed = (CONTINUOUS_ROTATION if angles is None else
                    [dict(start=angle,end=angle) for angle in dict.fromkeys(a%360 for a in angles)])
         shape = shapes[0] if len(shapes)==1 else dict(shapes=shapes)
         items.append(dict(shape,copies=part.quantity,allowed_rotations=allowed))
@@ -144,6 +149,34 @@ def _request(project, parts, sheets, checkpoint=lambda:None):
                    parameters=dict(item_item_minimum_spacing=max(options.gap,options.kerf)+2*guard),
                    bin_types=bins,item_types=items)
     return payload, list(by_size.values()), origins
+
+
+def _cardinal_request(payload, parts, checkpoint):
+    """Build a short second search for loaded, uniform stock with free angles."""
+    bins = payload['bin_types']
+    if len(bins)!=1 or bins[0]['copies']<2:
+        return None
+    plate, = bins
+    edge = plate['item_bin_minimum_spacing']
+    width, height = plate['width']-2*edge, plate['height']-2*edge
+    if min(width,height)<=0 or sum(part.area*part.quantity for part in parts)<=width*height:
+        return None
+
+    items = []
+    has_free_angles = False
+    for item in payload['item_types']:
+        checkpoint()
+        if item['allowed_rotations']==CONTINUOUS_ROTATION:
+            # Use the same tolerance-buffered shell that the solver sees.
+            xs,ys = zip(*((vertex['x'],vertex['y']) for shape in item.get('shapes',(item,))
+                         for vertex in shape['vertices']))
+            dx,dy = max(xs)-min(xs),max(ys)-min(ys)
+            if max(dx,dy)>max(width,height) or min(dx,dy)>min(width,height):
+                return None
+            item = dict(item,allowed_rotations=CARDINAL_ROTATIONS)
+            has_free_angles = True
+        items.append(item)
+    return dict(payload,item_types=items) if has_free_angles else None
 
 
 def _index(value, size):
@@ -248,48 +281,113 @@ class _Search:
             return None
 
 
+@dataclass
+class _Portfolio:
+    first: _Search
+    followup: Future
+    finished: Event
+
+    def _finish(self):
+        self.finished.set()
+        return self.followup.result()
+
+    def contender(self, incumbent, stop):
+        second = self._finish()
+        candidate = self.first.contender(incumbent,stop)
+        if second is None:
+            return candidate
+        other = second.contender(incumbent,stop)
+        if candidate is None or (other is not None and
+                layout_score(self.first.project,other)<layout_score(self.first.project,candidate)):
+            return other
+        return candidate
+
+    def close(self):
+        second = self._finish()
+        if second is not None:
+            _reap(second.process)
+
+
+def _cleanup(temporary):
+    try:
+        filesystem_call(temporary.cleanup,retry_not_empty=True)
+    except OSError as error:
+        LOGGER.warning('PackingSolver temporary files could not be removed: %s', error)
+
+
 @contextmanager
 def search(project, deadline, stop=None):
-    """Run concurrently with Sparrow under the same absolute job deadline."""
-    temporary = None; process = None; job = None
-    def checkpoint():
-        if deadline-time.monotonic()<2.5 or (stop is not None and stop.is_set()):
+    """Run independent native searches within the absolute job deadline."""
+    job = None
+
+    def checkpoint(minimum=2.5):
+        if deadline-time.monotonic()<minimum or (stop is not None and stop.is_set()):
             raise InterruptedError()
-    try:
-        if deadline-time.monotonic() >= 3 and (stop is None or not stop.is_set()):
-            executable = executable_path()
-            if executable is not None:
-                parts,sheets = _group(project,checkpoint)
-                if parts:
-                    payload,stocks,origins = _request(project,parts,sheets,checkpoint)
-                    checkpoint()
-                    temporary = TemporaryDirectory(prefix='gokworks-packingsolver-')
-                    folder = Path(temporary.name)
-                    request = folder/'input.json'; certificate = folder/'solution.json'
-                    request.write_text(json.dumps(payload,allow_nan=False),encoding='utf-8')
-                    checkpoint()
-                    cap = {'Hızlı':5.,'Dengeli':15.,'Yüksek':30.}[project.options.quality]
-                    seconds = min(cap,.75*(deadline-time.monotonic()))
-                    process = subprocess.Popen([str(executable),'--input',request.name,
-                        '--certificate',certificate.name,'--time-limit',f'{seconds:.6f}',
-                        '--seed',str(project.options.seed),
-                        '--verbosity-level','0'],cwd=folder,stdin=subprocess.DEVNULL,
-                        stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,
-                        creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
-                    job = _Search(project,parts,stocks,origins,certificate,process)
-    except InterruptedError:
-        pass
-    except (OSError, ValueError, GEOSException) as error:
-        LOGGER.warning('PackingSolver could not start: %s', error)
-    try:
-        yield job
-    finally:
+
+    def launch(payload, name, cap, *, minimum=2.5):
+        request = folder/f'{name}-input.json'
+        certificate = folder/f'{name}-solution.json'
+        request.write_text(json.dumps(payload,allow_nan=False),encoding='utf-8')
+        checkpoint(minimum)
+        seconds = min(cap,.75*(deadline-time.monotonic()))
+        process = subprocess.Popen([str(executable),'--input',request.name,
+            '--certificate',certificate.name,'--time-limit',f'{seconds:.6f}',
+            '--seed',str(project.options.seed),
+            '--verbosity-level','0'],cwd=folder,stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,
+            creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
+        return _Search(project,parts,stocks,origins,certificate,process)
+
+    def follow(first, finished, native_deadline):
+        while first.process.poll() is None:
+            if finished.wait(.05) or (stop is not None and stop.is_set()):
+                return None
+        # Keep both certificates and run one native search at a time. The
+        # complete rotation range uses the remainder of the same allowance.
+        remaining = native_deadline-time.monotonic()
+        if not finished.is_set() and remaining>=.8:
+            try:
+                checkpoint(1.)
+                return launch(payload,'full',remaining,minimum=1.)
+            except InterruptedError:
+                pass
+            except OSError as error:
+                LOGGER.warning('PackingSolver continuous search could not start: %s', error)
+        return None
+
+    with ExitStack() as resources:
         try:
-            if process is not None:
-                _reap(process)
-        finally:
-            if temporary is not None:
-                try:
-                    filesystem_call(temporary.cleanup,retry_not_empty=True)
-                except OSError as error:
-                    LOGGER.warning('PackingSolver temporary files could not be removed: %s', error)
+            if deadline-time.monotonic() >= 3 and (stop is None or not stop.is_set()):
+                executable = executable_path()
+                if executable is not None:
+                    parts,sheets = _group(project,checkpoint)
+                    if parts:
+                        payload,stocks,origins = _request(project,parts,sheets,checkpoint)
+                        checkpoint()
+                        temporary = TemporaryDirectory(prefix='gokworks-packingsolver-')
+                        resources.callback(_cleanup,temporary)
+                        folder = Path(temporary.name)
+                        cap = {'Hızlı':5.,'Dengeli':15.,'Yüksek':30.}[project.options.quality]
+                        now = time.monotonic()
+                        native_deadline = now+min(cap,.75*(deadline-now))
+                        probe_cap = min(2.25,.55*(native_deadline-now))
+                        options = project.options
+                        cardinal = None
+                        if (probe_cap>=1.5 and options.rotation and options.angles is None
+                                and not options.grain_locked):
+                            cardinal = _cardinal_request(payload,parts,checkpoint)
+                        if cardinal is None:
+                            job = launch(payload,'full',cap)
+                            resources.callback(_reap,job.process)
+                        else:
+                            first = launch(cardinal,'cardinal',probe_cap)
+                            resources.callback(_reap,first.process)
+                            finished = Event()
+                            executor = resources.enter_context(ThreadPoolExecutor(max_workers=1))
+                            job = _Portfolio(first,executor.submit(follow,first,finished,native_deadline),finished)
+                            resources.callback(job.close)
+        except InterruptedError:
+            pass
+        except (OSError, ValueError, GEOSException) as error:
+            LOGGER.warning('PackingSolver could not start: %s', error)
+        yield job

@@ -11,6 +11,8 @@ import time
 
 LOCAL = ('repair', 'stock-limit', 'native-clearance', 'example')
 PUBLIC = ('gardeyn0', 'gardeyn1', 'gardeyn4', 'gardeyn7')
+PUBLIC_CONTINUOUS = ('gardeyn4_c', 'gardeyn7_c')
+CASES = (*LOCAL, *PUBLIC, *PUBLIC_CONTINUOUS)
 
 
 def measure(case, seconds, datasets):
@@ -45,6 +47,9 @@ def measure(case, seconds, datasets):
         project.options.rotation = False
         method = 'native'
     else:
+        continuous = case in PUBLIC_CONTINUOUS
+        if continuous:
+            project.options.angles = None
         raw = (datasets / f'{case}.json').read_bytes()
         source_hash = hashlib.sha256(raw).hexdigest()
         data = json.loads(raw)
@@ -53,8 +58,9 @@ def measure(case, seconds, datasets):
         project.sheets = [Sheet('s', 'Levha', height*2, height, stock=40)]
         for item in data['items']:
             shape = item['shape']
-            if shape['type'] != 'simple_polygon' or item['allowed_orientations'] != [0., 90., 180., 270.]:
-                raise ValueError(f'{case}: beklenen dört yönlü Gardeyn verisi gerekli.')
+            expected = None if continuous else [0., 90., 180., 270.]
+            if shape['type'] != 'simple_polygon' or item.get('allowed_orientations') != expected:
+                raise ValueError(f'{case} verisinin konturları veya dönüş kısıtları beklenen biçimde değil.')
             contour = affinity.scale(Polygon(shape['data']), scale, scale, origin=(0, 0))
             left, bottom, *_ = contour.bounds
             contour = affinity.translate(contour, -left, -bottom)
@@ -101,8 +107,8 @@ def main():
     parser.add_argument('--seconds', type=float, default=6.)
     parser.add_argument('--repeat', type=int, default=3)
     parser.add_argument('--output', type=Path)
-    parser.add_argument('--cases', nargs='+', choices=(*LOCAL,*PUBLIC))
-    parser.add_argument('--worker', choices=(*LOCAL,*PUBLIC), help=argparse.SUPPRESS)
+    parser.add_argument('--cases', nargs='+', choices=CASES)
+    parser.add_argument('--worker', choices=CASES, help=argparse.SUPPRESS)
     args = parser.parse_args()
     root = args.root.resolve()
     datasets = args.datasets.resolve() if args.datasets else None
@@ -113,7 +119,7 @@ def main():
     if not args.output or not 1 <= args.repeat <= 20 or not 0 < args.seconds <= 600:
         parser.error('--output, 1–20 tekrar ve 0–600 saniye arası süre gerekli.')
     cases = args.cases or [*LOCAL, *(PUBLIC if datasets else ())]
-    if any(c in PUBLIC for c in cases) and datasets is None:
+    if any(c in (*PUBLIC, *PUBLIC_CONTINUOUS) for c in cases) and datasets is None:
         parser.error('Gardeyn örnekleri için --datasets gerekli.')
     roots = [('current',root)]
     if args.baseline:
