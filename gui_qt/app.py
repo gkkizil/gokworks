@@ -3,11 +3,11 @@
 import os
 import sys
 from pathlib import Path
-from PySide6.QtCore import Qt, QTimer, QEvent
+from PySide6.QtCore import Qt, QTimer, QEvent, QPoint
 from PySide6.QtGui import QIcon, QKeySequence, QShortcut, QGuiApplication, QSurfaceFormat
 from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QHBoxLayout, QLabel,
     QVBoxLayout, QStackedWidget, QProgressBar, QComboBox, QMessageBox,
-    QDialog, QDialogButtonBox, QCheckBox, QDockWidget)
+    QDialog, QDialogButtonBox, QCheckBox, QDockWidget, QMenu)
 from .settings import SettingsStore
 from .workers import JobManager
 from .workspace import ModuleBrowser
@@ -152,8 +152,10 @@ class MainWindow(QMainWindow):
         self.connection_indicator.setAccessibleName('SolidWorks bağlantı durumu')
         self.set_connection_state('unknown', 'SolidWorks bağlantısı henüz kontrol edilmedi.')
         self.statusBar().addPermanentWidget(self.connection_indicator)
-        self.connection_button = button('SolidWorks · Bağlantıyı kontrol et', self.check_connection)
-        self.connection_button.setToolTip('Açık SolidWorks oturumunu kontrol et')
+        self.connection_button = button('SolidWorks · Bağlantıyı kontrol et', self.connection_clicked)
+        self.connection_button.setToolTip('Açık SolidWorks oturumunu kontrol et. Birden fazla oturum açıksa '
+                                          'hangisine bağlanılacağını buradan seçin.')
+        self.session_name = ''
         self.statusBar().addPermanentWidget(self.connection_button)
         # Only the restored initial module is constructed at startup. Existing
         # mapping access still loads any module explicitly requested by callers.
@@ -364,6 +366,39 @@ class MainWindow(QMainWindow):
     def check_connection(self):
         self.jobs.start(self, services.check_connection)
 
+    def connection_clicked(self):
+        from solidworks.connection import list_sessions
+        sessions = list_sessions()
+        if len(sessions) > 1:
+            self.show_session_menu(sessions)
+        else:
+            self.check_connection()
+
+    def show_session_menu(self, sessions):
+        """Birden fazla SolidWorks açıkken bütün modüllerin bağlanacağı oturumu seç."""
+        from solidworks.connection import chosen_session, session_label
+        menu = QMenu(self.connection_button); menu.setObjectName('sessionMenu'); menu.setToolTipsVisible(True)
+        heading = menu.addAction(f'{len(sessions)} SolidWorks oturumu açık · bağlanılacak olanı seçin')
+        heading.setEnabled(False)
+        chosen = chosen_session()
+        for session in sessions:
+            action = menu.addAction(session_label(session))
+            action.setCheckable(True); action.setChecked(session['pid'] == chosen)
+            action.setToolTip(f"{session['title'] or 'SolidWorks'} · PID {session['pid']}")
+            action.triggered.connect(lambda _=False, chosen=session: self.select_session(chosen))
+        menu.addSeparator()
+        menu.addAction('Bağlantıyı kontrol et', self.check_connection)
+        self.session_menu = menu
+        anchor = self.connection_button.mapToGlobal(QPoint(0, 0))
+        menu.popup(anchor - QPoint(0, menu.sizeHint().height()))          # status bar is at the bottom: open upward
+
+    def select_session(self, session):
+        from solidworks.connection import choose_session, session_label
+        choose_session(session['pid'])
+        self.session_name = session_label(session)
+        self.set_status(f'SolidWorks oturumu seçildi: {self.session_name}. Bütün modüller bu oturumda çalışacak.')
+        self.check_connection()
+
     def set_busy(self, busy):
         self.busy = busy
 
@@ -374,9 +409,17 @@ class MainWindow(QMainWindow):
         for kind, result in events:
             if kind == 'connection_done':
                 if result['connected']:
-                    self.set_connection_state('connected', 'SolidWorks bağlı · ' + result['revision'])
-                    self.connection_button.setText('SolidWorks · ' + result['revision'])
-                    self.set_status('Açık SolidWorks oturumuna bağlanıldı.')
+                    from solidworks.connection import chosen_session
+                    if chosen_session() is None:
+                        self.session_name = ''         # the chosen session closed; back to the only one left
+                    shown = self.session_name.split(' · SolidWorks ')[0]
+                    shown = shown if len(shown) <= 36 else shown[:35] + '…'
+                    self.set_connection_state('connected', 'SolidWorks bağlı · ' + (self.session_name or result['revision']))
+                    self.connection_button.setText('SolidWorks · ' + (shown or result['revision']))
+                    self.connection_button.setToolTip(f"SolidWorks {result['revision']} bağlı. "
+                                                      + ('Bağlı oturum: ' + self.session_name + '. ' if self.session_name else '')
+                                                      + 'Birden fazla oturum açıksa buradan seçin.')
+                    self.set_status('SolidWorks oturumuna bağlanıldı' + (f': {self.session_name}.' if self.session_name else '.'))
                 else:
                     self.set_connection_state('offline', result['error'])
                     self.connection_button.setText('SolidWorks · Bağlantı yok')
