@@ -83,6 +83,36 @@ QFrame#pdfSummary QLabel[pdfTone="danger"] { color: %(danger)s; }
 QFrame#pdfSummary QLabel[pdfTone="muted"] { color: %(muted)s; }
 QLabel[pdfFormat="true"] { font-size: 10px; color: %(muted)s; }
 
+/* Profile cutting & stock workspace: stat strip, entry panel, inspector, action bar. */
+QFrame[statStrip="true"] { background: %(panel)s; border: 1px solid %(border)s; border-radius: 4px; }
+QFrame[stat="true"] { background: transparent; border: 0; border-right: 1px solid %(border)s; border-radius: 0; }
+QFrame[stat="last"] { background: transparent; border: 0; border-radius: 0; }
+QLabel[statCaption="true"] { font-size: 10px; font-weight: 600; letter-spacing: 1px; color: %(muted)s; }
+QLabel[statValue="true"] { font-size: 20px; font-weight: 600; color: %(text)s; }
+QLabel[statDetail="true"] { font-size: %(size_caption)spx; color: %(muted)s; }
+QFrame[pcEntry="true"] { background: %(panel)s; border: 1px solid %(border)s; border-left: 3px solid %(accent)s; border-radius: 4px; }
+QFrame[pcPanel="true"] { background: %(panel)s; border: 1px solid %(border)s; border-radius: 4px; }
+QFrame[pcBand="true"] { background: %(panel)s; border: 1px solid %(border)s; border-radius: 4px; }
+QFrame[pcActionBar="true"] { background: %(panel)s; border: 1px solid %(border)s; border-radius: 4px; }
+QLabel[pcCaption="true"] { font-size: 10px; font-weight: 600; letter-spacing: 1px; color: %(muted)s; }
+QLabel[pcKey="true"] { color: %(muted)s; }
+QLabel[pcValue="true"] { color: %(text)s; font-weight: 600; }
+QLabel[pcBig="true"] { font-size: 20px; font-weight: 600; color: %(text)s; }
+QLabel[pcHeadline="true"] { font-size: 14px; font-weight: 600; color: %(text)s; }
+QLabel[pcCount="true"] { background: %(selected)s; color: %(text)s; border-radius: 8px; padding: 1px 7px;
+    font-size: %(size_caption)spx; font-weight: 600; }
+QLabel[pcBadge="success"] { color: %(success)s; border: 1px solid %(success)s; border-radius: 9px; padding: 1px 8px; font-weight: 600; font-size: %(size_caption)spx; }
+QLabel[pcBadge="warning"] { color: %(warning)s; border: 1px solid %(warning)s; border-radius: 9px; padding: 1px 8px; font-weight: 600; font-size: %(size_caption)spx; }
+QLabel[pcBadge="danger"] { color: %(danger)s; border: 1px solid %(danger)s; border-radius: 9px; padding: 1px 8px; font-weight: 600; font-size: %(size_caption)spx; }
+QLabel[pcBadge="accent"] { color: %(accent)s; border: 1px solid %(accent)s; border-radius: 9px; padding: 1px 8px; font-weight: 600; font-size: %(size_caption)spx; }
+QLabel[pcBadge="muted"] { color: %(muted)s; border: 1px solid %(border_strong)s; border-radius: 9px; padding: 1px 8px; font-weight: 600; font-size: %(size_caption)spx; }
+QTabWidget#profileTabs > QTabBar::tab { padding: 7px 14px; font-weight: 600; }
+QTabWidget[segmented="true"] > QTabBar::tab { background: transparent; color: %(muted)s; border: 1px solid transparent;
+    border-radius: 3px; padding: 3px 12px; margin: 0 4px 4px 0; }
+QTabWidget[segmented="true"] > QTabBar::tab:selected { background: %(selected)s; color: %(text)s; border-color: %(accent)s; }
+QTabWidget[segmented="true"] > QTabBar::tab:hover:!selected { background: %(hover)s; color: %(text)s; }
+QTabWidget[segmented="true"]::pane { border: 0; }
+
 /* ---- Buttons: secondary (default), primary, destructive, flat ---------- */
 QPushButton, QToolButton { background: %(input)s; border: 1px solid %(border)s;
     border-radius: %(radius)spx; padding: 3px 10px; min-height: 18px; }
@@ -151,6 +181,8 @@ QLineEdit:disabled, QComboBox:disabled, QSpinBox:disabled, QDoubleSpinBox:disabl
 QLineEdit:read-only { background: %(panel)s; }
 QLineEdit[invalid="true"], QSpinBox[invalid="true"], QDoubleSpinBox[invalid="true"] { border-color: %(danger)s; }
 QComboBox::drop-down { border: 0; width: 20px; }
+QDateEdit::drop-down { border: 0; width: 20px; }
+QDateEdit::down-arrow { image: url("%(chevron)s"); width: 10px; height: 10px; }
 QComboBox::down-arrow { image: url("%(chevron)s"); width: 10px; height: 10px; }
 QComboBox QAbstractItemView { background: %(panel)s; border: 1px solid %(border_strong)s;
     selection-background-color: %(selected)s; selection-color: %(text)s; outline: 0; }

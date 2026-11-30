@@ -20,7 +20,7 @@ from shapely.ops import polygonize_full
 from shapely.strtree import STRtree
 
 from .dxf_import import (ANNOTATIONS, SUPPORTED, MissingUnits, check_cancel,
-                         flatten_entity, open_dxf, read_dxf)
+                         flatten_entity, open_dxf, plane_height, read_dxf)
 from .models import integer, number
 
 
@@ -171,6 +171,7 @@ def read_drawing(filename, *, material='S235JR', thickness=2, quantity=1, unit=N
     excluded = set(excluded_layers or [])
     excluded.update(layer.dxf.name for layer in doc.layers if layer.is_off() or layer.is_frozen())
     records, labels, straight = [], [], []
+    plane = None
     point_count = 0
     for entity in _entities(doc.modelspace(), excluded, stop):
         if entity.dxftype() not in SUPPORTED:
@@ -181,8 +182,7 @@ def read_drawing(filename, *, material='S235JR', thickness=2, quantity=1, unit=N
         vertices, closed, curved = flatten_entity(entity, tolerance / scale, stop=stop)
         if not vertices:
             continue
-        if any(abs(v.z) > epsilon for v in vertices):
-            raise ValueError('Kesim konturları XY düzleminde (Z=0) olmalı; 3B konturlar otomatik izdüşürülmez.')
+        plane = plane_height(vertices, plane, epsilon)
         points = [(v.x, v.y) for v in vertices]
         if closed:
             points[-1] = points[0]

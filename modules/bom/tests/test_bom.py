@@ -268,7 +268,7 @@ class BomTests(unittest.TestCase):
         self.assertAlmostEqual(parts['G5'].value, .123456789)
         self.assertAlmostEqual(parts['H5'].value, .246913578)
         self.assertEqual(parts['G5'].data_type, 'n')
-        self.assertEqual(parts['G5'].number_format, '0.000000')
+        self.assertEqual(parts['G5'].number_format, '0.000')
         self.assertEqual(parts['G6'].value, 'Değişken')
         self.assertEqual(parts['H6'].value, 3)
         self.assertEqual(parts['G7'].value, 'Okunamadı')

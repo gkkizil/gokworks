@@ -6,11 +6,12 @@ from modules.tolerance_stack.storage import atomic_write
 from modules.nesting.accounting import calculate
 from modules.nesting.dxf_import import check_cancel
 from modules.nesting.render import sheet_png, draw_sheet
+from shared.report_style import autofit, band, local_time, print_setup, style_header
 
 
 def summary_rows(project, result, totals):
-    return [('Proje', project.name), ('Rapor zamanı (UTC)', result.timestamp),
-            ('Motor', result.engine+' '+result.engine_version), ('Sonuç', 'Bağımsız geometri kontrolü geçti; en iyi bulunan sonuç, optimum garantisi yok.'),
+    return [('Proje', project.name), ('Hesap zamanı', local_time(result.timestamp)),
+            ('Sonuç', 'Geometri kontrolü geçti; en iyi bulunan yerleşim, optimum garantisi yok.'),
             ('Parça adedi', totals['part_count']), ('Kullanılan levha', totals['sheet_count']),
             ('Brüt ağırlık kg', totals['gross_weight']), ('Net ağırlık kg', totals['net_weight']),
             ('Fire ağırlığı kg', totals['waste_weight']), ('Fire %', 100-totals['efficiency']),
@@ -25,18 +26,28 @@ def summary_rows(project, result, totals):
             ('Kalıntılar', 'Yerleşen parçalar dışındaki alan fire/kalan alanıdır. Deliklere yerleşen parçalar net alana dahildir; hurda kredisi düşülmedi.'),
             ('Süre tahmini', 'Hesaplanmaz; kesim ve piercing bedelleri girilen birim fiyatlardan gelir.'),
             ('Hadde yönü', '0°/180° ile sınırlı' if project.options.grain_locked else 'Parça bazlı / serbest'),
-            ('Aynalama', 'Kapalı'), ('Delik içi yerleşim', 'Otomatik'),
-            ('Kesim sırası', 'Önce iç içe küçük konturlar; DXF yanındaki KESIM-SIRASI.csv CAM içinde uygulanmalıdır.'),
-            ('Hesap birimi', 'mm; kg; TL')]
+            ('Kesim sırası', 'Önce iç içe küçük konturlar; DXF yanındaki KESIM-SIRASI.csv CAM içinde uygulanmalıdır.')]
 
 
 PART_COLUMNS = [('Parça kodu','code'),('Açıklama','description'),('Örnek','instance'),('Malzeme','material'),
                 ('Kalınlık mm','thickness'),('Net alan mm²','area'),('Tek parça kg','weight'),('Levha','sheet'),
                 ('Dağıtılmış maliyet TL','allocation'),('Dış çevre mm','outer_perimeter'),('Delik çevresi mm','inner_perimeter'),
-                ('Kaynak','source'),('SHA256','sha256')]
+                ('Kaynak dosya','source')]
 SHEET_COLUMNS = [('Plaka','plate'),('Sac adı','name'),('En mm','width'),('Boy mm','height'),('Kalınlık mm','thickness'),
                  ('Malzeme','material'),('Yoğunluk kg/m³','density'),('Brüt kg','gross_weight'),('Net kg','net_weight'),
                  ('Fire kg','waste_weight'),('Verim %','efficiency'),('Malzeme TL','material_cost'),('Fiyat modeli','pricing'),('Birim fiyat','price')]
+
+
+def number_format(title):
+    """Number format from the column (or row) title: kg 0.000, mm 0.0, TL 0.00, % 0.0, area whole mm²."""
+    t = title.casefold()
+    if 'mm²' in t or 'kg/m³' in t: return '#,##0'
+    if t.endswith(' tl') or ' tl ' in t or 'fiyat' in t: return '#,##0.00'
+    if 'kg' in t: return '0.000'
+    if '%' in t: return '0.0'
+    if 'mm' in t: return '0.0'
+    if t.split()[-1:] == ['m'] or ' m ' in t: return '0.00'
+    return '0.####'
 
 
 def export_excel(project, result, path, *, overwrite=False, stop=None):
@@ -46,7 +57,7 @@ def export_excel(project, result, path, *, overwrite=False, stop=None):
         from openpyxl.styles import Font, PatternFill
         from openpyxl.drawing.image import Image
         book = Workbook(); summary = book.active; summary.title = 'Özet'
-        summary.append(['GOKWORKS · Nesting ve sac maliyeti', 'Değer'])
+        summary.append(['Nesting ve sac maliyeti', 'Değer'])
         for row in summary_rows(project, result, totals): summary.append(row)
         overview = book.create_sheet('Parça özeti')
         overview.append(['Parça kodu','Açıklama','Malzeme','Kalınlık mm','Adet','Tek parça kg','Toplam kg','Net alan mm²','X mm','Y mm','Levhalar','Dağıtılmış maliyet TL'])
@@ -58,17 +69,20 @@ def export_excel(project, result, path, *, overwrite=False, stop=None):
                 check_cancel(stop); sheet.append([row[c[1]] for c in columns])
         materials = book.create_sheet('Malzemeler'); materials.append(['Malzeme', 'Yoğunluk kg/m³ (yaklaşık)', 'Kaynak / kullanıcı tanımı'])
         for m in project.materials: materials.append([m.name, m.density, m.source])
-        sources = book.create_sheet('Geometri bilgisi'); sources.append(['Parça', 'Giriş birimi', 'Eğri toleransı mm', 'Uç toleransı mm', 'Gerçek uç hareketi mm', 'Not'])
-        for p in project.parts: sources.append([p.code, p.source_unit, p.curve_tolerance, p.join_tolerance, p.endpoint_error, '\n'.join(p.notes)])
         for sheet in book:
             sheet.freeze_panes = 'A2'; sheet.auto_filter.ref = sheet.dimensions
-            for cell in sheet[1]: cell.font = Font(bold=True, color='FFFFFF'); cell.fill = PatternFill('solid', fgColor='24466C')
-            for column in sheet.columns:
-                sheet.column_dimensions[column[0].column_letter].width = min(65, max(18, max(len(str(c.value or '')) for c in column)+2))
+            style_header(sheet, 1); band(sheet, 2, sheet.max_row, sheet.max_column)
+            headers = [str(c.value or '') for c in sheet[1]]
             for row in sheet.iter_rows():
                 for cell in row:
-                    if isinstance(cell.value, str): cell.data_type = 's'
-                    elif isinstance(cell.value, float): cell.number_format = '0.0000'
+                    if isinstance(cell.value, str):
+                        cell.data_type = 's'
+                        if headers[cell.column-1] == 'Kaynak dosya':
+                            cell.value = cell.value.replace('\\', '/').rsplit('/', 1)[-1]
+                    elif isinstance(cell.value, float):
+                        title = headers[cell.column-1] if sheet.title != 'Özet' else str(sheet.cell(cell.row, 1).value or '')
+                        cell.number_format = number_format(title)
+            autofit(sheet); print_setup(sheet, f'Nesting · {project.name}', 1, sheet.max_column)
         for index, s in enumerate(totals['sheets'], 1):
             check_cancel(stop)
             sheet = book.create_sheet(f'Yerleşim {index:03d}'); sheet['A1'] = f"{s['plate']}. plaka · {s['name']} · {s['material']} · {s['thickness']} mm"
@@ -92,7 +106,7 @@ def export_pdf(project, result, path, *, overwrite=False, stop=None):
         from modules.nesting.pdf_report import report_html
         writer = QPdfWriter(str(temporary)); writer.setResolution(96); writer.setPageSize(QPageSize(QPageSize.A4))
         writer.setPageMargins(QMarginsF(12,12,12,12), QPageLayout.Millimeter)
-        writer.setTitle(project.name); writer.setCreator('GOKWORKS Nesting')
+        writer.setTitle(project.name); writer.setCreator('GOKWORKS')
         # Give Qt a real page size before layout so tables wrap and paginate as
         # tables, rather than cutting a single long document at arbitrary rows.
         footer_height = 28
@@ -121,7 +135,9 @@ def export_pdf(project, result, path, *, overwrite=False, stop=None):
             def footer(number):
                 painter.setPen(QColor('#334155')); painter.setFont(QFont('Arial', 9))
                 painter.drawText(QRectF(0, writer.height()-22, writer.width(), 22),
-                                 Qt.AlignVCenter | Qt.AlignRight, f'GOKWORKS · {number} / {pages}')
+                                 Qt.AlignVCenter | Qt.AlignRight, f'Sayfa {number} / {pages}')
+                painter.drawText(QRectF(0, writer.height()-22, writer.width(), 22),
+                                 Qt.AlignVCenter | Qt.AlignLeft, f'Nesting · {project.name}')
 
             for index in range(document.pageCount()):
                 check_cancel(stop)
@@ -141,7 +157,7 @@ def export_pdf(project, result, path, *, overwrite=False, stop=None):
                                  f"{s['plate']}. plaka · {s['name']} · {s['material']} · {s['width']:g} × {s['height']:g} × {s['thickness']:g} mm")
                 painter.setFont(body_font)
                 painter.drawText(QRectF(0,65,writer.width(),85), Qt.TextWordWrap,
-                                 f"Brüt {s['gross_weight']:.5f} kg · Net {s['net_weight']:.5f} kg · Fire {s['waste_weight']:.5f} kg\n"
+                                 f"Brüt {s['gross_weight']:.2f} kg · Net {s['net_weight']:.2f} kg · Fire {s['waste_weight']:.2f} kg\n"
                                  f"Verim %{s['efficiency']:.2f} · Malzeme {s['material_cost']:.2f} TL · {s['pricing']} {s['price']:g}\n"
                                  'Nominal kesim konturları; kerf telafisi CAM/tezgâhta uygulanır.')
                 draw_sheet(painter, QRectF(0,150,writer.width(),writer.height()-190), project, result, (s['id'],s['number']))
