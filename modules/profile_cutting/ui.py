@@ -7,7 +7,7 @@ from dataclasses import asdict
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QGridLayout,
     QTabWidget, QTableView, QFileDialog, QAbstractItemView, QDialog, QLineEdit, QComboBox,
-    QSplitter, QStackedWidget, QMenu, QHeaderView, QMessageBox)
+    QSplitter, QStackedWidget, QMenu, QHeaderView, QMessageBox, QLabel)
 
 from gui_qt.components import BasePage, ValueForm, Disclosure, label, button, card, configure_view, show_details, scroll
 from gui_qt.models import TableModel, FilterProxy, Column
@@ -18,7 +18,7 @@ from .scanner import scan, Options, Cancelled
 from .optimizer import optimize
 from .dialogs import MappingDialog, RowDialog
 from .storage import save, load, export_report
-from .widgets import CutOrder, mm, source_name, group_name, cut_pattern, plan_totals, bar_length
+from .widgets import CutOrder, mm, source_name, group_name, bar_name, cut_pattern, plan_totals, bar_length
 from . import stock as stock_store
 from .inventory.service import default_path
 from pathlib import Path
@@ -72,12 +72,12 @@ class ProfileCuttingPage(BasePage):
         project_menu.addAction('Projeyi kaydet…', self.save_project)
         self.pdf_action = project_menu.addAction('Kesim listesi PDF…', lambda: self.export_cut_list('pdf'))
         self.excel_action = project_menu.addAction('Kesim listesi Excel…', lambda: self.export_cut_list('xlsx'))
-        self.csv_action = project_menu.addAction('Ayrıntılı CSV raporu…', self.report)
+        self.csv_action = project_menu.addAction('Teknik okuma raporu (CSV)…', self.report)
         project_menu.addSeparator()
         project_menu.addAction('Örnekle dene', self.load_example)
         self.project_button.setMenu(project_menu)
         self.stop_button = self.action('Durdur', self.jobs.cancel, locked=False)
-        self.tabs = QTabWidget(); self.layout.addWidget(self.tabs, 1)
+        self.tabs = QTabWidget(); self.tabs.setObjectName('profileTabs'); self.layout.addWidget(self.tabs, 1)
         self._build_cut_page()
         self._build_scan_page()
         self._build_plan_page()
@@ -93,16 +93,25 @@ class ProfileCuttingPage(BasePage):
         QShortcut(QKeySequence(Qt.Key_Delete), self.demands, activated=self.remove)
 
     def _build_cut_page(self):
+        from .design import Stepper, frame, caption, big, count_chip, vrule, rule
         cut_page = QWidget(); cut_layout = QVBoxLayout(cut_page)
-        cut_layout.setContentsMargins(0, 6, 0, 0); cut_layout.setSpacing(6)
-        cut_layout.addWidget(label('1 · Kesim listesi   →   2 · Kesim planını hesapla   →   3 · Kesince stoktan düş', 'muted'))
-        tools = QHBoxLayout()
+        cut_layout.setContentsMargins(0, 8, 0, 0); cut_layout.setSpacing(8)
+        band, band_body = frame('pcBand', margins=(14, 4, 14, 4), horizontal=True)
+        self.stepper = Stepper((('Kesim listesi', 'parçaları girin'), ('Kesim planı', 'hesaplayın'),
+                                ('Stoktan düş', 'kesince onaylayın')), lambda: self.context.appearance)
+        self.stepper.stepClicked.connect(lambda step: self.tabs.setCurrentIndex(0 if step == 0 else 2))
+        band_body.addWidget(self.stepper, 1)
+        cut_layout.addWidget(band)
+        tools = QHBoxLayout(); tools.setSpacing(6)
         self.add_button = button('Parça ekle', self.add_manual)
         self.from_sw_button = button('SolidWorks’ten al', lambda: self.tabs.setCurrentIndex(1))
         self.edit_button = button('Düzenle', self.edit_selected)
-        self.remove_button = button('Kaldır', self.remove)
-        for control in (self.add_button, self.from_sw_button): tools.addWidget(control)
+        self.remove_button = button('Kaldır', self.remove, destructive=True)
+        tools.addWidget(label('Kesilecek parçalar', 'section', wrap=False))
+        self.demand_count = count_chip('0'); tools.addWidget(self.demand_count)
         tools.addStretch()
+        for control in (self.add_button, self.from_sw_button): tools.addWidget(control)
+        tools.addSpacing(6); tools.addWidget(vrule()); tools.addSpacing(2)
         for control in (self.edit_button, self.remove_button): tools.addWidget(control)
         view_button = button('Görünüm')
         view_menu = QMenu(view_button)
@@ -111,13 +120,11 @@ class ProfileCuttingPage(BasePage):
         self.detail_columns.toggled.connect(self.update_demand_columns)
         view_button.setMenu(view_menu); tools.addWidget(view_button)
         self.controls.extend((self.add_button, self.from_sw_button, self.edit_button, self.remove_button, view_button))
-        cut_layout.addLayout(tools)
 
         self.cut_splitter = QSplitter(Qt.Horizontal); self.cut_splitter.setChildrenCollapsible(False)
         cut_layout.addWidget(self.cut_splitter, 1)
-        listing = QWidget(); listing.setMinimumWidth(180)
-        body = QVBoxLayout(listing); body.setContentsMargins(0, 0, 0, 0); body.setSpacing(6)
-        body.addWidget(label('Kesilecek parçalar', 'section'))
+        listing, body = frame('pcPanel', margins=(12, 10, 12, 8), spacing=8); listing.setMinimumWidth(180)
+        body.addLayout(tools)
         self.demand_model = ProfileTableModel((Column('Profil', 'profile'), Column('Malzeme', 'material'),
             Column('Parça boyu · mm','length',display), Column('Adet','count'), Column('İlave boy · mm','allowance',display),
             Column('Kaynak','source')), editable=('profile','material','length','count','allowance'))
@@ -132,9 +139,14 @@ class ProfileCuttingPage(BasePage):
         self.demands.selectionModel().selectionChanged.connect(self.update_actions)
         self.demand_model.edited.connect(self.edit_demand_cell)
         self.demand_stack = QStackedWidget(); self.demand_stack.addWidget(self.demands)
-        empty = QWidget(); empty_body = QVBoxLayout(empty)
+        empty = QWidget(); empty_body = QVBoxLayout(empty); empty_body.setSpacing(8)
         empty_body.addStretch()
+        from gui_qt.icons import icon
+        from gui_qt.theme import COLORS
+        glyph = QLabel(); glyph.setPixmap(icon('profile_cutting', COLORS[self.context.appearance]['muted']).pixmap(40, 40))
+        glyph.setAlignment(Qt.AlignCenter); empty_body.addWidget(glyph)
         self.empty_title = label('Hangi parçalar kesilecek?', 'section')
+        self.empty_title.setProperty('pcHeadline', True)
         self.empty_title.setAlignment(Qt.AlignCenter)
         empty_body.addWidget(self.empty_title)
         intro = label('Örneğin: 40×40×2 profilden 1200 mm boyunda 4 parça.\n'
@@ -152,20 +164,19 @@ class ProfileCuttingPage(BasePage):
         self.demand_summary = label('Henüz parça eklenmedi.', 'muted'); body.addWidget(self.demand_summary)
         self.cut_splitter.addWidget(listing)
 
-        stock = QWidget(); stock_body = QVBoxLayout(stock)
-        stock_body.setContentsMargins(8, 0, 4, 0); stock_body.setSpacing(8)
-        stock_card, stock_card_body = card('Stok')
-        stock_card.setObjectName('cutStockCard')
-        self.stock_note = label('', 'result'); stock_card_body.addWidget(self.stock_note)
+        stock, stock_body = frame('pcPanel', margins=(14, 12, 14, 12), spacing=6)
+        stock.setObjectName('cutStockCard')
+        stock_body.addWidget(caption('Stok'))
+        self.stock_note = big(''); stock_body.addWidget(self.stock_note)
         self.stock_hint = label('Plan önce elinizdeki artıkları, sonra stoktaki çubukları kullanır.', 'muted')
-        stock_card_body.addWidget(self.stock_hint)
+        stock_body.addWidget(self.stock_hint)
         stock_actions = QHBoxLayout(); stock_actions.setSpacing(6)
         self.stock_add_button = button('Stoğa ekle', self.open_stock_entry)
         self.stock_open_button = button('Stoğu gör', lambda: self.tabs.setCurrentWidget(self.stock_tab), flat=True)
         stock_actions.addWidget(self.stock_add_button); stock_actions.addWidget(self.stock_open_button)
-        stock_actions.addStretch(); stock_card_body.addLayout(stock_actions)
-        stock_body.addWidget(stock_card); stock_body.addSpacing(6)
-        stock_body.addWidget(label('Satın alınacak çubuk ve kesim payı', 'section'))
+        stock_actions.addStretch(); stock_body.addLayout(stock_actions)
+        stock_body.addSpacing(6); stock_body.addWidget(rule()); stock_body.addSpacing(6)
+        stock_body.addWidget(caption('Ham çubuk ve kesim payı'))
         stock_body.addWidget(label('Stok yetmezse eksik çubuklar bu boyda satın alınacak sayılır. 6 m = 6000 mm.', 'muted'))
         self.form = ValueForm(self.settings, 'profile_cutting_')
         self.form.text('stock_length', 'Ham çubuk boyu · mm', '6000').setToolTip('Bir adet satın alınan profilin uzunluğu; 6 m = 6000 mm.')
@@ -182,16 +193,23 @@ class ProfileCuttingPage(BasePage):
         self.form.fields.update(self.stock_extra.fields)
         self.stock_extra.changed.connect(self.form.changed)
         for key in ('stock_length','kerf','trim'): setattr(self.project, key, self.form.value(key))
+        stock_body.addSpacing(6); stock_body.addWidget(rule()); stock_body.addSpacing(6)
+        stock_body.addWidget(caption('Özet'))
         self.input_summary = label('', 'section'); stock_body.addWidget(self.input_summary)
         self.next_step = label('Önce kesilecek parçaları ekleyin.', 'muted'); stock_body.addWidget(self.next_step)
         stock_body.addStretch()
-        stock_scroll = scroll(stock); stock_scroll.setMinimumWidth(220)
+        stock_scroll = scroll(stock); stock_scroll.setMinimumWidth(240)
         stock_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        self.cut_splitter.addWidget(stock_scroll); self.cut_splitter.setSizes([780,280])
+        self.cut_splitter.addWidget(stock_scroll); self.cut_splitter.setSizes([780,300])
         self.tabs.addTab(cut_page, 'Kesim listesi')
 
     def _build_scan_page(self):
-        sw_page = QWidget(); sw_layout = QVBoxLayout(sw_page); sw_layout.setContentsMargins(0,8,0,0)
+        from .design import frame, caption
+        sw_page = QWidget(); page_layout = QVBoxLayout(sw_page); page_layout.setContentsMargins(0,8,0,0)
+        page_layout.setSpacing(8)
+        source_panel, sw_layout = frame('pcPanel', margins=(14, 10, 14, 10), spacing=8)
+        page_layout.addWidget(source_panel)
+        sw_layout.addWidget(caption('Kaynak model'))
         grid = self.source_grid = QGridLayout(); grid.setSpacing(6)
         self.connect_button = button('Bağlantıyı kontrol et', self.connect)
         self.scan_button = button('Açık modeli oku', lambda: self.start_scan(None))
@@ -203,6 +221,8 @@ class ProfileCuttingPage(BasePage):
         self.controls.extend((*self.source_actions, self.connect_button, self.transfer_button, self.mapping_button))
         self.source_columns = 0
         self.reflow_source()
+        self.source_label = label('Açık modeli okuyun veya bir SLDPRT / SLDASM dosyası seçin.', 'muted')
+        sw_layout.addWidget(self.source_label)
         sw_layout.addLayout(grid)
         advanced = QWidget(); advanced_body = QVBoxLayout(advanced); advanced_body.setContentsMargins(0,0,0,0)
         row = QHBoxLayout(); row.addWidget(self.connect_button); row.addWidget(self.mapping_button); row.addStretch()
@@ -214,13 +234,18 @@ class ProfileCuttingPage(BasePage):
         advanced_body.addWidget(label('Açılar SolidWorks kesim listesindeki ANGLE1 / ANGLE2 değerleridir.', 'muted'))
         self.scan_disclosure = Disclosure('SolidWorks seçenekleri', advanced)
         sw_layout.addWidget(self.scan_disclosure)
-        self.source_label = label('Açık modeli okuyun veya bir SLDPRT / SLDASM dosyası seçin.', 'muted')
-        sw_layout.addWidget(self.source_label)
+        results_panel, sw_layout = frame('pcPanel', margins=(12, 10, 12, 8), spacing=8)
+        page_layout.addWidget(results_panel, 1)
         self.search = QLineEdit(); self.search.setPlaceholderText('Parça, profil veya malzeme ara…')
+        self.search.setClearButtonEnabled(True)
+        from gui_qt.icons import icon
+        self.search.addAction(icon('search', '#8A9099'), QLineEdit.LeadingPosition)
         self.status_filter = QComboBox()
         for text, value in (('Profiller','!Hariç'),('Tüm satırlar',None),('Hazır','Hazır'),('Eksik bilgi','Eksik bilgi'),('Hariç','Hariç')):
             self.status_filter.addItem(text, value)
-        search_row = QHBoxLayout(); search_row.addWidget(self.search,1); search_row.addWidget(self.status_filter)
+        search_row = QHBoxLayout(); search_row.setSpacing(6)
+        search_row.addWidget(label('Okunan kesim listesi', 'section', wrap=False)); search_row.addSpacing(8)
+        search_row.addWidget(self.search,1); search_row.addWidget(self.status_filter)
         sw_layout.addLayout(search_row)
         self.scan_model = ProfileTableModel((Column('Parça / kesim grubu','source'), Column('Profil kesiti','profile'),
             Column('Malzeme','material'), Column('Boy · mm','length',display), Column('Adet','count'),
@@ -240,22 +265,24 @@ class ProfileCuttingPage(BasePage):
         self.search.textChanged.connect(self.scan_proxy.set_query)
         sw_layout.addWidget(self.scan_view, 1)
         self.scan_summary = label('Henüz tarama yapılmadı.', 'muted'); sw_layout.addWidget(self.scan_summary)
-        row = QHBoxLayout()
+        row = QHBoxLayout(); row.setSpacing(6)
         self.review_button = button('Satırı kontrol et', self.review_selected)
         row.addWidget(self.review_button); self.controls.append(self.review_button)
         more = button('Ayrıntılar'); menu = QMenu(more)
-        menu.addAction('Okuma ayrıntıları…', self.scan_details); menu.addAction('CSV raporu kaydet…', self.report)
+        menu.addAction('Okuma ayrıntıları…', self.scan_details); menu.addAction('Teknik okuma raporu (CSV)…', self.report)
         more.setMenu(menu); row.addWidget(more); self.controls.append(more)
-        row.addStretch(); row.addWidget(self.transfer_button); sw_layout.addLayout(row)
-        export = QHBoxLayout()
-        export.addWidget(label('Kesim listesi:', 'muted', wrap=False))
+        row.addStretch()
         self.scan_pdf_button = button('PDF kaydet', lambda: self.export_cut_list('pdf', scan=True))
         self.scan_excel_button = button('Excel kaydet', lambda: self.export_cut_list('xlsx', scan=True))
         for control in (self.scan_pdf_button, self.scan_excel_button):
-            control.setToolTip('Her profil için boy, adet ve açılar; aynı parçalar birleştirilir.')
-            export.addWidget(control); self.controls.append(control)
-        export.addStretch(); sw_layout.addLayout(export)
-        sw_layout.addWidget(label('Hazır satırlar kesim planı için listeye eklenir. Elle girdiğiniz parçalar korunur; aynı tarama iki kez eklenmez.', 'muted'))
+            control.setToolTip('Kesim listesi: her profil için boy, adet ve açılar; aynı parçalar birleştirilir.')
+            row.addWidget(control); self.controls.append(control)
+        sw_layout.addLayout(row)
+        action_bar, bar = frame('pcActionBar', margins=(12, 8, 12, 8), spacing=10, horizontal=True)
+        note = label('Hazır satırlar kesim planı için listeye eklenir. Elle girdiğiniz parçalar korunur; '
+                     'aynı tarama iki kez eklenmez.', 'muted')
+        bar.addWidget(note, 1); bar.addWidget(self.transfer_button)
+        page_layout.addWidget(action_bar)
         sw_scroll = scroll(sw_page)
         sw_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.tabs.addTab(sw_scroll, 'SolidWorks’ten al')
@@ -263,18 +290,21 @@ class ProfileCuttingPage(BasePage):
     def _build_plan_page(self):
         from .stock_ui import kpi_row
         from .cutmap import CutMap
+        from .design import frame, caption, headline, vrule
         plan_page = QWidget(); plan_layout = QVBoxLayout(plan_page); plan_layout.setContentsMargins(0,8,0,0)
-        plan_layout.setSpacing(6)
+        plan_layout.setSpacing(8)
         self.plan_kpis = kpi_row('Çubuk', 'Kullanım', 'Fire', 'Dönecek artık', 'Maliyet', 'Doğrulama',
                                  appearance=lambda: self.context.appearance)
         plan_layout.addWidget(self.plan_kpis)
-        self.plan_summary = label('Önce parçaları ekleyip kesim planını hesaplayın.', 'section')
-        plan_layout.addWidget(self.plan_summary)
-        self.plan_numbers = label('', 'muted'); plan_layout.addWidget(self.plan_numbers)
-        self.plan_proof = label('', 'muted'); plan_layout.addWidget(self.plan_proof)
+        result_band, band = frame('pcBand', margins=(14, 9, 14, 9), spacing=2)
+        self.plan_summary = headline('Önce parçaları ekleyip kesim planını hesaplayın.')
+        band.addWidget(self.plan_summary)
+        self.plan_numbers = label('', 'muted'); band.addWidget(self.plan_numbers)
+        self.plan_proof = label('', 'muted'); band.addWidget(self.plan_proof)
+        plan_layout.addWidget(result_band)
         self.plan_stack = QStackedWidget(); plan_layout.addWidget(self.plan_stack,1)
         self.plan_splitter = QSplitter(Qt.Horizontal); self.plan_splitter.setChildrenCollapsible(False)
-        left = QTabWidget(); left.setDocumentMode(True)
+        left = QTabWidget(); left.setDocumentMode(True); left.setProperty('segmented', True)
         self.plan_list_panel = left
         self.cut_map = CutMap(lambda: self.context.appearance)
         self.cut_map.barSelected.connect(lambda index: self.plan_view.selectRow(index))
@@ -293,17 +323,27 @@ class ProfileCuttingPage(BasePage):
         self.plan_splitter.addWidget(left)
         self.cut_order = CutOrder(self.context); self.diagram = self.cut_order.diagram
         self.plan_splitter.addWidget(self.cut_order); self.plan_splitter.setSizes([620,460])
-        self.plan_stack.addWidget(self.plan_splitter)
-        empty = QWidget(); layout = QVBoxLayout(empty); layout.addStretch()
-        layout.addWidget(label('Kesim planı burada görünecek.', 'section'))
+        plan_panel, plan_panel_body = frame('pcPanel', margins=(10, 8, 10, 10), spacing=0)
+        plan_panel_body.addWidget(self.plan_splitter)
+        self.plan_stack.addWidget(plan_panel)
+        empty, layout = frame('pcPanel', margins=(24, 24, 24, 24), spacing=8); layout.addStretch()
+        from gui_qt.icons import icon
+        from gui_qt.theme import COLORS
+        glyph = QLabel(); glyph.setPixmap(icon('profile_cutting', COLORS[self.context.appearance]['muted']).pixmap(40, 40))
+        glyph.setAlignment(Qt.AlignCenter); layout.addWidget(glyph)
+        title = headline('Kesim planı burada görünecek'); title.setAlignment(Qt.AlignCenter); layout.addWidget(title)
+        hint = label('Kesim listesine parçaları ekleyip “Kesim planını hesapla”ya basın. Plan önce artıkları, '
+                     'sonra stoktaki çubukları kullanır; kalan ihtiyaç satın alınacak olarak yazılır.', 'muted')
+        hint.setAlignment(Qt.AlignCenter); hint.setMaximumWidth(520); layout.addWidget(hint, 0, Qt.AlignHCenter)
         back = button('Kesim listesine dön',lambda:self.tabs.setCurrentIndex(0))
-        layout.addWidget(back,alignment=Qt.AlignLeft); layout.addStretch(); self.plan_stack.addWidget(empty)
+        layout.addSpacing(4); layout.addWidget(back,alignment=Qt.AlignHCenter); layout.addStretch()
+        self.plan_stack.addWidget(empty)
         self.plan_stack.setCurrentIndex(1)
-        footer = QHBoxLayout(); footer.setSpacing(6)
-        footer.addWidget(label('İş emri', 'muted', wrap=False))
+        action_bar, footer = frame('pcActionBar', margins=(12, 8, 12, 8), spacing=6, horizontal=True)
+        footer.addWidget(caption('İş emri'))
         self.job_name = QLineEdit(); self.job_name.setPlaceholderText('ör. İE-2026-014'); self.job_name.setMaximumWidth(170)
         self.job_name.setAccessibleName('İş emri veya proje adı'); footer.addWidget(self.job_name)
-        footer.addWidget(label('Artık sınırı · mm', 'muted', wrap=False))
+        footer.addSpacing(8); footer.addWidget(caption('Artık sınırı · mm'))
         self.keep_offcut = QLineEdit(str(self.settings.get('profile_cutting_keep_offcut', '500')))
         self.keep_offcut.setMaximumWidth(70); self.keep_offcut.setAccessibleName('Stoğa eklenecek en kısa artık · mm')
         self.keep_offcut.setToolTip('Bundan kısa artanlar fire sayılır; profil kartında ayrı sınır varsa o kullanılır.')
@@ -316,10 +356,16 @@ class ProfileCuttingPage(BasePage):
         self.cut_button.setToolTip('Kesimden sonra: kullanılan çubuk/artıkları stoktan düşer, uzun artanları numaralı artık '
                                    'olarak ekler. Hareketler sekmesinden geri alınabilir.')
         self.sheet_button = button('Atölye föyü PDF', self.cutting_sheet)
-        self.report_button = button('Kesim planını CSV kaydet', self.report)
-        for control in (self.reserve_button, self.cut_button, self.sheet_button, self.report_button):
+        self.report_button = button('Planı dışa aktar…', self.export_plan)
+        self.report_button.setToolTip('Kesim planını Excel veya CSV olarak kaydet: çubuk, nereden alınacağı, '
+                                      'kesim sırası, boylar, açılar ve artan.')
+        self.report_button.setAccessibleName('Kesim planını Excel veya CSV olarak kaydet')
+        for control in (self.report_button, self.sheet_button):
             footer.addWidget(control)
-        plan_layout.addLayout(footer)
+        footer.addSpacing(6); footer.addWidget(vrule()); footer.addSpacing(2)
+        for control in (self.reserve_button, self.cut_button):
+            footer.addWidget(control)
+        plan_layout.addWidget(action_bar)
         plan_scroll = scroll(plan_page); plan_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.tabs.addTab(plan_scroll, 'Kesim planı')
 
@@ -546,6 +592,9 @@ class ProfileCuttingPage(BasePage):
             action.setEnabled(idle and (has_parts or self.scan_result is not None))
         for control in (self.scan_pdf_button, self.scan_excel_button):
             control.setEnabled(idle and self.scan_result is not None)
+        if hasattr(self, 'stepper'):
+            done = ({0} if has_parts else set()) | ({1} if self.plan is not None else set())
+            self.stepper.set_state(2 if self.plan is not None else 1 if has_parts else 0, done)
 
     def update_demand_columns(self, *args):
         detail = self.detail_columns.isChecked()
@@ -584,6 +633,8 @@ class ProfileCuttingPage(BasePage):
         self.demand_summary.setText(f'{len(self.project.demands)} satır · {sum(row.count for row in self.project.demands)} parça'
             + (f' · {stale} değişmiş kaynak: güncel satırları yeniden aktarın.' if stale else ''))
         self.demand_stack.setCurrentIndex(0 if self.project.demands else 1)
+        self.demand_count.setText(str(sum(row.count for row in self.project.demands)))
+        self.demand_count.setToolTip(f'{len(self.project.demands)} satır · {sum(row.count for row in self.project.demands)} parça')
         self.update_demand_columns(); self.update_input_summary(); self.update_actions()
         self.refresh_stock_note()
 
@@ -761,7 +812,7 @@ class ProfileCuttingPage(BasePage):
                     self.set_status('Tarama tamamlandı. Kesim listesini PDF / Excel kaydedebilir veya hazır satırları kesim planına ekleyebilirsiniz.')
             elif kind == 'profile_plan':
                 self.plan = value
-                self.plan_model.replace([dict(bar=i+1, group=group_name(bar.group),
+                self.plan_model.replace([dict(bar=i+1, group=bar_name(bar),
                     cuts=cut_pattern(bar), remaining=bar.remaining,
                     origin=f'{bar.source or "Satın alınacak"} · {mm(bar_length(value, bar))} mm')
                     for i,bar in enumerate(value.bars)])
@@ -876,6 +927,20 @@ class ProfileCuttingPage(BasePage):
                                           f'{len(cut_list.groups)} profil · {path}'))
             except Cancelled: events.put(('phase', 'Kayıt durduruldu; yarım dosya yayımlanmadı.'))
         self.jobs.start(self, operation)
+
+    def export_plan(self):
+        """The computed plan as Excel or CSV: one row per cut, only what the workshop needs."""
+        if self.plan is None or not self.can_start(): return
+        path, chosen = QFileDialog.getSaveFileName(self, 'Kesim planını dışa aktar', 'kesim-plani.xlsx',
+                                                   'Excel (*.xlsx);;CSV (*.csv)')
+        if not path: return
+        if not path.lower().endswith(('.xlsx', '.csv')): path += '.csv' if 'CSV' in (chosen or '') else '.xlsx'
+        from .reports import cut_plan
+        try:
+            cut_plan(self.plan, path, self.inventory)
+        except OSError as error:
+            self.set_status(f'Kesim planı kaydedilemedi: {error}', True); return
+        self.set_status(f'Kesim planı kaydedildi: {path}')
 
     def report(self):
         if not self.can_start(): return
