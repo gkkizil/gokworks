@@ -61,13 +61,13 @@ def test_atomic_no_overwrite_publication_survives_racing_destination(tmp_path):
 
 
 @pytest.mark.parametrize('extension', ['csv', 'xlsx'])
-def test_reports_keep_all_outcomes_codes_counts_and_turkish_text(tmp_path, extension):
+def test_reports_keep_all_outcomes_counts_and_turkish_text(tmp_path, extension):
     row = dict(source='Üst sac.SLDPRT', configuration='=danger', format='STEP AP214', protocol=214,
                output='Çıktı.step', status='success', detail='Doğrulandı', size=200, seconds=.5, errors=0, warnings=2)
     path = tmp_path/('report.' + extension); write_report([row], path)
     assert path.is_file() and not list(tmp_path.glob('.gokworks-*'))
     if extension == 'csv':
-        data = path.read_text(encoding='utf-8-sig'); assert 'Üst sac' in data and 'success=1' in data and "'=danger" in data
+        data = path.read_text(encoding='utf-8-sig'); assert 'Üst sac' in data and 'Başarılı=1' in data and "'=danger" in data
     else:
         from openpyxl import load_workbook
         workbook = load_workbook(path); sheet = workbook.active

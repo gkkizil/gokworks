@@ -8,6 +8,8 @@ from pathlib import Path
 from tempfile import mkstemp
 from ..core.service import calculate_project
 from ..presentation import result_rows
+from shared.report_style import (PDF_CSS, pdf_document, autofit, band, local_time, pdf_heading, pdf_pairs, pdf_table,
+                                 print_setup, style_header)
 
 PHASE_LABELS = {'extend':'İtme','retract':'Çekme','regenerate':'Rejeneratif itme',
                 'hold':'Basınçta bekleme','idle':'Boşta'}
@@ -58,7 +60,7 @@ def export_excel(project, result, path, stop=None):
     from openpyxl.styles import Font, Alignment
     def write(p):
         book = Workbook(); summary = book.active; summary.title = 'Özet'
-        summary.append(('Proje', project.name)); summary.append(('Tarih UTC', datetime.now(timezone.utc).isoformat()))
+        summary.append(('Proje', project.name)); summary.append(('Tarih', local_time()))
         summary.append(('Sonuç', 'Kritik kontrol yok' if result.feasible else 'Kritik kontroller var; tasarım onaylanmadı'))
         summary.append(('Alan','Değer','Birim','Yöntem'))
         for row in result_rows(project, result):
@@ -74,7 +76,7 @@ def export_excel(project, result, path, stop=None):
         def flatten(value, prefix=''):
             _cancel(stop)
             if isinstance(value, dict):
-                for k, v in value.items(): flatten(v, prefix + '.' + k)
+                for k, v in value.items(): flatten(v, f'{prefix}.{k}' if prefix else k)
             elif isinstance(value, (tuple, list)):
                 for i, v in enumerate(value): flatten(v, prefix + f'[{i}]')
             else: inputs.append((prefix, value))
@@ -84,13 +86,16 @@ def export_excel(project, result, path, stop=None):
         for note in result.assumptions: notes.append(('Bilgi','VARSAYIM','',note))
         for sheet in book:
             _cancel(stop)
-            sheet.freeze_panes = 'A2'
-            for cell in sheet[1]: cell.font = Font(bold=True)
+            header = 4 if sheet.title == 'Özet' else 1
+            sheet.freeze_panes = f'A{header + 1}'
+            style_header(sheet, header); band(sheet, header + 1, sheet.max_row, sheet.max_column)
+            if header == 4:
+                for row in (1, 2, 3): sheet.cell(row, 1).font = Font(bold=True)
             for col in sheet.columns:
-                sheet.column_dimensions[col[0].column_letter].width = min(65, max(16, max(len(str(c.value or '')) for c in col) + 2))
                 for cell in col:
                     if isinstance(cell.value, str): cell.data_type = 's'
-                    cell.alignment = Alignment(wrap_text=True, vertical='top')
+                    cell.alignment = Alignment(wrap_text=isinstance(cell.value, str) and len(cell.value) > 50, vertical='top')
+            autofit(sheet, first_row=header); print_setup(sheet, f'Hidrolik ünite · {project.name}', header, sheet.max_column)
         book.save(p); book.close()
         check = load_workbook(p, read_only=True)
         try:
@@ -100,23 +105,37 @@ def export_excel(project, result, path, stop=None):
     return _atomic(path, write, stop)
 
 
+def _flat(value, prefix=''):
+    """Input record as (field path, value) lines, readable instead of raw JSON."""
+    if isinstance(value, dict):
+        for k, v in value.items(): yield from _flat(v, f'{prefix}.{k}' if prefix else k)
+    elif isinstance(value, (tuple, list)):
+        for i, v in enumerate(value): yield from _flat(v, f'{prefix}[{i + 1}]')
+    else:
+        yield prefix, value
+
+
 def report_html(project, result):
     checked_result(project, result)
-    def table(headers, rows):
-        content = '<tr>' + ''.join('<th>' + escape(str(h)) + '</th>' for h in headers) + '</tr>'
-        for row in rows:
-            content += '<tr>' + ''.join('<td>' + escape('Değerlendirilmedi' if v is None else f'{v:.6g}' if isinstance(v,float) else str(v)) + '</td>' for v in row) + '</tr>'
-        return '<table width="100%" border="1" cellspacing="0" cellpadding="4">' + content + '</table>'
-    html = '<h1>GOKWORKS · Hidrolik ünite</h1><h2>' + escape(project.name) + '</h2>'
-    html += '<p>' + datetime.now(timezone.utc).isoformat() + ' · Girdi kayıtları SI birimindedir.</p>'
-    html += '<p><b>' + ('Kritik kontrol yok; üretici/imalat onayı değildir.' if result.feasible else 'Kritik kontroller var. Sağlanamayan fazların ısı/güç sonuçları erişilmiş performans değildir.') + '</b></p>'
-    html += table(('Sonuç','Değer','Birim','Yöntem'), result_rows(project, result))
-    html += '<h2>Fazlar — SI</h2>' + table(('Ad','Hareket','Süre s','Debi m³/s','Basınç Pa','Mil W','Kayıp W','Karşılanıyor'),
-        [(r.name,PHASE_LABELS[r.kind],r.duration,r.flow,r.pressure,r.shaft_power,r.heat_power,
-          'Evet' if r.feasible else 'Hayır') for r in result.cycle['phases']])
-    html += '<h2>Uyarılar ve varsayımlar</h2>' + ''.join('<p>' + escape(SEVERITY_LABELS[i.severity] + ': ' + i.message) + '</p>' for i in result.issues)
-    html += ''.join('<p>' + escape(s) + '</p>' for s in result.assumptions)
-    html += '<h2>Girdi kaydı — SI</h2><pre>' + escape(json.dumps(asdict(project), ensure_ascii=False, indent=2)) + '</pre>'
+    def number(v):
+        return 'Değerlendirilmedi' if v is None else (f'{v:.6g}'.replace('.', ',') if isinstance(v, float) else v)
+    verdict = ('Kritik kontrol yok; üretici/imalat onayı değildir.' if result.feasible else
+               'Kritik kontroller var. Sağlanamayan fazların ısı/güç sonuçları erişilmiş performans değildir.')
+    html = pdf_heading('Hidrolik ünite', project.name, local_time(), 'girdiler SI birimindedir')
+    html += f'<p class="verdict">{escape(verdict)}</p>'
+    html += '<h2>Sonuçlar</h2>' + pdf_table(('Sonuç', 'Değer', 'Birim', 'Yöntem'),
+                                          [tuple(number(v) for v in row) for row in result_rows(project, result)],
+                                          align=('left', 'right', 'left', 'left'), widths=(30, 16, 12, 42))
+    html += '<h2>Fazlar — SI</h2>' + pdf_table(
+        ('Ad', 'Hareket', 'Süre s', 'Debi m³/s', 'Basınç Pa', 'Mil W', 'Kayıp W', 'Karşılanıyor'),
+        [(r.name, PHASE_LABELS[r.kind], number(r.duration), number(r.flow), number(r.pressure), number(r.shaft_power),
+          number(r.heat_power), 'Evet' if r.feasible else 'Hayır') for r in result.cycle['phases']],
+        align=('left', 'left', 'right', 'right', 'right', 'right', 'right', 'left'))
+    if result.issues or result.assumptions:
+        html += '<h2>Uyarılar ve varsayımlar</h2>'
+        html += ''.join('<p>' + escape(SEVERITY_LABELS[i.severity] + ': ' + i.message) + '</p>' for i in result.issues)
+        html += ''.join('<p class="note">' + escape(s) + '</p>' for s in result.assumptions)
+    html += '<h2>Girdi kaydı — SI</h2>' + pdf_pairs([(k, number(v)) for k, v in _flat(asdict(project))], columns=2)
     return html
 
 
@@ -140,16 +159,16 @@ def _pdf_steps(project, result, path, images=None, stop=None):
     try:
         writer = QPdfWriter(str(temporary)); writer.setPageSize(QPageSize(QPageSize.A4)); writer.setResolution(96)
         writer.setPageMargins(QMarginsF(12,12,12,12)); writer.setTitle(project.name)
-        doc = QTextDocument(); doc.setDefaultFont(QFont('DejaVu Sans', 9))
-        doc.setDefaultStyleSheet('body, td, th, p {color:#111111} table {font-size:9pt;} pre {font-size:8pt;}')
+        doc = pdf_document()
         html = content
-        if images:
-            html += '<h2 style="page-break-before:always">Çevrim grafikleri</h2>'
-        for i, img in enumerate(images):
+        for i, img in enumerate(images or ()):
             doc.addResource(QTextDocument.ImageResource, QUrl(f'chart://{i}'), img)
             height = round(620 * img.height() / img.width())
             title = ('Gerekli basınç','Gerekli debi','Pompa mil gücü')[i] if i < 3 else f'Grafik {i+1}'
-            html += f'<p><b>{title}</b><br><img src="chart://{i}" width="620" height="{height}"></p>'
+            # The section heading shares the first chart's block, so it never sits alone on a page.
+            heading = ('<span style="font-size:12pt; font-weight:bold">Çevrim grafikleri</span><br><br>' if i == 0 else '')
+            html += ('<p style="page-break-after:always">&nbsp;</p><p>' if i == 0 else '<p>') + \
+                    f'{heading}<b>{title}</b><br><img src="chart://{i}" width="620" height="{height}"></p>'
         doc.setHtml(html); doc.setPageSize(QSizeF(writer.width(),writer.height()))
         offsets = range(0, max(1,doc.pageCount()) * writer.height(), writer.height())
         painter = QPainter(writer)

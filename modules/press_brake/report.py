@@ -14,8 +14,8 @@ def export_pdf(plan, result, path, *, overwrite=False, stop=None):
         raise ValueError('Plan değişti. PDF’den önce hareket kontrolünü yeniden çalıştırın.')
     def write(temporary):
         pdf = QPdfWriter(str(temporary)); pdf.setResolution(120)
-        pdf.setPageSize(QPageSize(QPageSize.A4)); pdf.setTitle('GOKWORKS · Büküm Föyü')
-        pdf.setCreator('GOKWORKS · Abkant simülasyonu')
+        pdf.setPageSize(QPageSize(QPageSize.A4)); pdf.setTitle('Abkant büküm föyü')
+        pdf.setCreator('GOKWORKS')
         painter = QPainter(pdf)
         if not painter.isActive():
             raise OSError('PDF yazıcısı açılamadı.')
@@ -42,7 +42,7 @@ def export_pdf(plan, result, path, *, overwrite=False, stop=None):
                     rect = QRectF(12, y, 925, space)
                     painter.drawText(rect, Qt.TextWordWrap | Qt.AlignTop, value)
                     y += space
-                text('GOKWORKS · ABKANT BÜKÜM FÖYÜ', 17, space=42)
+                text('Abkant büküm föyü', 17, space=42)
                 text(('DEMO · ÖZGÜN ÖRNEK GEOMETRİ · ' if p.demo else '')+f'{p.name} / {p.configuration}', 11, space=48)
                 text(f'Malzeme: {p.material}    Sac: {p.thickness:g} mm    Kaynak: {p.source}', space=52)
                 text(f'Adım {i+1} / {len(plan.steps)} · {bend.id}', 13, space=44)

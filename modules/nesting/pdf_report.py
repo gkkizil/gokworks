@@ -3,6 +3,8 @@
 from html import escape
 import re
 
+from shared.report_style import local_time
+
 
 def _text(value):
     # Qt's rich-text tables do not break long identifiers at arbitrary letters.
@@ -12,7 +14,7 @@ def _text(value):
     return escape(value).replace('\n', '<br>')
 
 
-def _number(value, places=5):
+def _number(value, places=3):
     return f'{value:.{places}f}'.rstrip('0').rstrip('.')
 
 
@@ -45,10 +47,9 @@ def report_html(project, result, totals):
         td, th { border: 1px solid #bac3cd; vertical-align: top; }
         .page { page-break-before: always; }
         .total { font-size: 14pt; font-weight: bold; }
-        </style></head><body><h1>GOKWORKS · Nesting ve sac maliyeti</h1>''',
-        f'<p><b>Proje:</b> {_text(project.name)}<br><b>Rapor zamanı (UTC):</b> {_text(result.timestamp)}<br>'
-        f'<b>Motor:</b> {_text(result.engine)} {_text(result.engine_version)}</p>',
-        '<p>Bağımsız geometri kontrolü geçti. En iyi bulunan sonuçtur; optimum garantisi yoktur.</p>',
+        </style></head><body><h1>Nesting ve sac maliyeti</h1>''',
+        f'<p><b>Proje:</b> {_text(project.name)}<br><b>Hesap zamanı:</b> {_text(local_time(result.timestamp))}</p>',
+        '<p>Geometri kontrolü geçti. En iyi bulunan yerleşimdir; optimum garantisi yoktur.</p>',
         '<p><b>Delik içi yerleşim:</b> Otomatik. '
         'Delik içindeki küçük parçalar çevrelerindeki delik kesilmeden önce kesilmelidir. '
         'DXF yanındaki KESIM-SIRASI.csv sırasını CAM içinde uygulayın.</p>',
@@ -58,7 +59,7 @@ def report_html(project, result, totals):
         ('Brüt ağırlık kg', _number(totals['gross_weight'])), ('Net ağırlık kg', _number(totals['net_weight'])),
         ('Fire ağırlığı kg', _number(totals['waste_weight'])), ('Fire %', f"{100-totals['efficiency']:.2f}"),
         ('Alan verimi %', f"{totals['efficiency']:.2f}"), ('Kontur / piercing adedi', totals['piercing_count']),
-        ('Kesim uzunluğu m', _number(totals['cut_length_m'])), ('Hesap birimi', 'mm; kg; TL')]))
+        ('Kesim uzunluğu m', _number(totals['cut_length_m']))]))
     text.append('<h2>Maliyet özeti</h2>')
     text.append(_metrics([(title, f'{totals[key]:.2f}') for title, key in [
         ('Malzeme maliyeti TL', 'material_cost'), ('Net malzeme karşılığı TL', 'net_material_value'),
@@ -74,8 +75,8 @@ def report_html(project, result, totals):
             text.append(f'<p>{_text(p["description"])}</p>')
         text.append(_metrics([
             ('Malzeme / kalınlık', f"{p['material']} / {p['thickness']:g} mm"), ('Adet', p['quantity']),
-            ('Tek parça kg', f"{p['weight']:.5f}"), ('Toplam kg', f"{p['total_weight']:.5f}"),
-            ('Net alan mm² / adet', f"{p['area']:.3f}"), ('Dağıtılmış malzeme TL', f"{p['allocation']:.2f}")]))
+            ('Tek parça kg', f"{p['weight']:.3f}"), ('Toplam kg', f"{p['total_weight']:.3f}"),
+            ('Net alan mm² / adet', f"{p['area']:.0f}"), ('Dağıtılmış malzeme TL', f"{p['allocation']:.2f}")]))
         text.append(f'<p><b>Levhalar:</b> {_text(p["sheets"])}</p>')
 
     text.append('<h2>Yerleşim ayarları ve hesap notları</h2>')
@@ -102,7 +103,7 @@ def report_html(project, result, totals):
                 'Maliyet, levha malzeme bedelinin örneğe ayrılan payıdır.</p>')
     text.append(_table(['Parça / örnek', 'Plaka', 'Net kg', 'Net alan mm²', 'Malzeme TL'],
                        [35, 10, 18, 20, 17],
-                       [(f"{p['code']} #{p['instance']}", p['plate'], f"{p['weight']:.5f}",
-                         f"{p['area']:.3f}", f"{p['allocation']:.2f}") for p in totals['parts']]))
+                       [(f"{p['code']} #{p['instance']}", p['plate'], f"{p['weight']:.3f}",
+                         f"{p['area']:.0f}", f"{p['allocation']:.2f}") for p in totals['parts']]))
     text.append('</body></html>')
     return ''.join(text)
