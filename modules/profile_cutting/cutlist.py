@@ -153,6 +153,7 @@ def export_excel(cut_list, path, *, plan=None, stop=None):
     from openpyxl import Workbook
     from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
     from openpyxl.utils import get_column_letter
+    from shared.report_style import autofit, print_setup, style_header, table
 
     head_fill = PatternFill('solid', fgColor='1F2937')
     group_fill = PatternFill('solid', fgColor='E5E7EB')
@@ -164,8 +165,9 @@ def export_excel(cut_list, path, *, plan=None, stop=None):
         book = Workbook()
         sheet = book.active; sheet.title = 'Kesim listesi'
         sheet.append(['Profil kesim listesi']); sheet['A1'].font = Font(bold=True, size=14)
-        sheet.append([cut_list.title])
+        sheet.append([subtitle(cut_list)])
         sheet.append([f'{cut_list.count} parça · toplam {metres(cut_list.total)} m · {cut_list.created}'])
+        sheet['A3'].font = Font(color='4B5563')
         sheet.append([])
         headers = ['Poz', 'Profil', 'Malzeme', 'Boy (mm)', 'Adet', 'Açı 1 (°)', 'Açı 2 (°)', 'Toplam boy (m)', 'Parça']
         sheet.append(headers)
@@ -191,17 +193,21 @@ def export_excel(cut_list, path, *, plan=None, stop=None):
         for cell in sheet[sheet.max_row]:
             cell.font = Font(bold=True)
         for row in sheet.iter_rows(min_row=header_row + 1):
-            row[3].number_format = '0.0#'; row[7].number_format = '0.00'
+            row[3].number_format = '0.##'; row[5].number_format = row[6].number_format = '0.##'
+            row[7].number_format = '0.00'
             for index in (0, 3, 4, 5, 6, 7):
                 row[index].alignment = Alignment(horizontal='right')
-        for index, width in enumerate((6, 22, 14, 11, 7, 10, 10, 15, 40), 1):
-            sheet.column_dimensions[get_column_letter(index)].width = width
+        if not any(line.parts for group in cut_list.groups for line in group.lines):
+            sheet.delete_cols(9)                       # no part names (typed list): no empty column
+        for index, title in ((7, 'Açı 2 (°)'), (6, 'Açı 1 (°)')):
+            if not any(_numeric(line.angle1 if index == 6 else line.angle2) or (line.angle1 if index == 6 else line.angle2)
+                       for group in cut_list.groups for line in group.lines):
+                sheet.delete_cols(index)                # no angle anywhere: straight cuts only
+        last_column = get_column_letter(sheet.max_column)
         sheet.freeze_panes = sheet.cell(row=header_row + 1, column=1)
-        sheet.auto_filter.ref = f'A{header_row}:I{sheet.max_row}'
-        sheet.print_options.gridLines = False
-        sheet.page_setup.orientation = 'portrait'; sheet.page_setup.fitToWidth = 1; sheet.page_setup.fitToHeight = 0
-        sheet.sheet_properties.pageSetUpPr.fitToPage = True
-        sheet.print_title_rows = f'{header_row}:{header_row}'
+        sheet.auto_filter.ref = f'A{header_row}:{last_column}{sheet.max_row}'
+        autofit(sheet, first_row=header_row)
+        print_setup(sheet, 'Profil kesim listesi', header_row, sheet.max_column)
 
         summary = book.create_sheet('Özet')
         summary.append(['Profil', 'Malzeme', 'Adet', 'Toplam boy (m)'])
@@ -214,30 +220,34 @@ def export_excel(cut_list, path, *, plan=None, stop=None):
         for cell in summary[summary.max_row]:
             cell.font = Font(bold=True)
         summary.cell(row=summary.max_row, column=4).number_format = '0.00'
-        for index, width in enumerate((24, 14, 8, 15), 1):
-            summary.column_dimensions[get_column_letter(index)].width = width
+        autofit(summary); print_setup(summary, 'Profil kesim listesi · özet', 1, 4)
 
         if cut_list.missing:
             gaps = book.create_sheet('Eksik bilgi')
             gaps.append(['Parça', 'Neden']); [setattr(c, 'font', Font(bold=True)) for c in gaps[1]]
             for part, reason in cut_list.missing:
                 gaps.append([part, reason])
-            gaps.column_dimensions['A'].width = 45; gaps.column_dimensions['B'].width = 50
+            style_header(gaps, 1); autofit(gaps); print_setup(gaps, 'Eksik bilgi', 1, 2)
 
         if plan is not None:
+            from .widgets import bar_length
             bars = book.create_sheet('Kesim planı')
-            bars.append(['Çubuk', 'Profil / malzeme', 'Kesimler (mm)', 'Artan (mm)'])
-            for cell in bars[1]:
-                cell.font = white; cell.fill = head_fill
+            rows = []
             for index, bar in enumerate(plan.bars, 1):
                 checkpoint(stop)
-                bars.append([index, ' / '.join(str(v) for v in bar.group if v),
-                             ' + '.join(mm(cut.length) for cut in bar.cuts), float(number(bar.remaining))])
-            for index, width in enumerate((8, 28, 60, 12), 1):
-                bars.column_dimensions[get_column_letter(index)].width = width
+                rows.append([index, bar.label_profile, bar.label_material, bar_length(plan, bar),
+                             bar.source or 'Satın alınacak', ' + '.join(mm(cut.length) for cut in bar.cuts),
+                             Decimal(bar.remaining)])
+            table(bars, ['Çubuk', 'Profil', 'Malzeme', 'Çubuk boyu (mm)', 'Nereden', 'Kesimler (mm)', 'Artan (mm)'],
+                  rows, formats={'Çubuk boyu (mm)': 'length', 'Artan (mm)': 'length'}, title='Kesim planı')
         checkpoint(stop)
         book.save(temporary)
     return publish(path, write, stop)
+
+
+def subtitle(cut_list):
+    """Source line under the heading; nothing when it would only repeat 'Kesim listesi'."""
+    return '' if cut_list.title.strip().casefold() in ('kesim listesi', '') else cut_list.title
 
 
 def _numeric(value):
@@ -249,32 +259,43 @@ def _numeric(value):
 
 # ----------------------------------------------------------------------------- PDF
 def html(cut_list):
+    """Workshop list: one table per profile; columns that would be empty everywhere are left out."""
+    lines = [line for group in cut_list.groups for line in group.lines]
+    show_parts = any(line.parts for line in lines)
+    show_angles = any(line.angle1 or line.angle2 for line in lines)
+    sub = subtitle(cut_list)
     parts = [f'''<html><body style="font-family:Arial; color:#111827">
 <h2 style="margin:0">Profil kesim listesi</h2>
-<p style="margin:2px 0 10px 0; color:#374151">{escape(cut_list.title)}<br>
-{cut_list.count} parça &nbsp;·&nbsp; toplam {metres(cut_list.total)} m &nbsp;·&nbsp; {cut_list.created}</p>''']
+<p style="margin:3px 0 0 0; color:#374151">{escape(sub) + '<br>' if sub else ''}<b>{cut_list.count} parça</b> &nbsp;·&nbsp;
+{len(cut_list.groups)} profil &nbsp;·&nbsp; toplam {metres(cut_list.total)} m &nbsp;·&nbsp; {cut_list.created}</p>''']
+    head = ('<th align="right" width="8%">Poz</th><th align="right" width="16%">Boy (mm)</th>'
+            '<th align="right" width="10%">Adet</th>'
+            + ('<th align="right" width="12%">Açı 1</th><th align="right" width="12%">Açı 2</th>' if show_angles else '')
+            + ('<th align="left">&nbsp;&nbsp;Parça</th>' if show_parts else '<th></th>'))
     position = 0
     for group in cut_list.groups:
-        parts.append(f'''<h3 style="margin:14px 0 4px 0">{escape(group.profile)} &nbsp;
-<span style="font-weight:normal; color:#374151">{escape(group.material)} · {group.count} adet · {metres(group.total)} m</span></h3>
-<table width="100%" cellspacing="0" cellpadding="4" style="border-collapse:collapse">
-<tr style="background:#1f2937; color:#ffffff">
-<th align="right" width="7%">Poz</th><th align="right" width="15%">Boy (mm)</th><th align="right" width="9%">Adet</th>
-<th align="right" width="12%">Açı 1</th><th align="right" width="12%">Açı 2</th><th align="left">Parça</th></tr>''')
+        parts.append(f'''<p style="margin:16px 0 4px 0; font-size:12pt"><b>{escape(group.profile)}</b> &nbsp;
+<span style="color:#374151">{escape(group.material)} · {group.count} adet · {metres(group.total)} m</span></p>
+<table width="100%" cellspacing="0" cellpadding="5" style="border-collapse:collapse">
+<tr style="background:#1f2937; color:#ffffff">{head}</tr>''')
         for index, line in enumerate(group.lines):
             position += 1
             shade = ' style="background:#f3f4f6"' if index % 2 else ''
+            angles = (f'<td align="right">{degrees(line.angle1)}</td><td align="right">{degrees(line.angle2)}</td>'
+                      if show_angles else '')
             parts.append(f'''<tr{shade}><td align="right">{position}</td><td align="right"><b>{mm(line.length)}</b></td>
-<td align="right"><b>{line.count}</b></td><td align="right">{degrees(line.angle1)}</td><td align="right">{degrees(line.angle2)}</td>
-<td style="color:#4b5563">{escape(', '.join(line.parts))}</td></tr>''')
+<td align="right"><b>{line.count}</b></td>{angles}
+<td style="color:#4b5563">&nbsp;&nbsp;{escape(', '.join(line.parts))}</td></tr>''')
         parts.append('</table>')
     if cut_list.missing:
-        parts.append('<h3 style="margin:16px 0 4px 0">Eksik bilgi — listeye girmedi</h3><table cellpadding="3">')
+        parts.append('<p style="margin:18px 0 4px 0; font-size:12pt"><b>Listeye girmeyen parçalar</b> '
+                     '<span style="color:#374151">· boy veya adet okunamadı (Eksik bilgi)</span></p>'
+                     '<table width="100%" cellspacing="0" cellpadding="4">')
         for part, reason in cut_list.missing:
-            parts.append(f'<tr><td>{escape(part)}</td><td style="color:#4b5563">{escape(reason)}</td></tr>')
+            parts.append(f'<tr><td width="45%">{escape(part)}</td><td style="color:#4b5563">{escape(reason)}</td></tr>')
         parts.append('</table>')
-    parts.append('<p style="margin-top:14px; color:#6b7280; font-size:8pt">Açılar SolidWorks kesim listesindeki '
-                 'ANGLE1 / ANGLE2 değerleridir. Boylar mm, toplamlar metredir.</p></body></html>')
+    note = 'Boylar mm, toplam boylar metre.' + (' Açı: parça ucundaki kesim açısı; — düz kesim.' if show_angles else '')
+    parts.append(f'<p style="margin-top:16px; color:#6b7280; font-size:8pt">{note}</p></body></html>')
     return ''.join(parts)
 
 

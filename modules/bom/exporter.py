@@ -307,6 +307,7 @@ def export_excel(result, destination, stop_event=None, *, previews=None):
     from openpyxl import Workbook
     from openpyxl.styles import Alignment, Font, PatternFill
     from openpyxl.utils import get_column_letter
+    from shared.report_style import autofit, print_setup, style_header
 
     _check_cancel(stop_event)
     destination = Path(destination)
@@ -320,7 +321,7 @@ def export_excel(result, destination, stop_event=None, *, previews=None):
     def sheet(title, headers, rows, widths):
         ws = book.create_sheet(title)
         ws.append([title])
-        ws.append([result.assembly, result.configuration, created.isoformat(timespec='seconds')])
+        ws.append([result.assembly, result.configuration, created.strftime('%d.%m.%Y %H:%M')])
         ws.append([f'Bastırılmış dal: {result.suppressed}', f'BOM dışı dal: {result.excluded}',
                    'BOM dışında bırakılanlar dahil' if result.include_excluded else 'BOM dışında bırakılanlar hariç'])
         ws.append(headers)
@@ -335,14 +336,15 @@ def export_excel(result, destination, stop_event=None, *, previews=None):
                 if isinstance(cell.value, str):
                     cell.data_type = 's'
                 cell.alignment = Alignment(vertical='top')
-        for cell in ws[4]:
-            cell.font = Font(color='FFFFFF', bold=True)
-            cell.fill = PatternFill('solid', fgColor='177C65')
-        ws['A1'].font = Font(size=16, bold=True, color='177C65')
+        style_header(ws, 4)
+        ws['A1'].font = Font(size=16, bold=True)
         ws.freeze_panes = 'A5'
         ws.auto_filter.ref = f'A4:{get_column_letter(len(headers))}{max(4, ws.max_row)}'
-        for index, width in enumerate(widths, 1):
-            ws.column_dimensions[get_column_letter(index)].width = width
+        autofit(ws, first_row=4, max_width=60)
+        for index, width in enumerate(widths, 1):          # image column keeps room for the picture
+            if headers[index-1].startswith('Kaynak parça'):
+                ws.column_dimensions[get_column_letter(index)].width = width
+        print_setup(ws, f'{title} · {result.assembly}', 4, len(headers))
         return ws
     temporary = None
     try:
@@ -368,13 +370,13 @@ def export_excel(result, destination, stop_event=None, *, previews=None):
             for row in ws.iter_rows(min_row=5):
                 _check_cancel(stop_event)
                 for column in columns:
-                    row[column-1].number_format = '0.000000'
+                    row[column-1].number_format = '0.000'
             # Metadata stays outside the filterable rows. Use the flat list to
             # avoid summing both subassemblies and their children.
             ws.cell(1, 4, 'BOM toplam ağırlığı (kg)')
             total_cell = ws.cell(1, 5, result.total_mass_kg if result.total_mass_kg is not None else
                                  'Eksik ağırlık bilgisi' if result.mass_included else 'Hesaplanmadı')
-            total_cell.number_format = '0.000000'
+            total_cell.number_format = '0.000'
             ws.cell(2, 4, 'Alt montaj ağırlıkları, listelenen alt parçaların toplamıdır.' if result.mass_included
                     else 'Bu dosya ağırlık hesabı yapılmadan oluşturuldu.')
             ws.cell(3, 4, f'Ağırlığı okunamayan parça adedi: {result.missing_mass_parts}' if result.mass_included

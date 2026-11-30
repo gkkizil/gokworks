@@ -33,6 +33,15 @@ def group_name(group):
     return ' · '.join(v for v in parts if v)
 
 
+def bar_name(bar):
+    """'40x40x2 · S235JR' as the user typed it; the upper-cased group key only as a fallback."""
+    section, material = getattr(bar, 'label_profile', ''), getattr(bar, 'label_material', '')
+    if not section:
+        return group_name(bar.group)
+    standard, stock_code = bar.group[3], bar.group[4]
+    return ' · '.join(v for v in (section, material, standard, 'Kod: ' + stock_code if stock_code else '') if v)
+
+
 def cut_pattern(bar):
     """Compress consecutive identical cuts while retaining their actual order."""
     groups = groupby(bar.cuts, key=lambda c: (c.length, c.allowance))
@@ -93,7 +102,7 @@ class CutOrder(QWidget):
 
     def show_bar(self, plan, index):
         bar = plan.bars[index]
-        self.caption.setText(f'{index + 1}. çubuk · {group_name(bar.group)}')
+        self.caption.setText(f'{index + 1}. çubuk · {bar_name(bar)}')
         self.model.replace([dict(order=i + 1, length=number(c.length),
             allowance=number(c.allowance), kerf=number(plan.kerf)) for i, c in enumerate(bar.cuts)])
         self.table.setColumnHidden(2, not any(number(c.allowance) for c in bar.cuts))

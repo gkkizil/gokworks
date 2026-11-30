@@ -6,6 +6,20 @@ from pathlib import Path
 from modules.tolerance_stack.calculator import check_cancel
 from modules.tolerance_stack.models import fmt, serializable
 from modules.tolerance_stack.storage import atomic_write, check_sources
+from shared.report_style import (autofit, band, drop_empty, local_time, pdf_heading, pdf_note, pdf_pairs, pdf_table,
+                                 print_setup, style_header, yes_no, PDF_CSS, pdf_document)
+
+
+CODES={'linear':'Doğrusal','horizontal':'Yatay','vertical':'Dikey','ordinate':'Ordinat','diameter':'Çap',
+       'radius':'Yarıçap','angle':'Açı','reference':'Referans','basic':'Temel (BASIC)','arc':'Yay','chamfer':'Pah',
+       'gdt':'Geometrik tolerans','unknown':'Bilinmiyor','manual':'Elle girildi','manual_override':'Elle düzeltildi',
+       'solidworks':'SolidWorks çizimi','iso_286':'ISO 286','normal':'Normal','uniform':'Düzgün','triangular':'Üçgensel',
+       'inherit':'Varsayılan','worst_case':'Worst-Case','rss':'Worst-Case + RSS','all':'Worst-Case + RSS + Monte Carlo'}
+
+
+def readable(value):
+    """Internal codes ('linear', 'manual', 'rss' …) as the words the UI shows."""
+    return CODES.get(value, value) if isinstance(value, str) else value
 
 
 def verdict(value):
@@ -28,14 +42,14 @@ def summary_rows(project,result):
         ('RSS değerlendirmesi',verdict(result.rss_pass)),
         ('Kabul alt sınırı (mm)','Yok' if project.acceptance_min is None else fmt(project.acceptance_min)),
         ('Kabul üst sınırı (mm)','Yok' if project.acceptance_max is None else fmt(project.acceptance_max)),
-        ('Yöntem',project.method),('Varsayılan dağılım',project.distribution),('Normal kesme',str(project.truncate_normal)),
+        ('Yöntem',readable(project.method)),('Varsayılan dağılım',readable(project.distribution)),('Normal dağılım kesildi',yes_no(project.truncate_normal)),
         ('Giriş / sonuç σ katsayısı',f'{project.input_sigma} / {project.output_sigma}'),
-        ('Hesap zamanı (UTC)',result.timestamp),('GOKWORKS analiz kimliği',project.id),('Veri imzası',result.project_digest)]
+        ('Hesap zamanı',local_time(result.timestamp))]
     if result.monte_carlo:
         mc=result.monte_carlo
         for title,key in [('MC ortalama (mm)','mean'),('MC σ (mm)','sigma'),('MC örnek minimum (mm)','sample_minimum'),
             ('MC örnek maksimum (mm)','sample_maximum'),('Uygunluk oranı','acceptance_rate'),('Tahmini uygunsuzluk (PPM)','ppm'),
-            ('Varsayımsal Cp','cp'),('Varsayımsal Cpk','cpk'),('Örnek sayısı','samples'),('Seed','seed')]:
+            ('Varsayımsal Cp','cp'),('Varsayımsal Cpk','cpk'),('Örnek sayısı','samples'),('Tekrar üretim tohumu','seed')]:
             rows.append((title,mc[key]))
         rows += [('PPM %95 güven aralığı',str(mc['ppm_confidence_95'])),('Kabiliyet yorumu',mc['capability_basis'])]
         rows.extend((f'MC yüzdelik %{p} (mm)',fmt(v)) for p,v in mc['percentiles'].items())
@@ -60,36 +74,53 @@ HEADERS=('Etiket','Ölçü','Yön','Katsayı','Başlangıç','Bitiş','Nominal m
          'Kaynak çizim','Sayfa','Görünüm','Model','Konfigürasyon','Ölçü kimliği','Veri kaynağı','Not','Ortak doğrultu / referans kontrolü')
 
 
+HIDDEN_HEADERS={'Ölçü kimliği'}          # internal API name: not for the reader
+
+
+def chain_table(project):
+    """Dimension-chain headers and rows without internal ids or columns empty in every row."""
+    keep=[i for i,h in enumerate(HEADERS) if h not in HIDDEN_HEADERS]
+    headers=[HEADERS[i] for i in keep]
+    rows=[[readable(row[i]) for i in keep] for row in dimension_rows(project)]
+    headers,rows,_=drop_empty(headers,rows,keep=headers[:11])
+    return headers,rows
+
+
 def export_excel(project,result,path,*,overwrite=False,stop=None):
     assert_current(project,result,stop=stop)
     def write(temporary):
         from openpyxl import Workbook, load_workbook
-        from openpyxl.styles import Font, PatternFill, Alignment
+        from openpyxl.styles import Alignment
         book=Workbook();summary=book.active;summary.title='Analiz sonucu'
         summary.append(('Alan','Değer'))
         for key,value in summary_rows(project,result):
             check_cancel(stop);summary.append((key,value))
-        dimensions=book.create_sheet('Ölçü zinciri');dimensions.append(HEADERS)
-        for row in dimension_rows(project):
+        dimensions=book.create_sheet('Ölçü zinciri')
+        headers,rows=chain_table(project);dimensions.append(headers)
+        for row in rows:
             check_cancel(stop);dimensions.append(row)
         contributions=book.create_sheet('Tolerans katkıları');contributions.append(('Ölçü','Worst-Case %','Varyans %'))
         for c in result.contributions: contributions.append((c.name,c.worst_case_percent,c.variance_percent))
-        sources=book.create_sheet('Kaynak kontrolü');sources.append(('Dosya','SHA256','Boyut','Değişiklik ns','Okunduğunda kayıt dışı değişiklik','Çizim notları'))
-        for source in project.sources: sources.append((source.path,source.sha256,source.size,str(source.modified_ns),source.dirty,'\n'.join(source.notes)))
+        sources=book.create_sheet('Kaynak çizimler');sources.append(('Dosya','Son değişiklik','Kaydedilmemiş değişiklik','Çizim notları'))
+        for source in project.sources:
+            sources.append((Path(source.path).name,local_time(source.modified_ns),yes_no(source.dirty),'\n'.join(source.notes)))
         if result.monte_carlo:
             histogram=book.create_sheet('MC histogramı');histogram.append(('Aralık alt mm','Aralık üst mm','Örnek sayısı'))
             h=result.monte_carlo['histogram'];width=(h['maximum']-h['minimum'])/len(h['counts'])
             for i,count in enumerate(h['counts']): histogram.append((h['minimum']+i*width,h['minimum']+(i+1)*width,count))
+            for row in histogram.iter_rows(min_row=2,max_col=2):
+                for cell in row: cell.number_format='0.0000'
+        for row in contributions.iter_rows(min_row=2,min_col=2):
+            for cell in row: cell.number_format='0.0'
         for sheet in book:
             sheet.freeze_panes='A2';sheet.auto_filter.ref=sheet.dimensions
-            for cell in sheet[1]: cell.font=Font(bold=True,color='FFFFFF');cell.fill=PatternFill('solid',fgColor='24466C')
-            for column in sheet.columns:
-                sheet.column_dimensions[column[0].column_letter].width=min(70,max(16,max(len(str(c.value or '')) for c in column)+2))
+            style_header(sheet,1);band(sheet,2,sheet.max_row,sheet.max_column)
             for row in sheet.iter_rows(min_row=2):
                 for cell in row:
                     # CAD labels and filenames must remain text, never formulas.
                     if isinstance(cell.value,str): cell.data_type='s'
-                    cell.alignment=Alignment(vertical='top',wrap_text=True)
+                    cell.alignment=Alignment(vertical='top',wrap_text=isinstance(cell.value,str) and '\n' in cell.value)
+            autofit(sheet);print_setup(sheet,f'Tolerans yığılması · {project.name}',1,sheet.max_column)
         book.save(temporary);book.close()
         check=load_workbook(temporary,read_only=True,data_only=False)
         try:
@@ -98,36 +129,63 @@ def export_excel(project,result,path,*,overwrite=False,stop=None):
     return atomic_write(path,write,overwrite=overwrite,stop=stop)
 
 
+def report_html(project,result,stop=None):
+    rows=summary_rows(project,result)
+    facts=[(k,v) for k,v in rows if k!='Varsayım']
+    assumptions=[v for k,v in rows if k=='Varsayım']
+    verdicts=[verdict(result.worst_case_pass),verdict(result.rss_pass)]
+    html=[pdf_heading('Tolerans yığılması',project.name,project.critical,local_time(result.timestamp)),
+          f'<p class="verdict">Worst-Case: {verdicts[0]} &nbsp;·&nbsp; RSS: {verdicts[1]}</p>',
+          '<h2>Sonuç</h2>',pdf_pairs(facts,columns=2),'<h2>Ölçü zinciri · mm</h2>']
+    chain=[]
+    for row in dimension_rows(project):
+        check_cancel(stop)
+        chain.append((row[0],row[1],f'{row[2]:+d}',row[3],row[6],row[7],row[8],readable(row[12]),
+                       ' · '.join(x for x in (row[18],row[19],row[20]) if x),row[26]))
+    html.append(pdf_table(('Etiket','Ölçü','Yön','Katsayı','Nominal','Alt sapma','Üst sapma','Tür','Kaynak','Doğrultu kontrolü'),chain,
+                          align=('left','left','right','right','right','right','right','left','left','left')))
+    if result.contributions:
+        html.append('<h2>Tolerans katkıları</h2>')
+        html.append(pdf_table(('Ölçü','Worst-Case %','Varyans %'),
+                              [(c.name,f'{c.worst_case_percent:.1f}'.replace('.',','),f'{c.variance_percent:.1f}'.replace('.',','))
+                               for c in result.contributions],align=('left','right','right'),widths=(60,20,20)))
+    if assumptions:
+        html.append('<h2>Varsayımlar</h2>'+''.join(pdf_note(text) for text in assumptions))
+    return ''.join(html)
+
+
 def export_pdf(project,result,path,*,overwrite=False,stop=None):
     assert_current(project,result,stop=stop)
     def write(temporary):
-        from PySide6.QtCore import QRectF, QMarginsF
-        from PySide6.QtGui import QPdfWriter,QPageSize,QPainter,QTextDocument,QPageLayout
-        rows=summary_rows(project,result)
-        html=['<h1>GOKWORKS · Tolerans Yığılması</h1><table border="1" cellpadding="5" width="100%">']
-        html += ['<tr><td>'+escape(str(k))+'</td><td>'+escape(str(v))+'</td></tr>' for k,v in rows]
-        html += ['</table><h2>Ölçü zinciri · mm</h2>']
-        for row in dimension_rows(project):
-            check_cancel(stop)
-            html.append('<p><b>'+escape(f'{row[0]} · {row[1]} · yön {row[2]:+d} × {row[3]}')+'</b><br>'+escape(
-                f'Nominal {row[6]} / alt {row[7]} / üst {row[8]} mm\n{row[18]} · {row[19]} · {row[20]} · {row[22]}\n{row[13]} · {row[14]} · {row[25]}\nDoğrultu kontrolü: {row[26]}').replace('\n','<br>')+'</p>')
+        from PySide6.QtCore import QRectF, QMarginsF, QSizeF, Qt
+        from PySide6.QtGui import QPdfWriter,QPageSize,QPainter,QTextDocument,QPageLayout,QFont
+        html=report_html(project,result,stop)
         writer=QPdfWriter(str(temporary));writer.setResolution(96);writer.setPageSize(QPageSize(QPageSize.A4))
         writer.setPageMargins(QMarginsF(14,14,14,14),QPageLayout.Millimeter)
-        writer.setTitle(project.name);writer.setCreator('GOKWORKS Tolerance Stack-Up 1.0')
-        document=QTextDocument();document.setDefaultStyleSheet('body, p, td {font-family: DejaVu Sans; font-size:10pt; color:#111111;} h1 {color:#24466C;} td {font-size:9pt;}')
-        document.setHtml(''.join(html));document.setTextWidth(writer.width())
+        writer.setTitle(project.name);writer.setCreator('GOKWORKS')
+        footer_height=24;page_height=writer.height()-footer_height
+        document=pdf_document()
+        document.documentLayout().setPaintDevice(writer)
+        document.setPageSize(QSizeF(writer.width(),page_height))
+        document.setHtml(html)
+        pages=max(1,document.pageCount())
         painter=QPainter(writer)
         try:
-            height=writer.height()
-            for offset in range(0,int(document.size().height())+1,height):
+            for index in range(pages):
                 check_cancel(stop)
-                if offset and not writer.newPage(): raise RuntimeError('PDF sayfası oluşturulamadı.')
-                painter.save();painter.setClipRect(QRectF(0,0,writer.width(),height));painter.translate(0,-offset)
+                if index and not writer.newPage(): raise RuntimeError('PDF sayfası oluşturulamadı.')
+                offset=index*page_height
+                painter.save();painter.setClipRect(QRectF(0,0,writer.width(),page_height));painter.translate(0,-offset)
                 # Print colours are fixed: the app's dark-theme palette (light text) must not reach the page.
                 from PySide6.QtGui import QAbstractTextDocumentLayout,QColor,QPalette
-                context=QAbstractTextDocumentLayout.PaintContext();context.clip=QRectF(0,offset,writer.width(),height)
-                for role in (QPalette.Text,QPalette.WindowText):context.palette.setColor(role,QColor('#111111'))
+                context=QAbstractTextDocumentLayout.PaintContext();context.clip=QRectF(0,offset,writer.width(),page_height)
+                for role in (QPalette.Text,QPalette.WindowText):context.palette.setColor(role,QColor('#111827'))
                 document.documentLayout().draw(painter,context);painter.restore()
+                painter.setPen(QColor('#4b5563'));painter.setFont(QFont('Segoe UI',8))
+                painter.drawText(QRectF(0,writer.height()-18,writer.width(),18),Qt.AlignLeft|Qt.AlignVCenter,
+                                 f'Tolerans yığılması · {project.name}')
+                painter.drawText(QRectF(0,writer.height()-18,writer.width(),18),Qt.AlignRight|Qt.AlignVCenter,
+                                 f'Sayfa {index+1} / {pages}')
         finally:
             painter.end()
         del writer

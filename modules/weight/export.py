@@ -14,6 +14,7 @@ from tempfile import mkstemp
 
 from modules.weight.rules import fmt_fixed
 from modules.weight.worklist import COST_NOTE, totals
+from shared.report_style import PDF_CSS, pdf_document, autofit, band, pdf_heading, pdf_note, pdf_pairs, pdf_table, print_setup, style_header
 
 COLUMNS = ('Parça adı', 'Malzeme', 'Yoğunluk (kg/m³)', 'Kesit / profil', 'Ölçüler (mm)', 'Yöntem', 'Boy (mm)',
            'Adet', 'kg/m', 'Birim ağırlık (kg)', 'Toplam ağırlık (kg)', 'Birim fiyat (TL/kg)', 'Toplam tutar (TL)',
@@ -85,24 +86,26 @@ def export_xlsx(items, path, scrap=0, vat=0):
         sheet = book.active
         sheet.title = 'Ağırlık listesi'
         sheet.append(COLUMNS)
-        for cell in sheet[1]:
-            cell.font = Font(bold=True)
-            cell.fill = PatternFill('solid', fgColor='DDE3EA')
-            cell.alignment = Alignment(wrap_text=True, vertical='top')
+        style_header(sheet, 1)
         for row in rows(items):
             sheet.append(list(row))
             for cell, digits in zip(sheet[sheet.max_row], DIGITS):
                 if digits is not None and isinstance(cell.value, (int, float)):
                     cell.number_format = '#,##0' if digits == 0 else '#,##0.' + '0' * digits
-        first = sheet.max_row + 2
+        last = sheet.max_row
+        band(sheet, 2, last, len(COLUMNS))
+        autofit(sheet, max_width=40)
+        first = last + 2
         for offset, (title, value, digits) in enumerate(lines):
             sheet.cell(first + offset, 1, title).font = Font(bold=True)
             cell = sheet.cell(first + offset, 2, value)
             cell.number_format = '#,##0' if digits == 0 else '#,##0.' + '0' * digits
-        sheet.cell(first + len(lines) + 1, 1, COST_NOTE)
-        for column, width in zip('ABCDEFGHIJKLMN', (22, 18, 12, 22, 32, 16, 10, 7, 9, 12, 13, 12, 13, 50)):
-            sheet.column_dimensions[column].width = width
+        sheet.cell(first + len(lines) + 1, 1, COST_NOTE).font = Font(italic=True, color='4B5563')
+        sheet.column_dimensions['A'].width = max(sheet.column_dimensions['A'].width,
+                                                 min(40, max(len(t) for t, _, _ in lines) + 2) if lines else 12)
         sheet.freeze_panes = 'A2'
+        if last > 1: sheet.auto_filter.ref = f'A1:N{last}'
+        print_setup(sheet, 'Ağırlık hesabı', 1, len(COLUMNS))
         book.save(temporary)
     return _atomic(path, write)
 
@@ -114,34 +117,25 @@ def export_pdf(items, path, scrap=0, vat=0, *, image=None, detail_rows=()):
     def write(temporary):
         from PySide6.QtCore import QMarginsF, QSizeF, QUrl
         from PySide6.QtGui import QPageLayout, QPageSize, QPdfWriter, QTextDocument
-        html = ['<h2>GOKWORKS · Ağırlık hesabı</h2>',
-                f'<p style="color:#555">{escape(datetime.now().strftime("%d.%m.%Y %H:%M"))}</p>']
+        html = [pdf_heading('Ağırlık hesabı', f'{len(items)} kalem', datetime.now().strftime('%d.%m.%Y %H:%M'))]
         if detail_rows:
-            html.append('<h3>Seçili hesap</h3><table cellpadding="3" cellspacing="0" border="1" width="100%">')
-            html += [f'<tr><td width="38%">{escape(str(k))}</td><td>{escape(str(v))}</td></tr>' for k, v in detail_rows]
-            html.append('</table>')
+            html.append('<h2>Seçili hesap</h2>' + pdf_pairs(detail_rows))
         if image is not None and not image.isNull():
             html.append('<p><img src="section://sketch" width="360"></p>')
-        html.append('<h3>Hesaplama listesi</h3><table cellpadding="3" cellspacing="0" border="1" width="100%"><tr>')
-        shown = (0, 1, 3, 6, 7, 8, 10, 11, 12)
-        html += [f'<th>{escape(COLUMNS[i])}</th>' for i in shown] + ['</tr>']
-        for row in rows(items):
-            html.append('<tr>' + ''.join(
-                f'<td align="{"left" if DIGITS[i] is None else "right"}">{escape(_cell(row[i], DIGITS[i]) if DIGITS[i] is not None else str(row[i]))}</td>'
-                for i in shown) + '</tr>')
-        html.append('</table><table cellpadding="3">')
-        html += [f'<tr><td><b>{escape(t)}</b></td><td align="right">{escape(fmt_fixed(v, d))}</td></tr>' for t, v, d in lines]
-        html.append(f'</table><p style="color:#555">{escape(COST_NOTE)}</p>')
+        shown = [i for i in (0, 1, 3, 6, 7, 8, 10, 11, 12) if any(r[i] not in (None, '') for r in rows(items))]
+        body = [[_cell(row[i], DIGITS[i]) if DIGITS[i] is not None else row[i] for i in shown] for row in rows(items)]
+        html.append('<h2>Hesaplama listesi</h2>' + pdf_table([COLUMNS[i] for i in shown], body,
+                    align=['left' if DIGITS[i] is None else 'right' for i in shown]))
+        html.append('<h2>Toplamlar</h2>' + pdf_pairs([(t, fmt_fixed(v, d)) for t, v, d in lines]))
+        html.append(pdf_note(COST_NOTE))
         writer = QPdfWriter(str(temporary))
         writer.setResolution(96)
         writer.setPageSize(QPageSize(QPageSize.A4))
         writer.setPageMargins(QMarginsF(14, 14, 14, 14), QPageLayout.Millimeter)
-        writer.setTitle('GOKWORKS ağırlık hesabı')
+        writer.setTitle('Ağırlık hesabı')
         writer.setCreator('GOKWORKS')
-        document = QTextDocument()
         # Print colours are fixed: the app may run in the dark theme (light text).
-        document.setDefaultStyleSheet('body, p, td {font-size:9pt; color:#111111;} h2 {color:#24466C;} '
-                                      'h3 {color:#111111;} th {background:#DDE3EA; color:#111111;} table {border-color:#888888;}')
+        document = pdf_document()
         if image is not None and not image.isNull():
             document.addResource(QTextDocument.ImageResource, QUrl('section://sketch'), image)
         document.setHtml(''.join(html))
