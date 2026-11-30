@@ -388,6 +388,20 @@ def test_missing_model_title_property_clears_stale_template_value_instead_of_reu
     assert any(f.code == 'title_property' for f in case.result.findings)
 
 
+def test_only_the_stock_paper_size_label_is_corrected_to_match_a4(case):
+    page = {'plan': SimpleNamespace(paper='A4', width_mm=297.)}
+    def stock_note(x):
+        pos = RawDispatch('IAnnotation', methods={'GetPosition': lambda: (x, .022, 0.)})
+        return RawDispatch('INote', methods={'GetAnnotation': lambda: pos, 'GetText': lambda: 'A3'},
+                           properties={'PropertyLinkedText': 'A3'})
+    field, unrelated = stock_note(.278), stock_note(.070)
+    case.native.set_standard_paper_label(page, 'size', field)
+    case.native.set_standard_paper_label(page, 'unrelated', unrelated)
+    assert field.properties['PropertyLinkedText'] == 'A4'
+    assert unrelated.properties['PropertyLinkedText'] == 'A3'
+    assert page['paper_label_notes'] == {'size': 'A4'}
+
+
 def test_rejected_reads_retry_in_sta_but_mutating_calls_never_retry(monkeypatch):
     import sys
     from modules.automatic_drawing import solidworks as sw

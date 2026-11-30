@@ -202,7 +202,7 @@ class Options:
                            ('Material', 'Material'), ('Revision', 'Revision'),
                            ('DrawnBy', 'DrawnBy'))
     margin_mm: float = 10.
-    title_height_mm: float = 40.
+    title_height_mm: float = 55.
     annotation_padding_mm: float = 15.
     gap_mm: float = 16.
     hole_table_template: str = ''

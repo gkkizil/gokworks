@@ -7,6 +7,10 @@ gösterilir. SLDDRW açılır ve yeniden oluşturulur. PDF sayfa sayısı, fizik
 boyutları ve görünüş bölgelerindeki çizim izi denetlenir. PDF geometrisinin
 ayrıntılı karşılaştırması, yazı ve sembol okunabilirliği görsel kabul kapsamındadır.
 
+Standart SolidWorks paftalarında antet için varsayılan olarak 55 mm ayrılır.
+Yatay A4 biçiminin sabit kağıt etiketi pafta boyutuna göre düzeltilir. Resim
+adı alanının sınırı aşılırsa daha kısa bir çıktı adı istenir.
+
 Tek paftalı DXF, pafta koordinatlarında ve mm cinsindendir. Aktarılan eğri
 sınırları kayıtlı SolidWorks görünüşlerinden ölçülen sınırlarla karşılaştırılır.
 Pafta ölçeğini uygulamak için gerekli SolidWorks ayarı yalnız aktarım boyunca

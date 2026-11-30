@@ -13,7 +13,7 @@ import re
 from modules.cad_converter.api import ApiError, MODEL_IID, PART_IID
 from modules.tolerance_stack.solidworks_reader import nominal_value, DIMENSION_TYPES
 from .solidworks import call, get, put, prop, optional, values, variant, out_int, null_dispatch, as_interface
-from .models import Box, Finding, checkpoint, to_mm, to_m, degrees, identity
+from .models import Box, Finding, PAPERS, checkpoint, to_mm, to_m, degrees, identity
 from .layout import arrange, place_texts, text_box, union
 from .validation import same_dimensions, validate_views, validate_annotations, validate_annotation_obstacles
 
@@ -1074,6 +1074,8 @@ class NativeDrawing:
             for label, note in self.sheet_notes().items():
                 linked = str(optional(note, 'PropertyLinkedText', property=True) or '')
                 if not DRAWING_FILE_LINK.search(linked):
+                    if self.auto_format:
+                        self.set_standard_paper_label(page, label, note)
                     continue
                 if not file_property_written:
                     status = call(manager, 'Add3', DRAWING_FILE_PROPERTY, c('swCustomInfoText'),
@@ -1095,6 +1097,22 @@ class NativeDrawing:
                         raise ApiError('Standart antette resim numarasının yazı boyutu uygulanamadı.')
                 page.setdefault('drawing_file_notes', {})[label] = (stable, published_stem)
                 page['standard_drawing_number'] = self.auto_format
+
+    def set_standard_paper_label(self, page, label, note):
+        plan = page['plan']
+        if plan.paper not in PAPERS:
+            return
+        text = str(call(note, 'GetText') or '').strip()
+        if not re.fullmatch(r'A[0-4]', text):
+            return
+        # The installed landscape A4 format can carry over a fixed A3 note in
+        # the lower-right paper cell. Edit only that cell on the generated sheet.
+        position = values(call(call(note, 'GetAnnotation'), 'GetPosition'))
+        if len(position) < 2 or to_mm(position[0]) < .8*plan.width_mm or not 10. <= to_mm(position[1]) <= 35.:
+            return
+        if text != plan.paper:
+            put(note, 'PropertyLinkedText', plan.paper)
+        page.setdefault('paper_label_notes', {})[label] = plan.paper
 
     def center_marks(self, name):
         if not self.options.center_marks:
@@ -1148,7 +1166,9 @@ class NativeDrawing:
                     verify_metadata(self.session, source, page['flat_body'], self.info)
                 source = None
             state = self.sheet_state(name)
-            if file_notes := page.get('drawing_file_notes'):
+            file_notes = page.get('drawing_file_notes', {})
+            paper_notes = page.get('paper_label_notes', {})
+            if file_notes or paper_notes:
                 actual_notes = self.sheet_notes()
                 for label, (link, filename) in file_notes.items():
                     note = actual_notes.get(label)
@@ -1159,6 +1179,10 @@ class NativeDrawing:
                         number_box, _ = annotation_box(call(note, 'GetAnnotation'))
                         if number_box is None or number_box.width > STANDARD_DRAWING_NUMBER_WIDTH_MM:
                             raise ApiError('Resim adı standart antete sığmıyor. Daha kısa bir çıktı adı seçin: '+name)
+                for label, paper in paper_notes.items():
+                    note = actual_notes.get(label)
+                    if note is None or str(call(note, 'GetText') or '').strip() != paper:
+                        raise ApiError('Antetteki kağıt boyutu etiketi doğrulanamadı: '+name)
             state.update(expected=[v.role for v in page['plan'].views],
                          usable=page.get('validation_area', page['plan'].usable))
             actual = self.actual_views(name)
