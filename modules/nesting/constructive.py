@@ -6,6 +6,7 @@ pass the independent contour validator before becoming an incumbent.
 """
 from collections import Counter
 from copy import deepcopy
+from dataclasses import replace
 from datetime import datetime, timezone
 import random
 import time
@@ -60,9 +61,10 @@ def nest(project, *, deadline, initial=None, stop=None, progress=None):
     gap = max(o.gap,o.kerf); edge = o.margin+o.kerf/2
     instances = [(p,i) for p in project.parts for i in range(1,p.quantity+1)]
     rng = random.Random(o.seed)
+    plan_deadline = deadline
 
     def checkpoint():
-        if (stop is not None and stop.is_set()) or time.monotonic() >= deadline:
+        if (stop is not None and stop.is_set()) or time.monotonic() >= plan_deadline:
             raise _Ended()
 
     def variants(part):
@@ -111,21 +113,38 @@ def nest(project, *, deadline, initial=None, stop=None, progress=None):
              ('long','bottom',False,False),('area','area',True,True),
              ('noise','short',False,True),('noise','area',True,False)]
     plans = plans[:{'Hızlı':4,'Dengeli':6,'Yüksek':8}[o.quality]]
-    for ordering,rule,small_first,along_y in plans:
+    plan_choices = [(False, plan) for plan in plans]
+    if initial is not None and initial.placements and initial.unplaced:
+        plan_choices.insert(0, (True, plans[0]))
+    for extend, (ordering, rule, small_first, along_y) in plan_choices:
+        plan_deadline = min(deadline, started + .4 * (deadline-started)) if extend else deadline
         rows = []; counts = Counter(); stopped = False
         try:
             checkpoint()
+            if extend:
+                # Finish unplaced copies on unused stock while keeping the dense
+                # seed poses. Renumber occupied sheets before reserving new ones.
+                numbers = {}
+                for row in initial.placements:
+                    checkpoint()
+                    key = (row.sheet_id, row.sheet_number)
+                    if key not in numbers:
+                        counts[row.sheet_id] += 1
+                        numbers[key] = counts[row.sheet_id]
+                    rows.append(replace(row, sheet_number=numbers[key]))
+            kept = {(row.part_id, row.instance) for row in rows}
             metrics = {}
             for part in project.parts:
                 checkpoint()
                 if part.id not in shapes: variants(part)
                 a,b,c,d = shapes[part.id].bounds
-                metrics[part.id] = ((c-a)*(d-b),max(c-a,d-b),min(c-a,d-b),rng.random())
+                metrics[part.id] = ((c-a)*(d-b),max(c-a,d-b),min(c-a,d-b),0. if extend else rng.random())
             def rank(item):
                 area,long,short,noise = metrics[item[0].id]
                 return ((long,area) if ordering == 'long' else (short,area) if ordering == 'short'
                         else (area*(.75+.5*noise),long) if ordering == 'noise' else (area,long))
-            pending = sorted(instances,key=rank,reverse=True)
+            pending = sorted((item for item in instances if (item[0].id, item[1]) not in kept),
+                             key=rank, reverse=True)
             while pending:
                 checkpoint()
                 part,instance = pending.pop(0)
@@ -171,8 +190,9 @@ def nest(project, *, deadline, initial=None, stop=None, progress=None):
         if score < best_score:
             validate_result(project,draft,complete=False)
             best,best_score = draft,score
-            if progress: progress(min(99,100*attempts/len(plans)),f'MaxRects · {len(rows)} parça · {score[1]} plaka')
-        if stopped: break
+            if progress: progress(min(99,100*attempts/len(plan_choices)),f'MaxRects · {len(rows)} parça · {score[1]} plaka')
+        if stopped and (not extend or (stop is not None and stop.is_set()) or time.monotonic() >= deadline):
+            break
     best.iterations = attempts
     best.elapsed = time.monotonic()-started
     best.stopped = stop is not None and stop.is_set()

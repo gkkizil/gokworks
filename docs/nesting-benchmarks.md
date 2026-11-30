@@ -19,3 +19,5 @@ python packaging/benchmark_nesting.py --baseline ../gokworks-nesting-baseline --
 Çıktıdaki puan sırasıyla yerleşmeyen parça adedini, kullanılan levha adedini, kullanılan levhaların toplam alanını ve kenardan ayrılabilen dikdörtgen şerit hesabında kaplanan alanı verir. Son ölçüt kullanılabilir artık alan için bir tahmindir. Süre sınırı ve ölçülen çalışma süresi ayrı alanlardadır.
 
 Levha tekrar yerleştirmesinde birden çok geçerli aday tutma fikri [PackingSolver ağaç aramasından](https://fontanf.github.io/packingsolver/internals/irregular/tree_search.html) alınmıştır. Her aday GOKWORKS konturlarıyla oluşturulur. İlk yerleşim için [Sparrow](https://github.com/JeroenGar/sparrow) ve yerel çakışma denetimi için Sparrow’un [jagua-rs](https://github.com/JeroenGar/jagua-rs) altyapısı kullanılır.
+
+Sparrow’a gönderilen yoğun konturlar, kesim aralığı eklenmiş özgün konturun tamamını kapsayabildiklerinde sadeleştirilir. Doğrulama özgün konturlarla yapılır. Sparrow’un yerleşimi kısmi kaldığında MaxRects, mevcut dizilimi koruyup kalan parçaları kullanılmamış stokta tamamlama seçeneğini de değerlendirir.

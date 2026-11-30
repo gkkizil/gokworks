@@ -187,6 +187,17 @@ def nest(project, *, stop=None, progress=None, deadline=None, allow_disconnected
             footprint = Polygon(geometry.exterior).buffer(clearance+error,join_style=2)
             if footprint.geom_type != 'Polygon' or footprint.is_empty or not footprint.is_valid:
                 raise ValueError(part.code+': kesim aralığı konturu oluşturulamadı.')
+            vertices = len(footprint.exterior.coords)
+            if vertices > 128:
+                # A lighter native outline must still contain the entire original
+                # padded contour. Nominal geometry remains the verifier's input.
+                tolerance = min(.05, 4 * guard)
+                simplified = footprint.simplify(tolerance, preserve_topology=True)
+                outer = simplified.buffer(tolerance * 1.1, join_style=2)
+                if (outer.geom_type == 'Polygon' and outer.is_valid
+                        and len(outer.exterior.coords) < vertices * .75
+                        and outer.covers(footprint)):
+                    footprint = outer
             ox,oy,_,_ = geometry.bounds
             shape = [((x-ox)*scale,(y-oy)*scale) for x,y in list(orient(footprint,sign=1.).exterior.coords)[:-1]]
             base_specs[part.id] = (footprint,dict(part=part,geometry=geometry,origin=(ox,oy),area=footprint.area,shape=shape))

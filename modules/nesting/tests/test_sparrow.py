@@ -10,6 +10,7 @@ from threading import Event, Timer
 import time
 
 import pytest
+from shapely import affinity
 from shapely.geometry import box, Point, MultiPolygon, Polygon
 
 from modules.nesting import sparrow
@@ -80,6 +81,28 @@ def test_native_clearance_combines_only_the_two_involved_part_errors(transposed)
         assert box(edge,edge,plate_size[0]-edge,plate_size[1]-edge).covers(contour)
         contours.append(contour)
     assert contours[0].distance(contours[1]) >= 6
+    assert asdict(p) == before
+
+
+def test_dense_native_outline_keeps_the_original_padded_contour(monkeypatch):
+    shape = Point(250,100).buffer(70,quad_segs=256).difference(Point(305,99).buffer(38,quad_segs=128))
+    p = project(shape,quantity=1,width=3000,height=1500)
+    p.parts[0].curve_tolerance = .12
+    original = p.parts[0].polygon
+    before = deepcopy(asdict(p))
+    requests = []
+    monkeypatch.setattr(sparrow, '_available', lambda: None)
+    monkeypatch.setattr(sparrow, '_run', lambda request, *_: requests.append(request))
+
+    nest(p)
+
+    clearance = max(p.options.gap,p.options.kerf)/2 + .006 + p.parts[0].geometry_error
+    padded = Polygon(original.exterior).buffer(clearance,join_style=2)
+    left,bottom,*_ = original.bounds
+    expected = affinity.scale(affinity.translate(padded,-left,-bottom),1/3000,1/3000,origin=(0,0))
+    proposed = Polygon(requests[0]['items'][0]['shape'])
+    assert len(proposed.exterior.coords) < .75 * len(padded.exterior.coords)
+    assert proposed.buffer(1e-12).covers(expected)
     assert asdict(p) == before
 
 
