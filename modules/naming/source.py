@@ -5,7 +5,7 @@ from pathlib import Path
 import re
 import stat
 
-from modules.naming.exporter import Cancelled
+from modules.naming import Cancelled
 
 
 def _check_cancelled(stop):

@@ -5,7 +5,6 @@ from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (QTabWidget, QTableView, QHBoxLayout, QSplitter,
                               QStackedWidget, QWidget, QVBoxLayout)
 
-from modules.k_factor import apply as engine
 from modules.k_factor.rules import (ManualAssignment, AssignmentTable, Recipe, calculate, number,
                             MATERIALS, DIE_OPENINGS, PUNCH_RADII, TOOL_ANGLES, ba_from_outside_dimensions)
 from gui_qt.components import BasePage, ValueForm, ResultsPanel, card, scroll, button, label, configure_view
@@ -309,13 +308,17 @@ class KrPage(BasePage):
         self.start_operation(recipe, False, save)
 
     def start_operation(self, recipe, preview, save, scope=None):
+        def operation(sink, stop):
+            from .apply import update_assembly
+
+            update_assembly(recipe, sink, stop, preview=preview, save=save, expected_scope=scope)
+
         self.preview, self.summary = preview, None
         self.results.reset()
         self.results.append_log('Montaj kontrolü; değişiklik yapılmaz.' if preview else 'Manuel Sac-Levha ataması başladı.')
         self.results.append_log(' | '.join(f't={row.thickness_mm:g} mm · K={row.k_factor:.12g} · R={row.radius_mm:.12g} mm' for row in recipe.rows))
         self.tabs.setCurrentIndex(2)
-        self.jobs.start(self, lambda sink, stop: engine.update_assembly(recipe, sink, stop,
-                         preview=preview, save=save, expected_scope=scope))
+        self.jobs.start(self, operation)
         self.set_status('Montaj kontrol ediliyor…' if preview else 'K/R değerleri yazılıyor ve geri okunuyor…')
 
     def stop(self):

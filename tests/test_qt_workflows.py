@@ -560,7 +560,7 @@ def test_kr_exact_inputs_preview_labels_and_queued_scope(window, qtbot, outcome)
             release.wait(2)
             sink.put(('result',dict(source='sheet [Default]',status='success',preview=True,detail='ready')))
         sink.put(('done',dict(state=outcome if kwargs['preview'] else 'completed',scope=('assembly','Default','signature'),succeeded=1)))
-    with patch('modules.k_factor.ui.engine.update_assembly',side_effect=update):
+    with patch('modules.k_factor.apply.update_assembly',side_effect=update):
         page.scan_button.click()
         qtbot.waitUntil(lambda: bool(calls))
         assert page.tabs.currentIndex() == 2
@@ -594,7 +594,7 @@ def test_kr_stop_discards_queued_apply_and_helper_never_overwrites(window, qtbot
         calls.append(kwargs)
         stop.wait(2)
         sink.put(('done',dict(state='cancelled')))
-    with patch('modules.k_factor.ui.engine.update_assembly',side_effect=update):
+    with patch('modules.k_factor.apply.update_assembly',side_effect=update):
         page.scan()
         page.apply()
         page.stop_button.click()
@@ -612,7 +612,7 @@ def test_close_at_preview_completion_does_not_start_queued_cad_write(window, qtb
         release.wait(2)
         sink.put(('done',dict(state='completed',scope=('assembly','Default','signature'))))
     window.jobs.finished.connect(window.close)
-    with patch('modules.k_factor.ui.engine.update_assembly',side_effect=update):
+    with patch('modules.k_factor.apply.update_assembly',side_effect=update):
         page.scan()
         page.apply()
         release.set()
