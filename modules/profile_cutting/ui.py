@@ -4,12 +4,12 @@ from gui_qt.components import empty_state, fit_columns
 from copy import deepcopy
 from dataclasses import asdict
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QGridLayout,
     QTabWidget, QTableView, QFileDialog, QAbstractItemView, QDialog, QLineEdit, QComboBox,
     QSplitter, QStackedWidget, QMenu, QHeaderView, QMessageBox)
 
-from gui_qt.components import BasePage, ValueForm, Disclosure, label, button, configure_view, show_details, scroll
+from gui_qt.components import BasePage, ValueForm, Disclosure, label, button, card, configure_view, show_details, scroll
 from gui_qt.models import TableModel, FilterProxy, Column
 from gui_qt.services import check_connection
 from .models import Project, Demand, quantity, number, transfer, reconcile, checkpoint
@@ -20,6 +20,9 @@ from .dialogs import MappingDialog, RowDialog
 from .storage import save, load, export_report
 from .widgets import CutOrder, mm, source_name, group_name, cut_pattern, plan_totals, bar_length
 from . import stock as stock_store
+from .inventory.service import default_path
+from pathlib import Path
+from decimal import Decimal
 
 
 def display(value): return str(value).replace('.', ',')
@@ -55,7 +58,7 @@ class ProfileCuttingPage(BasePage):
 
     def __init__(self, context):
         super().__init__(context, 'Profil kesim optimizasyonu',
-                         'Kesilecek parçaları ekleyin, ham profil boyunu girin ve kesim planını görün.')
+                         'Kesim listesini girin veya SolidWorks’ten okuyun, stoktan plan yapın, kesince stoktan düşün.')
         self.project, self.scan_result, self.plan = Project(), None, None
         self.last_path = None
         self.scan_current = False
@@ -78,16 +81,21 @@ class ProfileCuttingPage(BasePage):
         self._build_cut_page()
         self._build_scan_page()
         self._build_plan_page()
-        self._build_stock_page()
+        self._build_inventory_tabs()
+        self.plan_reservation = None
         self.controls.extend((self.form, self.stock_extra, self.scan_options, self.demands,
                               self.scan_view, self.report_button))
         self.form.changed.connect(self.options_changed)
         self.finish_layout(); self.refresh_demands()
+        from PySide6.QtGui import QKeySequence, QShortcut
+        for keys in ('Ctrl+Return', 'Ctrl+Enter'):
+            QShortcut(QKeySequence(keys), self, activated=lambda: self.run_button.isEnabled() and self.calculate())
+        QShortcut(QKeySequence(Qt.Key_Delete), self.demands, activated=self.remove)
 
     def _build_cut_page(self):
         cut_page = QWidget(); cut_layout = QVBoxLayout(cut_page)
         cut_layout.setContentsMargins(0, 6, 0, 0); cut_layout.setSpacing(6)
-        cut_layout.addWidget(label('1 · Parçaları ekleyin   →   2 · Ham profil boyunu girin   →   3 · Kesim planını hesaplayın', 'muted'))
+        cut_layout.addWidget(label('1 · Kesim listesi   →   2 · Kesim planını hesapla   →   3 · Kesince stoktan düş', 'muted'))
         tools = QHBoxLayout()
         self.add_button = button('Parça ekle', self.add_manual)
         self.from_sw_button = button('SolidWorks’ten al', lambda: self.tabs.setCurrentIndex(1))
@@ -129,10 +137,16 @@ class ProfileCuttingPage(BasePage):
         self.empty_title = label('Hangi parçalar kesilecek?', 'section')
         self.empty_title.setAlignment(Qt.AlignCenter)
         empty_body.addWidget(self.empty_title)
-        intro = label('Örneğin: 40×40×2 profilden 1200 mm boyunda 4 parça.\nParça ekle ile başlayın veya SolidWorks listenizi alın.', 'muted')
+        intro = label('Örneğin: 40×40×2 profilden 1200 mm boyunda 4 parça.\n'
+                      'Parçaları elle ekleyin ya da SolidWorks montajındaki kesim listesini okuyun.', 'muted')
         intro.setAlignment(Qt.AlignCenter); empty_body.addWidget(intro)
+        starts = QHBoxLayout(); starts.setSpacing(8); starts.addStretch()
+        first = button('Parça ekle', self.add_manual, primary=True)
+        read = button('SolidWorks’ten oku', lambda: self.tabs.setCurrentIndex(1))
         example = button('Örnekle dene', self.load_example)
-        empty_body.addWidget(example, alignment=Qt.AlignHCenter); self.controls.append(example)
+        for control in (first, read, example):
+            starts.addWidget(control); self.controls.append(control)
+        starts.addStretch(); empty_body.addLayout(starts)
         empty_body.addStretch(); self.demand_stack.addWidget(empty)
         body.addWidget(self.demand_stack, 1)
         self.demand_summary = label('Henüz parça eklenmedi.', 'muted'); body.addWidget(self.demand_summary)
@@ -140,10 +154,19 @@ class ProfileCuttingPage(BasePage):
 
         stock = QWidget(); stock_body = QVBoxLayout(stock)
         stock_body.setContentsMargins(8, 0, 4, 0); stock_body.setSpacing(8)
-        stock_body.addWidget(label('Ham profil ve kesim payı', 'section'))
-        stock_body.addWidget(label('Satın aldığınız tek çubuğun boyu.\n6 metre için 6000 mm girin.\n'
-                                   'Elinizdeki çubukları ve artıkları Stok sekmesine girin; plan önce onları kullanır.', 'muted'))
-        self.stock_note = label('', 'muted'); stock_body.addWidget(self.stock_note)
+        stock_card, stock_card_body = card('Stok')
+        stock_card.setObjectName('cutStockCard')
+        self.stock_note = label('', 'result'); stock_card_body.addWidget(self.stock_note)
+        self.stock_hint = label('Plan önce elinizdeki artıkları, sonra stoktaki çubukları kullanır.', 'muted')
+        stock_card_body.addWidget(self.stock_hint)
+        stock_actions = QHBoxLayout(); stock_actions.setSpacing(6)
+        self.stock_add_button = button('Stoğa ekle', self.open_stock_entry)
+        self.stock_open_button = button('Stoğu gör', lambda: self.tabs.setCurrentWidget(self.stock_tab), flat=True)
+        stock_actions.addWidget(self.stock_add_button); stock_actions.addWidget(self.stock_open_button)
+        stock_actions.addStretch(); stock_card_body.addLayout(stock_actions)
+        stock_body.addWidget(stock_card); stock_body.addSpacing(6)
+        stock_body.addWidget(label('Satın alınacak çubuk ve kesim payı', 'section'))
+        stock_body.addWidget(label('Stok yetmezse eksik çubuklar bu boyda satın alınacak sayılır. 6 m = 6000 mm.', 'muted'))
         self.form = ValueForm(self.settings, 'profile_cutting_')
         self.form.text('stock_length', 'Ham çubuk boyu · mm', '6000').setToolTip('Bir adet satın alınan profilin uzunluğu; 6 m = 6000 mm.')
         self.form.text('kerf', 'Testere kesim payı · mm', '3').setToolTip('Her parçada testerenin kaybettirdiği boy; parça boyundan ayrıdır.')
@@ -161,12 +184,11 @@ class ProfileCuttingPage(BasePage):
         for key in ('stock_length','kerf','trim'): setattr(self.project, key, self.form.value(key))
         self.input_summary = label('', 'section'); stock_body.addWidget(self.input_summary)
         self.next_step = label('Önce kesilecek parçaları ekleyin.', 'muted'); stock_body.addWidget(self.next_step)
-        stock_body.addWidget(label('Farklı kesit ve malzemeler ayrı çubuklara yerleştirilir. Stok yetmezse eksik çubuklar bu boyda “satın alınacak” olarak yazılır.', 'muted'))
         stock_body.addStretch()
         stock_scroll = scroll(stock); stock_scroll.setMinimumWidth(220)
         stock_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.cut_splitter.addWidget(stock_scroll); self.cut_splitter.setSizes([780,280])
-        self.tabs.addTab(cut_page, 'Parçalar ve stok')
+        self.tabs.addTab(cut_page, 'Kesim listesi')
 
     def _build_scan_page(self):
         sw_page = QWidget(); sw_layout = QVBoxLayout(sw_page); sw_layout.setContentsMargins(0,8,0,0)
@@ -239,16 +261,27 @@ class ProfileCuttingPage(BasePage):
         self.tabs.addTab(sw_scroll, 'SolidWorks’ten al')
 
     def _build_plan_page(self):
+        from .stock_ui import kpi_row
+        from .cutmap import CutMap
         plan_page = QWidget(); plan_layout = QVBoxLayout(plan_page); plan_layout.setContentsMargins(0,8,0,0)
+        plan_layout.setSpacing(6)
+        self.plan_kpis = kpi_row('Çubuk', 'Kullanım', 'Fire', 'Dönecek artık', 'Maliyet', 'Doğrulama',
+                                 appearance=lambda: self.context.appearance)
+        plan_layout.addWidget(self.plan_kpis)
         self.plan_summary = label('Önce parçaları ekleyip kesim planını hesaplayın.', 'section')
         plan_layout.addWidget(self.plan_summary)
         self.plan_numbers = label('', 'muted'); plan_layout.addWidget(self.plan_numbers)
         self.plan_proof = label('', 'muted'); plan_layout.addWidget(self.plan_proof)
         self.plan_stack = QStackedWidget(); plan_layout.addWidget(self.plan_stack,1)
         self.plan_splitter = QSplitter(Qt.Horizontal); self.plan_splitter.setChildrenCollapsible(False)
-        left = QWidget(); layout = QVBoxLayout(left); layout.setContentsMargins(0,0,0,0)
+        left = QTabWidget(); left.setDocumentMode(True)
         self.plan_list_panel = left
-        layout.addWidget(label('Çubuklar · ayrıntı için seçin', 'section'))
+        self.cut_map = CutMap(lambda: self.context.appearance)
+        self.cut_map.barSelected.connect(lambda index: self.plan_view.selectRow(index))
+        map_scroll = scroll(self.cut_map); map_scroll.setWidgetResizable(True)
+        map_scroll.setToolTip('Ctrl + tekerlek: yakınlaştır · satıra tıklayın: kesim sırasını görün')
+        left.addTab(map_scroll, 'Kesim haritası')
+        listing = QWidget(); layout = QVBoxLayout(listing); layout.setContentsMargins(0,4,0,0)
         self.plan_model = ProfileTableModel((Column('Çubuk','bar'), Column('Profil / malzeme','group'),
             Column('Kesilecek parçalar','cuts'), Column('Artan · mm','remaining',display), Column('Çubuk nereden','origin')))
         self.plan_view = configure_view(QTableView()); self.plan_view.setModel(self.plan_model)
@@ -256,236 +289,211 @@ class ProfileCuttingPage(BasePage):
         self.plan_view.setColumnHidden(2,True)
         fit_columns(self.plan_view, elastic=1, minimum=100, autofit=(0, 3))
         self.plan_view.selectionModel().currentRowChanged.connect(lambda index, _: self.draw_bar(index.row()))
-        layout.addWidget(self.plan_view,1); self.plan_splitter.addWidget(left)
+        layout.addWidget(self.plan_view,1); left.addTab(listing, 'Çubuk listesi')
+        self.plan_splitter.addWidget(left)
         self.cut_order = CutOrder(self.context); self.diagram = self.cut_order.diagram
-        self.plan_splitter.addWidget(self.cut_order); self.plan_splitter.setSizes([370,700])
+        self.plan_splitter.addWidget(self.cut_order); self.plan_splitter.setSizes([620,460])
         self.plan_stack.addWidget(self.plan_splitter)
         empty = QWidget(); layout = QVBoxLayout(empty); layout.addStretch()
         layout.addWidget(label('Kesim planı burada görünecek.', 'section'))
-        back = button('Parçalar ve stoka dön',lambda:self.tabs.setCurrentIndex(0))
+        back = button('Kesim listesine dön',lambda:self.tabs.setCurrentIndex(0))
         layout.addWidget(back,alignment=Qt.AlignLeft); layout.addStretch(); self.plan_stack.addWidget(empty)
         self.plan_stack.setCurrentIndex(1)
-        footer = QHBoxLayout()
-        footer.addWidget(label('Artan profil ile testere / uç düzeltme kaybı ayrı gösterilir.', 'muted'),1)
-        self.apply_stock_button = button('Stoktan düş', self.apply_plan_to_stock, primary=True)
-        self.apply_stock_button.setAccessibleName('Kesilen planı stoktan düş')
-        self.apply_stock_button.setToolTip('Kesimden sonra: kullanılan stok çubuklarını stoktan düşer, işe yarar artanları '
-                                           'artık olarak stoğa ekler. Stok sekmesinden geri alınabilir.')
-        footer.addWidget(self.apply_stock_button)
-        self.report_button = button('Kesim planını CSV kaydet', self.report); footer.addWidget(self.report_button)
+        footer = QHBoxLayout(); footer.setSpacing(6)
+        footer.addWidget(label('İş emri', 'muted', wrap=False))
+        self.job_name = QLineEdit(); self.job_name.setPlaceholderText('ör. İE-2026-014'); self.job_name.setMaximumWidth(170)
+        self.job_name.setAccessibleName('İş emri veya proje adı'); footer.addWidget(self.job_name)
+        footer.addWidget(label('Artık sınırı · mm', 'muted', wrap=False))
+        self.keep_offcut = QLineEdit(str(self.settings.get('profile_cutting_keep_offcut', '500')))
+        self.keep_offcut.setMaximumWidth(70); self.keep_offcut.setAccessibleName('Stoğa eklenecek en kısa artık · mm')
+        self.keep_offcut.setToolTip('Bundan kısa artanlar fire sayılır; profil kartında ayrı sınır varsa o kullanılır.')
+        self.keep_offcut.editingFinished.connect(self.keep_offcut_changed)
+        footer.addWidget(self.keep_offcut); footer.addStretch(1)
+        self.reserve_button = button('Rezerve et', self.reserve_plan)
+        self.reserve_button.setToolTip('Plandaki stok çubuklarını ve artıkları bu iş emrine ayırır; başka plan kullanamaz.')
+        self.cut_button = button('Stoktan düş', self.confirm_cut, primary=True)
+        self.cut_button.setAccessibleName('Kesilen planı stoktan düş')
+        self.cut_button.setToolTip('Kesimden sonra: kullanılan çubuk/artıkları stoktan düşer, uzun artanları numaralı artık '
+                                   'olarak ekler. Hareketler sekmesinden geri alınabilir.')
+        self.sheet_button = button('Atölye föyü PDF', self.cutting_sheet)
+        self.report_button = button('Kesim planını CSV kaydet', self.report)
+        for control in (self.reserve_button, self.cut_button, self.sheet_button, self.report_button):
+            footer.addWidget(control)
         plan_layout.addLayout(footer)
         plan_scroll = scroll(plan_page); plan_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.tabs.addTab(plan_scroll, 'Kesim planı')
 
-    # ----------------------------------------------------------------- stock
-    def _build_stock_page(self):
-        self.stocks = stock_store.load(self.settings)
-        page = QWidget(); layout = QVBoxLayout(page); layout.setContentsMargins(0, 8, 0, 0); layout.setSpacing(8)
-        layout.addWidget(label('Elinizdeki profiller', 'section'))
-        layout.addWidget(label('Atölyede duran tam boy çubukları ve artıkları buraya yazın. Kesim planı önce artıkları, sonra '
-                               'bu çubukları kullanır; yetmezse eksikleri “satın alınacak” diye gösterir. '
-                               'Liste otomatik kaydedilir, bütün projelerde aynıdır.', 'muted'))
-        quick = QHBoxLayout(); quick.setSpacing(6)
-        quick.addWidget(label('Yeni stok:', 'muted', wrap=False))
-        self.stock_profile = QComboBox(); self.stock_profile.setEditable(True); self.stock_profile.setMinimumWidth(150)
-        self.stock_profile.lineEdit().setPlaceholderText('Profil, ör. 40x40x2')
-        self.stock_material = QComboBox(); self.stock_material.setEditable(True); self.stock_material.setMinimumWidth(110)
-        self.stock_material.lineEdit().setPlaceholderText('Malzeme, ör. S235JR')
-        self.stock_length = QLineEdit('6000'); self.stock_length.setMaximumWidth(90); self.stock_length.setPlaceholderText('Boy · mm')
-        self.stock_count = QLineEdit('1'); self.stock_count.setMaximumWidth(60); self.stock_count.setPlaceholderText('Adet')
-        self.stock_kind = QComboBox(); self.stock_kind.addItems([stock_store.FULL, stock_store.OFFCUT])
-        self.stock_add_button = button('Ekle', self.add_stock, primary=True)
-        for title, widget in (('Profil', self.stock_profile), ('Malzeme', self.stock_material), ('Boy · mm', self.stock_length),
-                              ('Adet', self.stock_count), ('Tür', self.stock_kind)):
-            widget.setAccessibleName('Stok ' + title.lower()); widget.setToolTip(title)
-            quick.addWidget(widget, 1 if widget in (self.stock_profile, self.stock_material) else 0)
-        quick.addWidget(self.stock_add_button)
-        for widget in (self.stock_length, self.stock_count):
-            widget.returnPressed.connect(self.add_stock)
-        layout.addLayout(quick)
-        tools = QHBoxLayout()
-        self.stock_from_parts_button = button('Listedeki profillerden ekle', self.add_stock_from_parts)
-        self.stock_from_parts_button.setToolTip('Kesilecek parçalardaki her profil için, stokta henüz yoksa, bir tam boy satırı açar.')
-        self.stock_remove_button = button('Seçileni sil', self.remove_stock)
-        self.stock_clear_button = button('Tümünü temizle', self.clear_stock)
-        tools.addWidget(self.stock_from_parts_button); tools.addStretch()
-        tools.addWidget(self.stock_remove_button); tools.addWidget(self.stock_clear_button)
-        layout.addLayout(tools)
-        self.stock_model = ProfileTableModel((Column('Profil','profile'), Column('Malzeme','material'),
-            Column('Boy · mm','length',display), Column('Adet','count'), Column('Tür','kind'),
-            Column('Kesim listesinde','use')), editable=('profile','material','length','count'))
-        self.stock_view = configure_view(QTableView()); self.stock_view.setModel(self.stock_model)
-        empty_state(self.stock_view, 'Stok boş', 'Yukarıdaki satıra profil, malzeme, boy ve adet yazıp Ekle’ye basın.')
-        self.stock_view.setSortingEnabled(False)
-        self.stock_view.setSelectionMode(QAbstractItemView.ExtendedSelection)
-        self.stock_view.setEditTriggers(QAbstractItemView.DoubleClicked | QAbstractItemView.EditKeyPressed)
-        self.stock_view.setAccessibleName('Stoktaki profiller: profil, malzeme, boy, adet ve tür')
-        fit_columns(self.stock_view, elastic=5, minimum=90, defaults={0: 160, 1: 110}, autofit=(2, 3, 4),
-                    settings=self.settings, key='profile_cutting.stock')
-        self.stock_model.edited.connect(self.edit_stock_cell)
-        self.stock_view.selectionModel().selectionChanged.connect(self.update_actions)
-        layout.addWidget(self.stock_view, 1)
-        self.stock_summary = label('', 'muted'); layout.addWidget(self.stock_summary)
-        keep = QHBoxLayout()
-        keep.addWidget(label('“Stoktan düş” bundan uzun artanları stoğa ekler:', 'muted', wrap=False))
-        self.keep_offcut = QLineEdit(str(self.settings.get('profile_cutting_keep_offcut', '500')))
-        self.keep_offcut.setMaximumWidth(80); self.keep_offcut.setAccessibleName('Stoğa eklenecek en kısa artık · mm')
-        self.keep_offcut.editingFinished.connect(lambda: self.settings.set('profile_cutting_keep_offcut', self.keep_offcut.text().strip()))
-        keep.addWidget(self.keep_offcut); keep.addWidget(label('mm', 'muted')); keep.addStretch()
-        layout.addLayout(keep)
-        history = QHBoxLayout()
-        history.addWidget(label('Stok hareketleri', 'section')); history.addStretch()
-        self.stock_undo_button = button('Son düşümü geri al', self.undo_stock)
-        self.stock_undo_button.setToolTip('Stoğu son “Stoktan düş” öncesindeki haline getirir.')
-        history.addWidget(self.stock_undo_button)
-        layout.addLayout(history)
-        self.stock_log_model = ProfileTableModel((Column('Tarih','time'), Column('Proje','project'),
-            Column('Düşülen','used'), Column('Satın alınan','bought'), Column('Stoğa dönen artık','added'),
-            Column('Ayrıntı','detail')))
-        self.stock_log_view = configure_view(QTableView()); self.stock_log_view.setModel(self.stock_log_model)
-        empty_state(self.stock_log_view, 'Henüz stok hareketi yok', 'Kesim planında “Stoktan düş” dediğinizde kayıt burada görünür.')
-        self.stock_log_view.setSortingEnabled(False); self.stock_log_view.setMaximumHeight(150)
-        self.stock_log_view.setAccessibleName('Stok hareketleri: tarih, proje, düşülen çubuk ve dönen artık')
-        fit_columns(self.stock_log_view, elastic=5, minimum=80, defaults={0: 140, 1: 140}, autofit=(2, 3, 4))
-        layout.addWidget(self.stock_log_view)
-        self.controls.extend((self.stock_undo_button,))
-        self.controls.extend((self.stock_add_button, self.stock_from_parts_button, self.stock_remove_button,
-                              self.stock_clear_button, self.stock_view))
-        self.tabs.addTab(page, 'Stok')
-        self.refresh_stock()
+    def keep_offcut_changed(self):
+        self.settings.set('profile_cutting_keep_offcut', self.keep_offcut.text().strip())
+        if self.plan is not None: self.show_plan_figures(self.plan)
 
-    def stock_suggestions(self):
-        profiles = list(dict.fromkeys([d.profile for d in self.project.demands] + [s.profile for s in self.stocks]))
-        materials = list(dict.fromkeys([d.material for d in self.project.demands] + [s.material for s in self.stocks]))
-        for box, values in ((self.stock_profile, profiles), (self.stock_material, materials)):
-            text = box.currentText(); box.blockSignals(True); box.clear(); box.addItems(values)
-            box.setEditText(text); box.blockSignals(False)
-
-    def refresh_stock(self):
-        demands = {}
-        for d in self.project.demands:
-            demands.setdefault(stock_store.match_key(d.profile, d.material), []).append(d)
-        rows = []
-        for item in self.stocks:
-            used = demands.get(item.key, [])
-            rows.append(dict(profile=item.profile, material=item.material, length=item.length, count=item.count,
-                             kind=item.kind, use=(f'Bu profilden {sum(d.count for d in used)} parça kesilecek'
-                                                  if used else 'Bu profil listede yok')))
-        self.stock_model.replace(rows)
-        bars = sum(i.count for i in self.stocks if i.kind == stock_store.FULL)
-        offcuts = sum(i.count for i in self.stocks if i.kind == stock_store.OFFCUT)
-        self.stock_summary.setText(f'Stokta {bars} tam boy çubuk ve {offcuts} artık var.' if self.stocks else
-                                   'Stok boş. Plan, bütün çubukları “satın alınacak” olarak hesaplar.')
-        missing = [d for d in self.project.demands if stock_store.match_key(d.profile, d.material) not in
-                   {i.key for i in self.stocks}]
-        if hasattr(self, 'stock_log_model'):
-            log = stock_store.load_log(self.settings)
-            self.stock_log_model.replace([dict(time=e.get('time','').replace('T',' ')[:16], project=e.get('project') or '—',
-                used=f"{e.get('used',0)} çubuk", bought=f"{e.get('bought',0)} çubuk", added=f"{e.get('added',0)} artık",
-                detail=e.get('detail','')) for e in log])
-        if hasattr(self, 'stock_note'):
-            self.stock_note.setText(f'Stokta: {bars} çubuk · {offcuts} artık.' if self.stocks else 'Stok girilmedi.')
-        self.stock_suggestions()
-        self.update_actions()
-        return missing
-
-    def save_stock(self):
-        stock_store.save(self.settings, self.stocks)
-        self.invalidate(); self.refresh_stock()
-
-    def add_stock(self):
-        try:
-            item = stock_store.Stock.new(self.stock_profile.currentText(), self.stock_material.currentText(),
-                                         self.stock_length.text().replace(',', '.'), self.stock_count.text(),
-                                         self.stock_kind.currentText())
-        except ValueError as error:
-            self.set_status(str(error), True); return
-        same = next((s for s in self.stocks if s.key == item.key and s.kind == item.kind
-                     and number(s.length) == number(item.length)), None)
-        if same is not None:
-            same.count += item.count
+    def show_plan_figures(self, plan):
+        """KPI strip: bar sources, usage, scrap mm/kg/TL, offcuts returning, cost and the proof badge."""
+        from .fmt import tr, money
+        totals = plan_totals(plan)
+        try: keep = self.keep_threshold()
+        except ValueError: keep = Decimal('500')
+        offcut = sum(1 for b in plan.bars if b.stock_id and b.source == 'Artık')
+        stock = sum(1 for b in plan.bars if b.stock_id and b.source != 'Artık')
+        buy = sum(1 for b in plan.bars if not b.stock_id)
+        costs = self.inventory.plan_costs(plan, keep_from=keep)
+        returning = sum(1 for b in plan.bars if number(b.remaining) >= keep and number(b.remaining) > 0)
+        k = self.plan_kpis.cards
+        k[0].set(str(len(plan.bars)), f'{stock} stok · {offcut} artık · {buy} satın al')
+        k[1].set('%' + tr(totals['usage'], 1), f'{totals["count"]} parça')
+        k[2].set(f'{tr(costs["scrap_mm"])} mm', f'{tr(costs["scrap_kg"], 1)} kg · {money(costs["scrap_value"])}',
+                 tip=f'Artık sınırının altında kalan uçlar. Ayrıca testere kaybı {tr(costs["kerf_mm"])} mm.')
+        k[3].set(f'{returning} adet', f'{mm(keep)} mm ve üstü stoğa döner')
+        total = costs['stock_value'] + costs['purchase']
+        if costs['missing']:
+            k[4].set('—', 'Katalogda fiyat eksik', tip='Fiyatı eksik profiller: ' + ', '.join(costs['missing']))
         else:
-            self.stocks.append(item)
-        self.save_stock(); self.stock_count.setText('1')
-        self.set_status(f'Stoğa eklendi: {item.count} × {item.profile} {item.material} {mm(number(item.length))} mm ({item.kind.lower()}).')
+            k[4].set(money(total), f'satın alma {money(costs["purchase"])}',
+                     tip=f'Kullanılan stok {money(costs["stock_value"])} · satın alınacak {tr(costs["purchase_m"], 1)} m')
+        k[5].set('Minimum' if plan.optimal else 'Garanti yok',
+                 'en az çubuk doğrulandı' if plan.optimal else 'daha az çubuk olabilir',
+                 tone='success' if plan.optimal else 'warning', tip=plan.method)
 
-    def add_stock_from_parts(self):
-        known = {i.key for i in self.stocks}; added = 0
-        for d in self.project.demands:
-            key = stock_store.match_key(d.profile, d.material)
-            if key in known: continue
-            known.add(key)
-            self.stocks.append(stock_store.Stock.new(d.profile, d.material, self.project.stock_length or '6000', 1))
-            added += 1
-        if not added:
-            self.set_status('Listedeki her profil stokta zaten var.' if self.project.demands else 'Önce kesilecek parçaları ekleyin.'); return
-        self.save_stock()
-        self.set_status(f'{added} profil stoğa eklendi (1 adet, {mm(number(self.project.stock_length or "6000"))} mm). '
-                        'Adetleri elinizdekine göre tabloda düzeltin.')
+    # ----------------------------------------------------------------- stock
+    @property
+    def inventory(self):
+        """SQLite stock next to settings.json; the old settings stock is moved in once."""
+        if getattr(self, '_inventory', None) is None:
+            from .inventory import Inventory
+            from .inventory.migrate_settings import migrate, describe
+            path = getattr(self.settings, 'path', None)
+            folder = Path(path).parent if path else default_path().parent
+            self._inventory = Inventory(folder/'profile_stock.db')
+            try:
+                summary = migrate(self.settings, self._inventory, settings_path=path)
+            except Exception as error:      # never block the page on an old, damaged settings entry
+                summary = None
+                self.set_status(f'Eski stok listesi taşınamadı: {error}', True)
+            if summary:
+                self.set_status(describe(summary))
+        return self._inventory
 
-    def selected_stock(self):
-        return sorted({index.row() for index in self.stock_view.selectionModel().selectedRows()}, reverse=True)
+    def showEvent(self, event):
+        super().showEvent(event)
+        if getattr(self, '_inventory', None) is None and not getattr(self, '_stock_load_queued', False):
+            self._stock_load_queued = True        # open the database after the first paint
+            QTimer.singleShot(0, self._load_stock_note)
 
-    def remove_stock(self):
-        rows = self.selected_stock()
-        for row in rows: del self.stocks[row]
-        if rows: self.save_stock(); self.set_status(f'{len(rows)} stok satırı silindi.')
+    def _load_stock_note(self):
+        self._stock_load_queued = False
+        if self.isVisible(): self.inventory; self.refresh_stock_note()
 
-    def clear_stock(self):
-        if not self.stocks: return
-        if QMessageBox.question(self, 'Stoğu temizle', 'Stoktaki bütün çubuk ve artıklar silinsin mi?',
-                                QMessageBox.Yes | QMessageBox.No, QMessageBox.No) != QMessageBox.Yes: return
-        self.stocks.clear(); self.save_stock(); self.set_status('Stok temizlendi.')
+    def release_resources(self):
+        """Close the stock database when the window closes (Windows keeps open files locked)."""
+        inventory, self._inventory = getattr(self, '_inventory', None), None
+        if inventory is not None: inventory.close()
 
-    def edit_stock_cell(self, index, key, value):
-        item = self.stocks[index]; previous = getattr(item, key)
-        try:
-            setattr(item, key, quantity(value) if key == 'count' else str(value).replace(',', '.') if key == 'length' else str(value))
-            item.validate()
-        except ValueError as error:
-            setattr(item, key, previous); self.refresh_stock(); self.set_status(str(error), True); return
-        self.save_stock()
+    def _build_inventory_tabs(self):
+        from .stock_ui import InventoryTab, LedgerTab, CatalogTab
+        self.stock_tab, self.ledger_tab, self.catalog_tab = InventoryTab(self), LedgerTab(self), CatalogTab(self)
+        self.tabs.addTab(self.stock_tab, 'Stok')
+        self.tabs.addTab(self.ledger_tab, 'Hareketler')
+        self.tabs.addTab(self.catalog_tab, 'Katalog')
+        self.tabs.currentChanged.connect(self.refresh_inventory_tab)
 
-    def apply_plan_to_stock(self):
-        if self.plan is None: return
-        try: keep = number(self.keep_offcut.text() or '0', 'Artık sınırı')
-        except ValueError as error: self.set_status(str(error), True); return
-        rows = stock_store.preview(self.plan, keep)
-        lines = '\n'.join(f'• {name}: {used} stok çubuğu düşülecek' + (f', {buy} çubuk satın alınmış sayılacak' if buy else '')
-                          + (f', {back} artık stoğa dönecek' if back else '') for name, (used, buy, back) in rows.items())
-        text = (f'Bu kesim planı stoktan düşülsün mü?\n\n{lines}\n\n{mm(keep)} mm ve daha uzun artanlar artık olarak '
-                'stoğa eklenir. İşlem Stok sekmesindeki “Son düşümü geri al” ile geri alınabilir.')
-        previous = stock_store.already_deducted(self.settings, self.plan)
-        if previous is not None:
-            text = (f'Bu plan {previous.get("time", "").replace("T", " ")[:16]} tarihinde zaten stoktan düşüldü.\n'
-                    'Aynı kesimi ikinci kez yaptıysanız devam edin.\n\n') + text
-        if QMessageBox.question(self, 'Stoktan düş', text, QMessageBox.Yes | QMessageBox.No, QMessageBox.No) != QMessageBox.Yes:
-            return
-        entry = stock_store.deduct(self.settings, self.stocks, self.plan, keep_from=keep, project=self.stock_project_name())
-        self.invalidate(); self.refresh_stock()
-        self.set_status(f'Stoktan düşüldü: {entry["used"]} çubuk; {entry["added"]} artık stoğa eklendi. '
-                        'Geri almak için Stok sekmesi → Son düşümü geri al.')
+    def refresh_inventory_tab(self, *args):
+        widget = self.tabs.currentWidget()
+        if widget in (getattr(self, 'stock_tab', None), getattr(self, 'ledger_tab', None), getattr(self, 'catalog_tab', None)):
+            widget.refresh()
 
-    def stock_project_name(self):
-        """The model the list came from, so the movement log says what was cut."""
+    def stock_changed(self):
+        """Stock moved: a computed plan may no longer match it; refresh every stock view."""
+        if self.plan is not None and any(b.stock_id for b in self.plan.bars):
+            self.invalidate()
+            self.plan_summary.setText('Stok değişti; kesim planını yeniden hesaplayın.')
+        for tab in ('stock_tab', 'ledger_tab', 'catalog_tab'):
+            if hasattr(self, tab): getattr(self, tab).refresh()
+        self.refresh_stock_note()
+
+    def refresh_stock_note(self):
+        if not hasattr(self, 'stock_note') or getattr(self, '_inventory', None) is None: return
+        totals = self._inventory.totals()
+        bars = sum(b.count for b in self._inventory.bars())
+        if bars or totals['offcuts']:
+            self.stock_note.setText(f'{bars} çubuk · {totals["offcuts"]} artık')
+            self.stock_hint.setText((f'{totals["critical"]} profil minimum seviyenin altında. ' if totals['critical'] else '')
+                                    + 'Plan önce elinizdeki artıkları, sonra stoktaki çubukları kullanır.')
+        else:
+            self.stock_note.setText('Stok boş')
+            self.stock_hint.setText('Elinizdeki çubukları ve artıkları girin; plan önce onları kullanır. '
+                                    'Girmezseniz tüm çubuklar satın alınacak sayılır.')
+
+    def open_stock_entry(self):
+        self.tabs.setCurrentWidget(self.stock_tab)
+        quick = self.stock_tab.quick
+        quick.section.setFocus(); quick.section.lineEdit().selectAll()
+
+    def keep_threshold(self):
+        return number(self.keep_offcut.text() or '0', 'Artık sınırı')
+
+    def plan_project_name(self):
+        name = self.job_name.text().strip()
+        if name: return name
         source = self.scan_result.source if self.scan_result is not None else ''
         return source.replace('\\', '/').rsplit('/', 1)[-1] if source else f'{len(self.project.demands)} satırlık liste'
 
-    def undo_stock(self):
-        log = stock_store.load_log(self.settings)
-        if not log: self.set_status('Geri alınacak stok düşümü yok.'); return
-        entry = log[0]
-        note = ('\n\nDikkat: bu düşümden sonra stokta elle yapılan değişiklikler de geri alınır.'
-                if stock_store.changed_since(entry, self.stocks) else '')
-        if QMessageBox.question(self, 'Son düşümü geri al',
-                f'{entry.get("time", "").replace("T", " ")[:16]} tarihli düşüm ({entry.get("used", 0)} çubuk, '
-                f'{entry.get("added", 0)} artık) geri alınsın mı?{note}',
-                QMessageBox.Yes | QMessageBox.No, QMessageBox.No) != QMessageBox.Yes:
+    def reserve_plan(self):
+        if self.plan is None: return
+        try:
+            reservation = self.inventory.reserve(self.plan, self.plan_project_name())
+        except ValueError as error:
+            self.set_status(str(error), True); return
+        self.plan_reservation = reservation
+        self.stock_changed_keep_plan()
+        self.set_status('Plan rezerve edildi: kullanılan çubuk ve artıklar başka planlara verilmez. '
+                        'Kesim bitince “Stoktan düş” düğmesine basın.')
+
+    def stock_changed_keep_plan(self):
+        for tab in ('stock_tab', 'ledger_tab', 'catalog_tab'):
+            if hasattr(self, tab): getattr(self, tab).refresh()
+        self.refresh_stock_note(); self.update_actions()
+
+    def confirm_cut(self):
+        if self.plan is None: return
+        try: keep = self.keep_threshold()
+        except ValueError as error: self.set_status(str(error), True); return
+        from .stock import preview
+        rows = preview(self.plan, keep)
+        lines = '\n'.join(f'• {name}: {used} stok/artık çubuğu kullanılacak' + (f', {buy} satın alınmış çubuk' if buy else '')
+                          + (f', {back} artık stoğa dönecek' if back else '') for name, (used, buy, back) in rows.items())
+        reservation = getattr(self, 'plan_reservation', None)
+        text = (f'Bu plan kesildi mi?\n\n{lines}\n\n{mm(keep)} mm ve daha uzun artanlar numaralı artık olarak '
+                'stoğa eklenir; kısa olanlar fire kaydı olur. Hareketler sekmesinden geri alınabilir.')
+        previous = self.inventory.cut_operation(self.plan)
+        if previous is not None:
+            text = (f'Bu plan {previous.time[:16].replace("T", " ")} tarihinde zaten kesildi olarak onaylandı.\n'
+                    'Aynı kesimi ikinci kez yaptıysanız devam edin.\n\n') + text
+        if QMessageBox.question(self, 'Kesildi olarak onayla', text, QMessageBox.Yes | QMessageBox.No,
+                                QMessageBox.No) != QMessageBox.Yes:
             return
-        items, entry = stock_store.undo_last(self.settings)
-        self.stocks[:] = items
-        self.invalidate(); self.refresh_stock()
-        self.set_status(f'Stok düşümü geri alındı: {entry.get("used", 0)} çubuk stoğa döndü.')
+        try:
+            result = self.inventory.confirm_cut(self.plan, project=self.plan_project_name(), keep_from=keep,
+                                                reservation_id=reservation, allow_repeat=previous is not None)
+        except ValueError as error:
+            self.set_status(str(error), True); return
+        self.plan_reservation = None
+        self.invalidate(); self.stock_changed()
+        added = result['added']
+        self.set_status(f'Kesim stoktan düşüldü: {result["used"]} çubuk, {result["offcuts_used"]} artık kullanıldı; '
+                        f'{len(added)} yeni artık' + (f' ({", ".join(added[:3])}{"…" if len(added) > 3 else ""})' if added else '')
+                        + '. Geri almak için Hareketler sekmesi.')
+
+    def cutting_sheet(self):
+        if self.plan is None: return
+        path, _ = QFileDialog.getSaveFileName(self, 'Atölye kesim föyü', 'kesim-foyu.pdf', 'PDF (*.pdf)')
+        if not path: return
+        from .printing import cutting_sheet
+        try:
+            cutting_sheet(self.plan, path, project=self.plan_project_name(), inventory=self.inventory,
+                          keep_from=self.keep_threshold())
+        except (OSError, ValueError) as error:
+            self.set_status(f'Kesim föyü kaydedilemedi: {error}', True); return
+        self.set_status(f'Atölye kesim föyü kaydedildi: {path}')
 
     def reflow_source(self):
         columns = 3 if self.width()-32 >= 800 else 2
@@ -524,13 +532,15 @@ class ProfileCuttingPage(BasePage):
         self.review_button.setEnabled(idle and self.scan_result is not None and self.scan_view.currentIndex().isValid())
         self.refresh_button.setEnabled(idle and (self.scan_result is not None or self.last_path is not None))
         self.report_button.setEnabled(idle and self.plan is not None)
-        if hasattr(self, 'apply_stock_button'):
-            self.apply_stock_button.setEnabled(idle and self.plan is not None)
-        if hasattr(self, 'stock_view'):
-            self.stock_remove_button.setEnabled(idle and bool(self.stock_view.selectionModel().selectedRows()))
-            self.stock_clear_button.setEnabled(idle and bool(self.stocks))
-            self.stock_undo_button.setEnabled(idle and bool(stock_store.load_log(self.settings)))
-            self.stock_from_parts_button.setEnabled(idle and bool(self.project.demands))
+        if hasattr(self, 'reserve_button'):
+            reserved = getattr(self, 'plan_reservation', None) is not None
+            uses_stock = self.plan is not None and any(b.stock_id for b in self.plan.bars)
+            self.reserve_button.setEnabled(idle and uses_stock and not reserved)
+            self.reserve_button.setText('Rezerve edildi' if reserved else 'Rezerve et')
+            self.cut_button.setEnabled(idle and self.plan is not None)
+            self.sheet_button.setEnabled(idle and self.plan is not None)
+        for tab in ('stock_tab', 'ledger_tab', 'catalog_tab'):
+            if hasattr(self, tab) and getattr(self, '_inventory', None) is not None: getattr(self, tab).update_actions()
         self.csv_action.setEnabled(idle and (has_parts or self.scan_result is not None))
         for action in (self.pdf_action, self.excel_action):
             action.setEnabled(idle and (has_parts or self.scan_result is not None))
@@ -555,6 +565,10 @@ class ProfileCuttingPage(BasePage):
 
     def invalidate(self):
         self.plan = None; self.plan_model.replace([]); self.cut_order.clear()
+        if hasattr(self, 'cut_map'): self.cut_map.clear()
+        for card in getattr(self, 'plan_kpis', None).cards if hasattr(self, 'plan_kpis') else ():
+            card.set('—')
+        self.plan_reservation = None
         self.plan_stack.setCurrentIndex(1)
         self.plan_summary.setText('Liste veya ayarlar değişti; kesim planını yeniden hesaplayın.')
         self.plan_numbers.clear(); self.plan_proof.clear()
@@ -571,7 +585,7 @@ class ProfileCuttingPage(BasePage):
             + (f' · {stale} değişmiş kaynak: güncel satırları yeniden aktarın.' if stale else ''))
         self.demand_stack.setCurrentIndex(0 if self.project.demands else 1)
         self.update_demand_columns(); self.update_input_summary(); self.update_actions()
-        if hasattr(self, 'stock_view'): self.refresh_stock()
+        self.refresh_stock_note()
 
     def add_manual(self):
         dialog = RowDialog(self)
@@ -713,9 +727,10 @@ class ProfileCuttingPage(BasePage):
             if not focused and 2*number(snapshot.trim) >= number(snapshot.stock_length):
                 self.stock_disclosure.set_expanded(True); self.form.fields['trim'].setFocus()
             self.set_status(str(error), True); return
-        stocks = deepcopy(self.stocks)
+        stocks, lengths = self.inventory.stock_items(), self.inventory.purchase_lengths()
+        self.plan_reservation = None
         def operation(events, stop):
-            try: events.put(('profile_plan', optimize(snapshot, stop=stop, stock_items=stocks)))
+            try: events.put(('profile_plan', optimize(snapshot, stop=stop, stock_items=stocks, purchase_lengths=lengths)))
             except Cancelled: events.put(('phase', 'Planlama durduruldu.'))
             except ValueError as error: events.put(('profile_plan_error', str(error)))
         self.jobs.start(self, operation)
@@ -756,7 +771,9 @@ class ProfileCuttingPage(BasePage):
                 taken = len(value.bars) - len(buy)
                 self.plan_summary.setText(f'{totals["bars"]} çubuktan {totals["count"]} parça kesilecek · '
                     + (f'{taken} çubuk stoktan, ' if taken else '')
-                    + (f'{len(buy)} çubuk satın alınacak ({mm(value.stock_length)} mm)' if buy else 'satın alma yok'))
+                    + (f'{len(buy)} çubuk satın alınacak (' + ', '.join(f'{n} × {mm(l)} mm' for l, n in
+                        sorted({(bar_length(value, b)): sum(1 for x in buy if bar_length(value, x) == bar_length(value, b)) for b in buy}.items())) + ')'
+                       if buy else 'satın alma yok'))
                 self.plan_numbers.setText(f'Kullanım %{usage} · Artan profil {mm(totals["remaining"])} mm · '
                     f'Testere kaybı {mm(totals["saw"])} mm · Uç düzeltme kaybı {mm(totals["trim"])} mm')
                 self.plan_numbers.setToolTip('Kullanım oranı: parça boyları + ilave boylar / toplam ham çubuk boyu. Testere ve uç düzeltmesi ayrıca kayıptır.')
@@ -764,6 +781,11 @@ class ProfileCuttingPage(BasePage):
                     'Geçerli kesim planı. Daha az çubukla çözüm olamayacağı garanti edilmez.')
                 self.plan_proof.setToolTip(value.method)
                 self.plan_stack.setCurrentIndex(0)
+                from .patterns import source_resolver
+                try: keep = self.keep_threshold()
+                except ValueError: keep = None
+                self.cut_map.set_plan(value, resolve=source_resolver(self.inventory), keep_from=keep)
+                self.show_plan_figures(value)
                 self.tabs.setCurrentIndex(2); self.plan_view.selectRow(0); self.draw_bar(0)
                 self.set_status('Kesim planı miktar, malzeme grubu ve stok sınırlarına karşı doğrulandı.')
             elif kind == 'profile_saved': self.mark_project_saved()
@@ -783,6 +805,7 @@ class ProfileCuttingPage(BasePage):
     def draw_bar(self, index):
         if not self.plan or not 0 <= index < len(self.plan.bars): return
         self.cut_order.show_bar(self.plan, index)
+        if hasattr(self, 'cut_map'): self.cut_map.select_bar(index)
 
     def theme_changed(self):
         if hasattr(self, 'plan_view'): self.draw_bar(max(0,self.plan_view.currentIndex().row()))

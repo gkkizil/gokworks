@@ -76,10 +76,12 @@ def test_page_survives_hostile_inputs_on_every_tab(qtbot, tmp_path, quiet_dialog
                 spin.lineEdit().setText(value)
                 spin.interpretText()
                 pump()
-            spin.setValue(spin.maximum())
-            pump()
-            spin.setValue(spin.minimum())
-            pump()
+            if hasattr(spin, 'setValue'):
+                spin.setValue(spin.maximum()); pump()
+                spin.setValue(spin.minimum()); pump()
+            else:                       # date/time edits: drive them to both ends of their range
+                spin.setDateTime(spin.maximumDateTime()); pump()
+                spin.setDateTime(spin.minimumDateTime()); pump()
         for combo in _visible(page.findChildren(QComboBox)):
             for index_ in range(combo.count()):
                 combo.setCurrentIndex(index_)

@@ -165,6 +165,9 @@ class DxfDwgPage(ExportPage):
         self._awaiting_flat_review = False
         self.preview_payload = None
         self.preview_timer = QTimer(self); self.preview_timer.setSingleShot(True); self.preview_timer.setInterval(180)
+        # Precise: on Windows a coarse 180 ms timer becomes a low-priority WM_TIMER
+        # that a busy message queue can starve, leaving a queued preview unread.
+        self.preview_timer.setTimerType(Qt.PreciseTimer)
         self.preview_timer.timeout.connect(self.start_preview)
         self.preview_button = self.action('Önizleme', self.show_preview, locked=False)
         self.stop_button.clicked.connect(self.cancel_pending_preview)
@@ -646,7 +649,10 @@ class DxfDwgPage(ExportPage):
             QTimer.singleShot(0, self.start_export)
             return
         if self.preview_pending is not None and not self.context.closing:
-            self.preview_timer.start()
+            # The selection debounce has already elapsed while the job ran; start
+            # the queued read on the next event-loop turn instead of re-arming it.
+            self.preview_timer.stop()
+            QTimer.singleShot(0, self.start_preview)
 
     def start_export(self):
         if self.context.closing:
