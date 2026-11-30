@@ -137,6 +137,18 @@ DRAWING_FILE_LINK = re.compile(r'\$PRP:\s*"SW-File Name(?:\s*\([^"]*\))?"', re.I
 STANDARD_DRAWING_NUMBER_WIDTH_MM = 60.
 
 
+def standard_drawing_number_fits(note):
+    # INote.GetExtent is sheet-space geometry. It can be unavailable when
+    # SolidWorks is hidden, so keep the conservative display-data fallback.
+    bounds = values(optional(note, 'GetExtent', default=()))
+    if len(bounds) == 6 and all(math.isfinite(v) for v in bounds) and bounds[3] > bounds[0]:
+        width_mm = to_mm(bounds[3]-bounds[0])
+    else:
+        box, _ = annotation_box(call(note, 'GetAnnotation'))
+        width_mm = box.width if box is not None else 0.
+    return 0. < width_mm <= STANDARD_DRAWING_NUMBER_WIDTH_MM
+
+
 def scale_ratio(scale):
     """Sheet scale as SolidWorks stores it: whole-number ratio (0.5 → 1:2, 0.4 → 2:5, 2.5 → 5:2)."""
     from fractions import Fraction
@@ -802,6 +814,8 @@ class NativeDrawing:
     def import_dimensions(self, name):
         if not self.options.model_dimensions:
             return
+        if not call(self.drawing, 'ActivateSheet', name):
+            raise ApiError('Model ölçüleri için pafta etkinleştirilemedi: '+name)
         c = self.session.c
         mask = c('swInsertDimensionsMarkedForDrawing')
         for kind in ('swInsertHoleWizardProfileDimensions', 'swInsertHoleWizardLocationDimensions'):
@@ -1088,15 +1102,20 @@ class NativeDrawing:
                 stable = DRAWING_FILE_LINK.sub(f'$PRP:"{DRAWING_FILE_PROPERTY}"', linked)
                 put(note, 'PropertyLinkedText', stable)
                 if self.auto_format:
-                    # The installed title block can use a large font for the
-                    # file name. Keep its family, alignment and property link.
-                    annotation = call(note, 'GetAnnotation')
-                    text_format = call(annotation, 'GetTextFormat', 0)
-                    put(text_format, 'CharHeight', .0035)
-                    if not call(annotation, 'SetTextFormat', 0, False, text_format):
-                        raise ApiError('Standart antette resim numarasının yazı boyutu uygulanamadı.')
+                    self.fit_standard_drawing_number(note)
                 page.setdefault('drawing_file_notes', {})[label] = (stable, published_stem)
                 page['standard_drawing_number'] = self.auto_format
+
+    def fit_standard_drawing_number(self, note):
+        # Keep the stock font family, alignment and property link.
+        annotation = call(note, 'GetAnnotation')
+        text_format = call(annotation, 'GetTextFormat', 0)
+        for height_mm in (3.5, 2.5):
+            put(text_format, 'CharHeight', to_m(height_mm))
+            if not call(annotation, 'SetTextFormat', 0, False, text_format):
+                raise ApiError('Standart antette resim numarasının yazı boyutu uygulanamadı.')
+            if standard_drawing_number_fits(note):
+                return
 
     def set_standard_paper_label(self, page, label, note):
         plan = page['plan']
@@ -1117,6 +1136,8 @@ class NativeDrawing:
     def center_marks(self, name):
         if not self.options.center_marks:
             return
+        if not call(self.drawing, 'ActivateSheet', name):
+            raise ApiError('Merkez işaretleri için pafta etkinleştirilemedi: '+name)
         mask = 0
         for key, value in self.session.constants.items():
             if key.startswith('swAutoInsertCenterMark') and 'hole' in key.casefold():
@@ -1175,10 +1196,8 @@ class NativeDrawing:
                     if (note is None or get(note, 'PropertyLinkedText') != link
                             or filename not in str(call(note, 'GetText') or '')):
                         raise ApiError('Antette yayımlanacak resim adı doğrulanamadı: '+name)
-                    if page.get('standard_drawing_number'):
-                        number_box, _ = annotation_box(call(note, 'GetAnnotation'))
-                        if number_box is None or number_box.width > STANDARD_DRAWING_NUMBER_WIDTH_MM:
-                            raise ApiError('Resim adı standart antete sığmıyor. Daha kısa bir çıktı adı seçin: '+name)
+                    if page.get('standard_drawing_number') and not standard_drawing_number_fits(note):
+                        raise ApiError('Resim adı standart antete sığmıyor. Daha kısa bir çıktı adı seçin: '+name)
                 for label, paper in paper_notes.items():
                     note = actual_notes.get(label)
                     if note is None or str(call(note, 'GetText') or '').strip() != paper:

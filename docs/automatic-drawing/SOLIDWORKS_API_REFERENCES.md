@@ -31,10 +31,13 @@ DXF doğrulaması için `GetPolylines7` çıkış dizisinin XY noktaları
 `GetXform` ile pafta koordinatlarına taşınır. Dışa aktarılan çizgi, yay ve
 eğri sınırları bu ölçülerle karşılaştırılır. PDF sayfaları QtPdf ile açılır
 ve native görünüş alanlarında çizim izi aranır. Antette dosya adına bağlı
-notlar, yayımlanacak SLDDRW adıyla çözümlenir.
+notlar, yayımlanacak SLDDRW adıyla çözümlenir. Hazır antetteki metin alanı
+`INote.GetExtent` ile ölçülür. Görünmez belgede bu çağrı kullanılamadığında
+görüntü verisinin genişliği veya muhafazakâr tahmini kullanılır.
 [Görünüş çizgileri](https://help.solidworks.com/2023/english/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.IView~GetPolylines7.html) ·
 [Pafta dönüşümü](https://help.solidworks.com/2022/English/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.IView~GetXform.html) ·
-[Antet notu bağlantısı](https://help.solidworks.com/2025/english/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.INote~PropertyLinkedText.html)
+[Antet notu bağlantısı](https://help.solidworks.com/2025/english/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.INote~PropertyLinkedText.html) ·
+[Antet notunun pafta sınırı](https://help.solidworks.com/2025/English/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.INote~GetExtent.html)
 
 15 Kasım 2026. Uygulama yalnız kurulu SolidWorks COM API’sini kullanır.
 Enum değerleri çalışan kurulumun swconst tür kitaplığından okunur.

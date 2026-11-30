@@ -331,6 +331,9 @@ def test_center_marks_are_inserted_on_iview_with_ten_arguments_and_counted_as_an
     plan = plan_sheet(plan_views(case.info, case.options), case.options)
     case.native.create('fake.drwdot', plan); case.native.create_views(plan)
     annotated_views(case, existing=0)
+    current = {'sheet': 'Kesit A-A'}
+    case.drawing.methods['ActivateSheet'] = lambda name: current.update(sheet=name) is None
+    case.drawing.methods['ActivateView'] = lambda name: current['sheet'] == plan.name
     case.native.center_marks(plan.name)
     calls = [(view.name, args) for view in case.views.values() for name, flags, args in view.calls
              if name == 'AutoInsertCenterMarks2']
@@ -356,6 +359,20 @@ def test_saved_path_string_is_not_enough_when_referenced_model_cannot_be_resolve
     case.views['View1'].properties['ReferencedDocument'] = None
     findings, snapshots = case.native.validate()
     assert any(f.code == 'resolved_source' and f.severity == 'FAIL' for f in findings)
+
+
+def test_dimension_import_returns_to_main_sheet_after_derived_sheet_creation(case):
+    plan = plan_sheet(plan_views(case.info, case.options), case.options)
+    case.native.create('fake.drwdot', plan)
+    case.native.create_views(plan)
+    current = {'sheet': 'Kesit A-A'}
+    case.drawing.methods['ActivateSheet'] = lambda name: current.update(sheet=name) is None
+    case.drawing.methods['ActivateView'] = lambda name: current['sheet'] == plan.name
+
+    case.native.import_dimensions(plan.name)
+
+    assert current['sheet'] == plan.name
+    assert any(name == 'InsertModelAnnotations3' for name, flags, args in case.drawing.calls)
 
 
 def test_imported_part_dimension_is_read_from_the_exact_referenced_model_and_view(case):
@@ -400,6 +417,22 @@ def test_only_the_stock_paper_size_label_is_corrected_to_match_a4(case):
     assert field.properties['PropertyLinkedText'] == 'A4'
     assert unrelated.properties['PropertyLinkedText'] == 'A3'
     assert page['paper_label_notes'] == {'size': 'A4'}
+
+
+@pytest.mark.parametrize(('width_per_mm', 'expected'), [(15., [.0035]), (20., [.0035, .0025])])
+def test_stock_drawing_number_uses_largest_fitting_height(case, width_per_mm, expected):
+    heights = []
+    style = RawDispatch('ITextFormat', properties={'CharHeight': .005})
+    annotation = RawDispatch('IAnnotation', methods={
+        'GetTextFormat': lambda index: style,
+        'SetTextFormat': lambda index, default, fmt: heights.append(fmt.properties['CharHeight']) or True})
+    note = RawDispatch('INote', methods={
+        'GetAnnotation': lambda: annotation,
+        'GetExtent': lambda: (.2, .02, 0., .2 + heights[-1]*width_per_mm, .02 + heights[-1], 0.)})
+
+    case.native.fit_standard_drawing_number(note)
+
+    assert heights == expected
 
 
 def test_rejected_reads_retry_in_sta_but_mutating_calls_never_retry(monkeypatch):
