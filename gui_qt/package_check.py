@@ -175,7 +175,7 @@ def check(output):
         from modules.nesting.materials import new_project
         from modules.nesting.dxf_import import read_dxf
         from modules.nesting.solver import nest
-        from modules.nesting.models import Marking, Part, Result
+        from modules.nesting.models import Marking, Part, Result, Sheet
         from modules.nesting.marking import LAYER as MARKING_LAYER
         from modules.nesting.packing_solver import executable_path as packing_executable, search as finite_search
         from modules.nesting.accounting import calculate as nesting_cost, mass as nesting_mass
@@ -199,6 +199,7 @@ def check(output):
         assert any(e.dxf.layer == MARKING_LAYER for e in marked_dxf.modelspace().query('LWPOLYLINE'))
         assert (Path(folder)/'Nesting-DXF/MARKALAMA.csv').is_file()
         packing_verified = False
+        mixed_packing_verified = False
         if packing_executable() is not None:
             finite_project = new_project()
             finite_project.parts = nesting_project.parts
@@ -219,6 +220,21 @@ def check(output):
         nesting_excel(nesting_project,nesting_result,Path(folder)/'Nesting.xlsx')
         nesting_pdf(nesting_project,nesting_result,Path(folder)/'Nesting.pdf')
         from shapely.geometry import Polygon,box
+        if packing_verified:
+            mixed = new_project()
+            mixed.parts = [Part.create('Steel',box(0,0,42,30),quantity=2),
+                           Part.create('Stainless',box(0,0,37,24),'AISI 304',3,quantity=2)]
+            mixed.sheets = [Sheet('steel','Steel',120,80,stock=1),
+                            Sheet('stainless','Stainless',100,70,3,'AISI 304',stock=1)]
+            missing = [part.id for part in mixed.parts for _ in range(part.quantity)]
+            empty = Result(mixed.fingerprint(),[],missing,'smoke','',0.,0,'')
+            with finite_search(mixed,time.monotonic()+8) as finite:
+                finite.future.result(timeout=8)
+                merged = finite.contender(empty,None)
+                assert merged and not merged.unplaced
+                assert {(row.part_id,row.sheet_id) for row in merged.placements}=={
+                    (part.id,sheet.id) for part,sheet in zip(mixed.parts,mixed.sheets)}
+                mixed_packing_verified = True
         hole_project=new_project()
         hole_project.sheets[0].width=110;hole_project.sheets[0].height=110;hole_project.sheets[0].stock=1
         hole_project.options.margin=4;hole_project.options.seconds=.7;hole_project.options.quality='Hızlı'
@@ -400,6 +416,7 @@ def check(output):
                         else 'onefile') if frozen else 'source'
         report = dict(status='passed',framework='PySide6 / Qt Widgets',pyside=pyside_version,qt=qVersion(),
                       distribution=distribution, bundled_dwg_converter=bundled_dwg, packing_solver_verified=packing_verified,
+                      packing_solver_mixed_verified=mixed_packing_verified,
                       external_qt_verified=external_qt,external_cad_verified=external_cad,pdf_exit_observer=observer,
                       python=platform.python_version(),platform=platform.platform(),qt_platform=app.platformName(),
                       dpi_scale=app.primaryScreen().devicePixelRatio(),pages=pages,themes=['dark','light'],

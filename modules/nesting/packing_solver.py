@@ -67,8 +67,8 @@ def executable_path():
     return None
 
 
-def _group(project, checkpoint=lambda:None):
-    """Choose the most loaded material group with its own compatible stock."""
+def _groups(project, checkpoint=lambda:None):
+    """Rank independent material groups by load against available plate size."""
     groups = defaultdict(list)
     for part in project.parts:
         checkpoint()
@@ -93,7 +93,8 @@ def _group(project, checkpoint=lambda:None):
             checkpoint()
             load += part.area*part.quantity
         candidates.append((load/max(sheet.area for sheet in sheets),parts,sheets))
-    return max(candidates,default=(0.,[],[]),key=lambda row:row[0])[1:]
+    candidates.sort(key=lambda row:row[0],reverse=True)
+    return [(parts,sheets) for _,parts,sheets in candidates]
 
 
 def _outline(polygon, origin):
@@ -318,6 +319,39 @@ class _Portfolio:
             _reap(second.process)
 
 
+@dataclass
+class _GroupPortfolio:
+    future: Future
+    finished: Event
+    workers: list[_Search]
+
+    def _finish(self):
+        self.finished.set()
+        self.future.result()
+
+    def contender(self, incumbent, stop):
+        self._finish()
+        if not self.workers or (stop is not None and stop.is_set()):
+            return None
+        project = self.workers[0].project
+        winner, score = incumbent, layout_score(project,incumbent)
+        for worker in self.workers:
+            proposal = worker.contender(winner,stop)
+            if proposal is None:
+                continue
+            rank = layout_score(project,proposal)
+            if rank<score:
+                winner,score = proposal,rank
+        return winner if winner is not incumbent else None
+
+    def close(self):
+        try:
+            self._finish()
+        finally:
+            for worker in self.workers:
+                _reap(worker.process)
+
+
 def _cleanup(temporary):
     try:
         filesystem_call(temporary.cleanup,retry_not_empty=True)
@@ -334,12 +368,12 @@ def search(project, deadline, stop=None):
         if deadline-time.monotonic()<minimum or (stop is not None and stop.is_set()):
             raise InterruptedError()
 
-    def launch(payload, name, cap, *, minimum=2.5):
+    def launch(payload, name, parts, stocks, origins, cap, *, minimum=2.5, deadline_fraction=.75):
         request = folder/f'{name}-input.json'
         certificate = folder/f'{name}-solution.json'
         request.write_text(json.dumps(payload,allow_nan=False),encoding='utf-8')
         checkpoint(minimum)
-        seconds = min(cap,.75*(deadline-time.monotonic()))
+        seconds = min(cap,deadline_fraction*(deadline-time.monotonic()))
         process = subprocess.Popen([str(executable),'--input',request.name,
             '--certificate',certificate.name,'--time-limit',f'{seconds:.6f}',
             '--seed',str(project.options.seed),
@@ -348,54 +382,115 @@ def search(project, deadline, stop=None):
             creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
         return _Search(project,parts,stocks,origins,certificate,process)
 
-    def follow(first, finished, native_deadline):
-        while first.process.poll() is None:
-            if finished.wait(.05) or (stop is not None and stop.is_set()):
-                return None
+    def await_exit(worker, finished):
+        while worker.process.poll() is None:
+            if finished.wait(.04) or time.monotonic()>=deadline or (stop is not None and stop.is_set()):
+                return False
+        return True
+
+    def follow(first, finished, native_deadline, payload):
+        if not await_exit(first,finished):
+            return None
         # Keep both certificates and run one native search at a time. The
         # complete rotation range uses the remainder of the same allowance.
         remaining = native_deadline-time.monotonic()
         if not finished.is_set() and remaining>=.8:
             try:
                 checkpoint(1.)
-                return launch(payload,'full',remaining,minimum=1.)
+                return launch(payload,'full',first.parts,first.stocks,first.origins,remaining,minimum=1.)
             except InterruptedError:
                 pass
             except OSError as error:
                 LOGGER.warning('PackingSolver continuous search could not start: %s', error)
         return None
 
+    def portfolio(groups, finished, workers, allowance):
+        # Complete a first pass over independent stocks before spending
+        # time on additional rotation searches for any one group.
+        def check():
+            checkpoint(.8)
+            if finished.is_set() or allowance<.8:
+                raise InterruptedError()
+
+        def run(name,payload,parts,stocks,origins,seconds):
+            check()
+            started = time.monotonic()
+            worker = launch(payload,name,parts,stocks,origins,seconds,minimum=.8,deadline_fraction=1.)
+            workers.append(worker)
+            if not await_exit(worker,finished):
+                raise InterruptedError()
+            return min(seconds,time.monotonic()-started)
+
+        retry = []
+        try:
+            for index,(parts,sheets) in enumerate(groups):
+                check()
+                cap = min(allowance,max(1.25,allowance/(len(groups)-index)))
+                try:
+                    payload,stocks,origins = _request(project,parts,sheets,check)
+                    cardinal = _cardinal_request(payload,parts,check) if free_angles else None
+                    if cardinal is not None:
+                        spent = run(f'g{index}-cardinal',cardinal,parts,stocks,origins,min(2.25,cap))
+                        retry.append((index,payload,parts,stocks,origins))
+                    else:
+                        spent = run(f'g{index}-full',payload,parts,stocks,origins,cap)
+                    allowance -= spent
+                except InterruptedError:
+                    raise
+                except (OSError,ValueError,GEOSException) as error:
+                    LOGGER.warning('PackingSolver group search could not start: %s',error)
+            for index,(group,payload,parts,stocks,origins) in enumerate(retry):
+                check()
+                cap = min(allowance,max(.8,allowance/(len(retry)-index)))
+                try:
+                    allowance -= run(f'g{group}-full',payload,parts,stocks,origins,cap)
+                except InterruptedError:
+                    raise
+                except OSError as error:
+                    LOGGER.warning('PackingSolver continuous group search could not start: %s',error)
+        except InterruptedError:
+            pass
+
     with ExitStack() as resources:
         try:
             if deadline-time.monotonic() >= 3 and (stop is None or not stop.is_set()):
                 executable = executable_path()
                 if executable is not None:
-                    parts,sheets = _group(project,checkpoint)
-                    if parts:
-                        payload,stocks,origins = _request(project,parts,sheets,checkpoint)
+                    groups = _groups(project,checkpoint)
+                    if groups:
                         checkpoint()
                         temporary = TemporaryDirectory(prefix='gokworks-packingsolver-')
                         resources.callback(_cleanup,temporary)
                         folder = Path(temporary.name)
                         cap = {'Hızlı':5.,'Dengeli':15.,'Yüksek':30.}[project.options.quality]
-                        now = time.monotonic()
-                        native_deadline = now+min(cap,.75*(deadline-now))
-                        probe_cap = min(2.25,.55*(native_deadline-now))
                         options = project.options
-                        cardinal = None
-                        if (probe_cap>=1.5 and options.rotation and options.angles is None
-                                and not options.grain_locked):
-                            cardinal = _cardinal_request(payload,parts,checkpoint)
-                        if cardinal is None:
-                            job = launch(payload,'full',cap)
-                            resources.callback(_reap,job.process)
-                        else:
-                            first = launch(cardinal,'cardinal',probe_cap)
-                            resources.callback(_reap,first.process)
+                        free_angles = options.rotation and options.angles is None and not options.grain_locked
+                        if len(groups)>1:
                             finished = Event()
+                            workers = []
                             executor = resources.enter_context(ThreadPoolExecutor(max_workers=1))
-                            job = _Portfolio(first,executor.submit(follow,first,finished,native_deadline),finished)
+                            allowance = min(cap,.75*(deadline-time.monotonic()))
+                            future = executor.submit(portfolio,groups,finished,workers,allowance)
+                            job = _GroupPortfolio(future,finished,workers)
                             resources.callback(job.close)
+                        else:
+                            (parts,sheets), = groups
+                            payload,stocks,origins = _request(project,parts,sheets,checkpoint)
+                            now = time.monotonic()
+                            allowance = min(cap,.75*(deadline-now))
+                            native_deadline = now+allowance
+                            probe_cap = min(2.25,.55*allowance)
+                            cardinal = _cardinal_request(payload,parts,checkpoint) if probe_cap>=1.5 and free_angles else None
+                            if cardinal is None:
+                                job = launch(payload,'full',parts,stocks,origins,cap)
+                                resources.callback(_reap,job.process)
+                            else:
+                                first = launch(cardinal,'cardinal',parts,stocks,origins,probe_cap)
+                                resources.callback(_reap,first.process)
+                                finished = Event()
+                                executor = resources.enter_context(ThreadPoolExecutor(max_workers=1))
+                                job = _Portfolio(first,executor.submit(follow,first,finished,native_deadline,payload),finished)
+                                resources.callback(job.close)
         except InterruptedError:
             pass
         except (OSError, ValueError, GEOSException) as error:

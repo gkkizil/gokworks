@@ -88,8 +88,9 @@ def test_replacing_the_loaded_group_preserves_other_materials_and_rejects_invali
     steel = Sheet('steel','Steel',100,90,stock=1)
     stainless = Sheet('stainless','Stainless',100,90,stock=1,material='AISI 304')
     order = project([part,other],[steel,stainless])
-    selected,sheets = packing_solver._group(order)
+    (selected,sheets), (later,supply) = packing_solver._groups(order)
     assert selected==[part] and sheets==[steel]
+    assert later==[other] and supply==[stainless]
     other_row = Placement(other.id,1,stainless.id,1,12,12,0)
     incumbent = result(order,[other_row])
     certificate = tmp_path/'certificate.json'
@@ -105,6 +106,74 @@ def test_replacing_the_loaded_group_preserves_other_materials_and_rejects_invali
     assert incumbent.unplaced==[part.id]
     certificate.write_text(json.dumps(dict(bins=[dict(id=0,copies=1,items=[pose(x=0)])])),encoding='utf-8')
     assert worker.contender(incumbent,None) is None
+
+
+def test_groups_reserve_shared_thickness_stock_for_the_joint_search():
+    a = Part.create('A',box(0,0,25,15),thickness=2)
+    b = Part.create('B',box(0,0,25,15),thickness=2.00000005)
+    c = Part.create('C',box(0,0,25,15),thickness=3)
+    shared = Sheet('shared','Shared stock',100,90,thickness=2,stock=1)
+    own = Sheet('own','Independent stock',100,90,thickness=3,stock=1)
+    assert packing_solver._groups(project([a,b,c],[shared,own]))==[([c],[own])]
+
+
+def test_group_portfolio_combines_verified_results_and_keeps_valid_fallback_on_bad_certificate(
+        monkeypatch,tmp_path):
+    parts = [Part.create(str(i),box(0,0,30-i*2,20),thickness=i+1) for i in range(3)]
+    stock = [Sheet(str(i),str(i),100,90,thickness=i+1,stock=1) for i in range(3)]
+    job = project(parts,stock)
+    fallback = Placement(parts[2].id,1,stock[2].id,1,13,13,0)
+    monkeypatch.setattr(packing_solver,'executable_path',lambda:tmp_path/'test.exe')
+    certificates = []
+
+    class Exited:
+        returncode = 0
+        def poll(self): return self.returncode
+        def wait(self): pass
+
+    def start(command, *, cwd, **options):
+        certificate = cwd/command[command.index('--certificate')+1]
+        certificates.append(certificate)
+        item = pose(x=0) if len(certificates)==3 else pose()
+        certificate.write_text(json.dumps(dict(bins=[dict(id=0,copies=1,items=[item])])),encoding='utf-8')
+        return Exited()
+
+    monkeypatch.setattr(packing_solver.subprocess,'Popen',start)
+    with packing_solver.search(job,time.monotonic()+6) as worker:
+        worker.future.result(timeout=2)
+        improved = worker.contender(result(job,[fallback]),None)
+    assert improved and validate_result(job,improved)
+    assert fallback in improved.placements
+    assert len(set(certificates))==3 and not certificates[0].parent.exists()
+
+
+def test_cancelling_group_portfolio_reaps_active_child_without_launching_next(monkeypatch,tmp_path):
+    parts = [Part.create(str(i),box(0,0,30,20),thickness=i+1) for i in range(2)]
+    stock = [Sheet(str(i),str(i),100,90,thickness=i+1,stock=1) for i in range(2)]
+    job = project(parts,stock)
+    stop,launched = Event(),Event()
+    processes = []
+    monkeypatch.setattr(packing_solver,'executable_path',lambda:tmp_path/'test.exe')
+
+    class Running:
+        returncode = None
+        def poll(self): return self.returncode
+        def kill(self): self.returncode = 1
+        def wait(self): pass
+
+    def start(command, *, cwd, **options):
+        process = Running()
+        processes.append((process,cwd))
+        launched.set()
+        return process
+
+    monkeypatch.setattr(packing_solver.subprocess,'Popen',start)
+    with packing_solver.search(job,time.monotonic()+6,stop) as worker:
+        assert launched.wait(timeout=2)
+        stop.set()
+        assert worker.contender(result(job,[]),stop) is None
+    [(process,folder)] = processes
+    assert process.returncode==1 and not folder.exists()
 
 
 def test_pre_cancel_does_not_check_or_start_an_executable(monkeypatch):

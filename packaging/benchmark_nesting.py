@@ -12,8 +12,9 @@ import time
 LOCAL = ('repair', 'stock-limit', 'native-clearance', 'example')
 PUBLIC = ('gardeyn0', 'gardeyn1', 'gardeyn4', 'gardeyn7')
 PUBLIC_CONTINUOUS = ('gardeyn4_c', 'gardeyn7_c')
+MIXED = 'gardeyn_mixed_c'
 REMNANT = '2d-irregular-remnant-with-void'
-EXTERNAL = (*PUBLIC, *PUBLIC_CONTINUOUS, REMNANT)
+EXTERNAL = (*PUBLIC, *PUBLIC_CONTINUOUS, MIXED, REMNANT)
 CASES = (*LOCAL, *EXTERNAL)
 
 
@@ -31,6 +32,7 @@ def measure(case, seconds, datasets):
     project = new_project()
     initial = None
     source_hash = None
+    source_files = None
     method = 'integrated'
     if case == 'example':
         project, _ = load_project(Path('docs/nesting-example/Ornek.goknest.json'))
@@ -76,24 +78,31 @@ def measure(case, seconds, datasets):
         project.options.gap = data['options']['partGap']
         project.options.kerf = 0
     else:
-        continuous = case in PUBLIC_CONTINUOUS
+        continuous = case in PUBLIC_CONTINUOUS or case == MIXED
         if continuous:
             project.options.angles = None
-        raw = (datasets / f'{case}.json').read_bytes()
-        source_hash = hashlib.sha256(raw).hexdigest()
-        data = json.loads(raw)
-        height = min(1500., data['strip_height'])
-        scale = height / data['strip_height']
-        project.sheets = [Sheet('s', 'Levha', height*2, height, stock=40)]
-        for item in data['items']:
-            shape = item['shape']
-            expected = None if continuous else [0., 90., 180., 270.]
-            if shape['type'] != 'simple_polygon' or item.get('allowed_orientations') != expected:
-                raise ValueError(f'{case} verisinin konturları veya dönüş kısıtları beklenen biçimde değil.')
-            contour = affinity.scale(Polygon(shape['data']), scale, scale, origin=(0, 0))
-            left, bottom, *_ = contour.bounds
-            contour = affinity.translate(contour, -left, -bottom)
-            project.parts.append(Part.create(str(item['id']), contour, quantity=item['demand']))
+        groups = (('gardeyn4_c','S235JR'),('gardeyn7_c','AISI 304')) if case==MIXED else ((case,'S235JR'),)
+        project.sheets = []
+        source_files = {}
+        for source,material in groups:
+            raw = (datasets / f'{source}.json').read_bytes()
+            source_files[source] = hashlib.sha256(raw).hexdigest()
+            data = json.loads(raw)
+            height = min(1500., data['strip_height'])
+            scale = height / data['strip_height']
+            sheet_id,title,stock = (source,material,4) if case==MIXED else ('s','Levha',40)
+            project.sheets.append(Sheet(sheet_id,title,height*2,height,material=material,stock=stock))
+            expected = None if continuous else [0.,90.,180.,270.]
+            for item in data['items']:
+                shape = item['shape']
+                if shape['type'] != 'simple_polygon' or item.get('allowed_orientations') != expected:
+                    raise ValueError(f'{source} verisinin konturları veya dönüş kısıtları beklenen biçimde değil.')
+                contour = affinity.scale(Polygon(shape['data']),scale,scale,origin=(0,0))
+                left,bottom,*_ = contour.bounds
+                contour = affinity.translate(contour,-left,-bottom)
+                project.parts.append(Part.create(str(item['id']),contour,material=material,quantity=item['demand']))
+        source_hash = (hashlib.sha256(json.dumps(source_files,sort_keys=True).encode()).hexdigest()
+                       if case==MIXED else source_files[case])
 
     project.options.seconds = seconds
     project.options.seed = 42
@@ -122,10 +131,14 @@ def measure(case, seconds, datasets):
     missing = Counter(result.unplaced)
     if any(placed[p.id]+missing[p.id] != p.quantity for p in project.parts):
         raise ValueError(f'{case}: parça adetleri uyuşmuyor.')
-    return dict(case=case, method=method, source_sha256=source_hash, fingerprint=project.fingerprint(),
-                demand=sum(p.quantity for p in project.parts),
-                score=layout_score(project, result), elapsed=result.elapsed, timeout=result.timed_out,
-                engine_version=result.engine_version)
+    report = dict(case=case,method=method,source_sha256=source_hash,fingerprint=project.fingerprint(),
+                  demand=sum(p.quantity for p in project.parts),
+                  score=layout_score(project,result),elapsed=result.elapsed,timeout=result.timed_out,
+                  engine_version=result.engine_version)
+    if case==MIXED:
+        sheet_keys = {(p.sheet_id,p.sheet_number) for p in result.placements}
+        report.update(source_files=source_files,sheets_by_stock=dict(Counter(key for key,_ in sheet_keys)))
+    return report
 
 
 def main():
