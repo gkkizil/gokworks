@@ -259,17 +259,16 @@ def refine_stock(project, plates, place, bounds, checkpoint, commit, *, pending=
         for sheet in choices:
             checkpoint()
             edge = project.options.margin+project.options.kerf/2
-            largest_error = max(parts[p.part_id].geometry_error for p in source[2])
-            extents = [(p,bounds(p.part_id,p.angle)) for p in source[2]]
-            dx = edge+largest_error-min(p.x+b[0] for p,b in extents)
-            dy = edge+largest_error-min(p.y+b[1] for p,b in extents)
+            extents = [(p, bounds(p.part_id,p.angle), edge+parts[p.part_id].geometry_error)
+                       for p in source[2]]
+            dx = max(clearance-p.x-b[0] for p,b,clearance in extents)
+            dy = max(clearance-p.y-b[1] for p,b,clearance in extents)
             shifted = [replace(p,x=p.x+dx,y=p.y+dy) for p in source[2]]
             # A rigid translation preserves all original gaps, angles and holes.
-            fits = all(edge+parts[p.part_id].geometry_error-1e-7<=p.x+b[0]
-                       and edge+parts[p.part_id].geometry_error-1e-7<=p.y+b[1]
-                       and p.x+b[2]<=sheet.width-edge-parts[p.part_id].geometry_error+1e-7
-                       and p.y+b[3]<=sheet.height-edge-parts[p.part_id].geometry_error+1e-7
-                       for p,(_,b) in zip(shifted,extents))
+            fits = all(clearance-1e-7<=p.x+b[0] and clearance-1e-7<=p.y+b[1]
+                       and p.x+b[2]<=sheet.width-clearance+1e-7
+                       and p.y+b[3]<=sheet.height-clearance+1e-7
+                       for p,(_,b,clearance) in zip(shifted,extents))
             draft = [(sheet,1,shifted)] if fits else rebuild(source[2],[(sheet,1,[])])
             if draft is not None:
                 accept(plates[:index]+draft+plates[index+1:])

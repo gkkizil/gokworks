@@ -191,6 +191,26 @@ def test_smaller_stock_requires_a_real_allowed_rotation(locked):
     assert result.placements[0].angle in ((0,180) if locked else (90,270))
 
 
+def test_smaller_stock_translates_a_verified_layout_by_its_per_part_clearance():
+    from modules.nesting.stock_refinement import refine_stock
+    outline = box(0, 0, 45, 20)
+    p = project([Part.create('Straight', outline),
+                 Part.create('Curved', outline, curve_tolerance=2.25, endpoint_error=.75)],
+                [Sheet('large', 'Plate', 130, 55, stock=1),
+                 Sheet('small', 'Offcut', 101.3, 29, stock=1)])
+    initial = seed(p, [(0, 1, 0, 1, 14, 15, 0), (1, 1, 0, 1, 65, 18, 0)])
+    def require_rigid_translation(*args):
+        raise AssertionError('The verified layout fits without rebuilding')
+    draft, counts = refine_stock(p, [(p.sheets[0], 1, initial.placements)],
+                                 require_rigid_translation, lambda *args: outline.bounds,
+                                 lambda: None, lambda rows: None)
+    assert counts == {'small': 1}
+    rows = draft[0][2]
+    assert validate_result(p, Result(p.fingerprint(), rows, [], 'fixture', '1', 0., 0, ''))
+    assert rows[1].x - rows[0].x == pytest.approx(51)
+    assert rows[1].y - rows[0].y == pytest.approx(3)
+
+
 @pytest.mark.parametrize('unusable',['empty','material','thickness','dimensions'])
 def test_ineligible_smaller_stocks_cannot_replace_the_source(unusable):
     p=project([Part.create('Bar',box(0,0,60,20))],
