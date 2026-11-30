@@ -26,11 +26,11 @@ def refine_stock(project, plates, place, bounds, checkpoint, commit, *, pending=
             metrics[row.part_id] = (footprint(shape).area,shape.area,max(x1-x0,y1-y0))
         return metrics[row.part_id]
 
-    def area(plate): return plate[0].width*plate[0].height
+    def area(plate): return plate[0].area
     def capacity(plate):
         # A relaxed usable area: geometry error/pair gaps can only reduce it.
         edge = project.options.margin+project.options.kerf/2
-        return max(0.,plate[0].width-2*edge+2e-6)*max(0.,plate[0].height-2*edge+2e-6)
+        return min(area(plate),max(0.,plate[0].width-2*edge+2e-6)*max(0.,plate[0].height-2*edge+2e-6))
     def net(rows): return sum(metric(p)[1] for p in rows)
     def compatible(row, sheet):
         p = parts[row.part_id]
@@ -253,9 +253,9 @@ def refine_stock(project, plates, place, bounds, checkpoint, commit, *, pending=
         checkpoint(); source = plates[index]
         used = Counter(p[0].id for p in plates)
         choices = sorted((s for s in project.sheets if used[s.id]<s.stock
-                          and s.width*s.height<area(source)-1e-6
-                          and net(source[2])<=s.width*s.height+1e-6
-                          and all(compatible(p,s) for p in source[2])),key=lambda s:s.width*s.height)
+                          and s.area<area(source)-1e-6
+                          and net(source[2])<=s.area+1e-6
+                          and all(compatible(p,s) for p in source[2])),key=lambda s:s.area)
         for sheet in choices:
             checkpoint()
             edge = project.options.margin+project.options.kerf/2
@@ -265,7 +265,7 @@ def refine_stock(project, plates, place, bounds, checkpoint, commit, *, pending=
             dy = max(clearance-p.y-b[1] for p,b,clearance in extents)
             shifted = [replace(p,x=p.x+dx,y=p.y+dy) for p in source[2]]
             # A rigid translation preserves all original gaps, angles and holes.
-            fits = all(clearance-1e-7<=p.x+b[0] and clearance-1e-7<=p.y+b[1]
+            fits = sheet.geometry is None and all(clearance-1e-7<=p.x+b[0] and clearance-1e-7<=p.y+b[1]
                        and p.x+b[2]<=sheet.width-clearance+1e-7
                        and p.y+b[3]<=sheet.height-clearance+1e-7
                        for p,(_,b,clearance) in zip(shifted,extents))

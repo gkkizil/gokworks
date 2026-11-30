@@ -279,6 +279,18 @@ def read_dxf(filename, *, join_tolerance=.001, drawing_layout=False, **options):
         return parts
 
 
+def read_stock_dxf(filename, sheet, *, unit=None, stop=None):
+    if Path(filename).suffix.lower()=='.dwg':
+        from .dwg_import import read_dwg
+        parts = read_dwg(filename,unit=unit,stop=stop)
+    else:
+        parts = read_dxf(filename,unit=unit,stop=stop)
+    if len(parts)!=1:
+        raise ValueError('Artık sac dosyasında tek dış kontur bulunmalı. İç boşluklar aynı konturun içinde olmalı.')
+    part, = parts
+    return sheet.with_outline(part.polygon,geometry_error=part.geometry_error)
+
+
 def plane_height(vertices, plane, tolerance):
     """Common Z of a flat drawing: every contour parallel to XY and at one height.
 

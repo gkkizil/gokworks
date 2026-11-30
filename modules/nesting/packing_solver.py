@@ -92,7 +92,7 @@ def _group(project, checkpoint=lambda:None):
         for part in parts:
             checkpoint()
             load += part.area*part.quantity
-        candidates.append((load/max(sheet.width*sheet.height for sheet in sheets),parts,sheets))
+        candidates.append((load/max(sheet.area for sheet in sheets),parts,sheets))
     return max(candidates,default=(0.,[],[]),key=lambda row:row[0])[1:]
 
 
@@ -105,20 +105,31 @@ def _request(project, parts, sheets, checkpoint=lambda:None):
     options = project.options
     guard = max(.0001,2e-6*max(max(sheet.width,sheet.height) for sheet in sheets))
     edge = options.margin+options.kerf/2+guard
-    by_size = defaultdict(list)
+    by_shape = defaultdict(list)
     for sheet in sheets:
-        by_size[sheet.width,sheet.height].append(sheet)
-    bins = []
-    multi_size = len(by_size)>1
-    demand = sum(part.quantity for part in parts)
-    largest = max(width*height for width,height in by_size)
-    for (width,height),stock in by_size.items():
         checkpoint()
-        spec = dict(type='rectangle',width=width,height=height,
-                    copies=min(demand,sum(sheet.stock for sheet in stock)),item_bin_minimum_spacing=edge)
-        if multi_size:
+        outline = sheet.polygon.wkb if sheet.geometry is not None else None
+        by_shape[sheet.width,sheet.height,outline,sheet.geometry_error].append(sheet)
+    bins = []
+    variable_stock = len(by_shape)>1 or any(sheet.geometry is not None for sheet in sheets)
+    demand = sum(part.quantity for part in parts)
+    largest = max(sheet.area for sheet in sheets)
+    for stock in by_shape.values():
+        checkpoint()
+        sheet = stock[0]
+        spacing = edge+sheet.geometry_error
+        if sheet.geometry is None:
+            spec = dict(type='rectangle',width=sheet.width,height=sheet.height)
+        else:
+            geometry = sheet.polygon
+            spec = _outline(geometry,(0,0))
+            if geometry.interiors:
+                spec['defects'] = [dict(_outline(Polygon(hole),(0,0)),item_defect_minimum_spacing=spacing)
+                                   for hole in geometry.interiors]
+        spec.update(copies=min(demand,sum(sheet.stock for sheet in stock)),item_bin_minimum_spacing=spacing)
+        if variable_stock:
             # A single extra sheet outweighs every possible area difference.
-            spec['cost'] = demand+1+width*height/largest
+            spec['cost'] = demand+1+sheet.area/largest
         bins.append(spec)
     items = []; origins = []
     for part in parts:
@@ -143,18 +154,17 @@ def _request(project, parts, sheets, checkpoint=lambda:None):
         shape = shapes[0] if len(shapes)==1 else dict(shapes=shapes)
         items.append(dict(shape,copies=part.quantity,allowed_rotations=allowed))
         origins.append(origin)
-    # A leftover refund across different dimensions would distort the stock
-    # priority. Equal-size stock can safely optimize the remaining strip.
-    payload = dict(objective='variable-sized-bin-packing' if multi_size else 'bin-packing-with-leftovers',
+    # A strip refund only represents reusable area for equal rectangular stock.
+    payload = dict(objective='variable-sized-bin-packing' if variable_stock else 'bin-packing-with-leftovers',
                    parameters=dict(item_item_minimum_spacing=max(options.gap,options.kerf)+2*guard),
                    bin_types=bins,item_types=items)
-    return payload, list(by_size.values()), origins
+    return payload, list(by_shape.values()), origins
 
 
 def _cardinal_request(payload, parts, checkpoint):
     """Build a short second search for loaded, uniform stock with free angles."""
     bins = payload['bin_types']
-    if len(bins)!=1 or bins[0]['copies']<2:
+    if len(bins)!=1 or bins[0]['type']!='rectangle' or bins[0]['copies']<2:
         return None
     plate, = bins
     edge = plate['item_bin_minimum_spacing']

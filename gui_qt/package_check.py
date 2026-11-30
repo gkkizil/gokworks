@@ -229,6 +229,27 @@ def check(output):
         assert len({p.sheet_number for p in hole_result.placements})==1
         nesting_dxf(hole_project,hole_result,Path(folder)/'Hole-nesting-DXF')
         assert (Path(folder)/'Hole-nesting-DXF/KESIM-SIRASI.csv').is_file()
+        from modules.nesting.dxf_import import read_stock_dxf
+        from modules.nesting.geometry import rings
+        remnant_path = Path(folder)/'Remnant.dxf'
+        stock_outline = box(0,0,120,80).difference(box(55,45,120,80)).difference(box(10,10,22,22))
+        remnant_dxf = ezdxf.new()
+        remnant_dxf.units = 4
+        for _,coords in rings(stock_outline):
+            remnant_dxf.modelspace().add_lwpolyline(coords[:-1],close=True)
+        remnant_dxf.saveas(remnant_path)
+        remnant_project = new_project()
+        remnant_project.sheets[0].stock = 1
+        remnant_project.sheets[0] = read_stock_dxf(remnant_path,remnant_project.sheets[0])
+        remnant_project.parts = [Part.create('Tile',box(0,0,20,20),quantity=4)]
+        remnant_project.options.margin = 1
+        remnant_project.options.seconds = 2
+        remnant_result = nest(remnant_project)
+        assert len(remnant_result.placements)==4 and not remnant_result.unplaced
+        assert nesting_cost(remnant_project,remnant_result)['gross_area']==stock_outline.area
+        remnant_output, = nesting_dxf(remnant_project,remnant_result,Path(folder)/'Remnant-nesting-DXF')
+        boundaries = ezdxf.readfile(remnant_output).modelspace().query('LWPOLYLINE[layer=="SHEET_BOUNDARY"]')
+        assert len(boundaries)==2
         w.pages['nesting'].project = nesting_project
         w.pages['nesting'].refresh(); w.pages['nesting'].show_result(nesting_result,nesting_totals)
         assert w.pages['nesting'].workspace.count() == 2
@@ -383,6 +404,7 @@ def check(output):
                       'Sparrow + GOKWORKS true-contour nesting / 49.0625 kg / DXF-XLSX-PDF',
                       'hole nesting / five parts on one plate / contour cut-order CSV',
                       'nesting production marking / bundled stroke font, DXF layer and marking CSV',
+                      'irregular remnant / DXF intake, void-aware stock, true area and boundary export',
                       'nesting shared parts-and-layout workspace / document plate tabs',
                       'live press-brake tooling profiles and dimensions',
                       'press-brake workbench / native 2 mm holed L / 120 inside to 60 turn / three phases / operator PDF / no live COM',

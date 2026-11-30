@@ -40,7 +40,7 @@ def calculate(project, result, *, complete=True, stop=None):
     cut_mm = 0.; piercings = 0
     for plate, ((sheet_id, number), placements) in enumerate(groups.items(),1):
         sheet = sheet_by_id[sheet_id]; material = material_by_id[sheet.material]
-        gross_area = sheet.width*sheet.height
+        gross_area = sheet.area
         gross_mass = mass(gross_area, sheet.thickness, material.density)
         net_area = sum(details(p.part_id)['area'] for p in placements)
         net_mass = mass(net_area, sheet.thickness, material.density)

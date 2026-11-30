@@ -139,7 +139,11 @@ def _poses(rows, specs, scale, pad, base_clearance, sheet, sheet_number, counts,
 
 
 def nest(project, *, stop=None, progress=None, deadline=None, allow_disconnected=False):
-    project.validate(); _available()
+    project.validate()
+    rectangular_stock = sorted((s for s in project.sheets if s.geometry is None and s.stock>0),
+                               key=lambda s:s.area)
+    if rectangular_stock:
+        _available()
     contours = {}
 
     def contour(part):
@@ -233,7 +237,7 @@ def nest(project, *, stop=None, progress=None, deadline=None, allow_disconnected
     while sum(counts.values()) < total:
         if ended(): break
         best = None; seen = set(); active_sheet = None
-        for sheet in sorted(project.sheets,key=lambda s:s.width*s.height):
+        for sheet in rectangular_stock:
             if stock[sheet.id] >= sheet.stock: continue
             if active_sheet is not None and not compatible(sheet,active_sheet):
                 continue
@@ -268,7 +272,7 @@ def nest(project, *, stop=None, progress=None, deadline=None, allow_disconnected
                 if any(stock[s.id]<s.stock and compatible(part,s)
                        and min(s.width,s.height)>2*pad
                        and specification(part,s.width-2*pad,s.height-2*pad) is not None
-                       for s in project.sheets):
+                       for s in rectangular_stock):
                     other_groups.add(group)
             expected_sheets += len(other_groups)
             now = time.monotonic()

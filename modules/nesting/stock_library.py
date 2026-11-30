@@ -4,7 +4,6 @@ Project files remain independent. Only explicit stock/material edits update
 the library; loading a historical project never replaces it.
 """
 from copy import deepcopy
-from dataclasses import asdict
 
 from .materials import new_project
 from .models import Material,Project,Sheet,number
@@ -71,7 +70,8 @@ class StockLibrary:
             for index,item in enumerate(saved.materials):
                 if item.id==material.id:saved.materials[index]=deepcopy(material);break
             else:saved.materials.append(deepcopy(material))
-        payload=dict(version=1,materials=[asdict(m) for m in saved.materials],sheets=[asdict(s) for s in saved.sheets])
+        data = saved.to_data()
+        payload = dict(version=1,materials=data['materials'],sheets=data['sheets'])
         decode(payload)  # Validate before replacing even the in-memory setting.
         self.settings.set(KEY,payload)
         if not self.settings.flush():

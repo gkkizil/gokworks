@@ -175,14 +175,21 @@ class NestingCanvas(QGraphicsView):
         colors = self._colors()
         self.setBackgroundBrush(QColor(colors['canvas']))
         pen = QPen(QColor(colors['muted']),1.5); pen.setCosmetic(True)
-        item = self.scene().addRect(QRectF(0,-sheet.height,sheet.width,sheet.height),pen,QColor(colors['panel']))
+        if sheet.geometry is None:
+            item = self.scene().addRect(QRectF(0,-sheet.height,sheet.width,sheet.height),pen,QColor(colors['panel']))
+        else:
+            item = self.scene().addPath(painter_path(sheet.polygon),pen,QColor(colors['panel']))
         item.setZValue(-3); item.setToolTip(f'{sheet.width:g} × {sheet.height:g} mm · Sac sınırı')
         margin = project.options.margin if margin is None else margin
-        if margin and margin > 0:
+        reserved = margin if sheet.geometry is None else margin+project.options.kerf/2+sheet.geometry_error
+        if reserved > 0:
             edge = QPen(QColor(colors['border_strong']),1,Qt.DashLine); edge.setCosmetic(True)
-            item = self.scene().addRect(QRectF(margin,-sheet.height+margin,max(0,sheet.width-2*margin),
-                                               max(0,sheet.height-2*margin)),edge)
-            item.setZValue(-2); item.setToolTip(f'Kullanılabilir alan · kenar payı {margin:g} mm')
+            if sheet.geometry is None:
+                item = self.scene().addRect(QRectF(margin,-sheet.height+margin,max(0,sheet.width-2*margin),
+                                                   max(0,sheet.height-2*margin)),edge)
+            else:
+                item = self.scene().addPath(painter_path(sheet.polygon.buffer(-reserved)),edge)
+            item.setZValue(-2); item.setToolTip(f'Kullanılabilir alan · kenar payı {reserved:g} mm')
         # Width under the bottom edge, height left of the plate, in screen px.
         width = self._caption(f'{sheet.width:g} mm',colors['muted'])
         bounds = width.boundingRect()

@@ -910,9 +910,23 @@ class NestingPage(BasePage):
         row = self.selected(self.sheet_table)
         if not new and not row: return self.set_status('Düzenlemek için bir sac seçin.')
         item = Sheet(uid(),'Yeni sac') if new else self.project.sheet(row['id'])
+        remnant_mode = 'DXF/DWG konturu'
+        units = {'Dosyadan':None,'mm':'mm','cm':'cm','inç':'inch'}
         def build(f):
+            mode = f.combo('shape','Sac biçimi',('Dikdörtgen',remnant_mode),
+                           remnant_mode if item.geometry is not None else 'Dikdörtgen')
             preset = f.combo('preset','Ölçü şablonu',['Özel',*[f'{w} × {h}' for w,h in SIZES]],'Özel')
             f.text('name','Sac adı',item.name); f.text('width','En · mm',item.width); f.text('height','Boy · mm',item.height)
+            path = f.text('outline','Artık sac dosyası')
+            if item.geometry is not None:
+                path.setPlaceholderText('Boş bırakılırsa mevcut kontur kullanılır')
+            def browse():
+                selected,_ = QFileDialog.getOpenFileName(f,'Artık sac konturunu seç',path.text(),
+                                                         'DXF/DWG (*.dxf *.DXF *.dwg *.DWG)')
+                if selected: path.setText(selected)
+            browse_button = button('DXF/DWG seç…',browse)
+            f.form.addRow(browse_button)
+            f.combo('outline_unit','Birim · dosyada eksikse',units)
             f.text('thickness','Kalınlık · mm',item.thickness); self.material_field(f,item.material)
             f.text('stock','Stok adedi',item.stock); f.combo('pricing','Fiyat modeli',('TL/kg','TL/levha'),'TL/kg' if item.pricing == 'kg' else 'TL/levha')
             f.text('price_kg','TL/kg',item.price_kg); f.text('price_sheet','TL/levha',item.price_sheet)
@@ -920,21 +934,55 @@ class NestingPage(BasePage):
                 if preset.currentIndex():
                     w,h = SIZES[preset.currentIndex()-1]; f.set_value('width',w); f.set_value('height',h)
             preset.currentIndexChanged.connect(change)
+            def sync_shape():
+                remnant = mode.currentText()==remnant_mode
+                for key in ('outline','outline_unit'): f.show_field(key,remnant)
+                for key in ('preset','width','height'): f.show_field(key,not remnant)
+                browse_button.setVisible(remnant)
+                if new and remnant and f.value('stock')==str(item.stock):
+                    f.set_value('stock',1)
+            mode.currentTextChanged.connect(sync_shape)
+            sync_shape()
         def parse(f):
-            return replace(item,name=f.value('name').strip() or 'Sac',width=number(f.value('width'),'En',positive=True),
-                           height=number(f.value('height'),'Boy',positive=True),thickness=number(f.value('thickness'),'Kalınlık',positive=True),
+            remnant = f.value('shape')==remnant_mode
+            path = f.value('outline').strip() if remnant else ''
+            if remnant and not path and item.geometry is None:
+                raise ValueError('Artık sacın DXF veya DWG konturunu seçin.')
+            if path and Path(path).suffix.lower() not in ('.dxf','.dwg'):
+                raise ValueError('Artık sac için bir DXF veya DWG dosyası seçin.')
+            values = replace(item,name=f.value('name').strip() or 'Sac',
+                           width=item.width if remnant else number(f.value('width'),'En',positive=True),
+                           height=item.height if remnant else number(f.value('height'),'Boy',positive=True),
+                           geometry=item.geometry if remnant else None,geometry_error=item.geometry_error if remnant else 0.,
+                           thickness=number(f.value('thickness'),'Kalınlık',positive=True),
                            material=self.material_value(f),stock=integer(f.value('stock'),'Stok',minimum=0),
                            pricing='kg' if f.value('pricing') == 'TL/kg' else 'sheet',
                            price_kg=number(f.value('price_kg'),'TL/kg'),price_sheet=number(f.value('price_sheet'),'TL/levha'))
+            return values,path,units[f.value('outline_unit')]
         dialog = Editor(self,'Sac ve fiyat tanımı',build,parse)
         try:
             if dialog.exec() == QDialog.Accepted:
-                self.cost_changed()
-                if new: self.project.sheets.append(dialog.value)
-                else: self.project.sheets[self.project.sheets.index(item)] = dialog.value
-                self.refresh()
-                self.persist_stock(sheet=dialog.value)
+                draft,path,unit = dialog.value
+                if path:
+                    def operation(sink,stop):
+                        from .dxf_import import read_stock_dxf, check_cancel
+                        sheet = read_stock_dxf(path,draft,unit=unit,stop=stop)
+                        check_cancel(stop)
+                        sink.put(('nest_stock_outline',sheet))
+                    self.jobs.start(self,operation)
+                    self.set_status('Artık sac konturu okunuyor…')
+                else: self.commit_sheet(draft)
         finally: dialog.deleteLater()
+
+    def commit_sheet(self,sheet):
+        self.cost_changed()
+        for index,current in enumerate(self.project.sheets):
+            if current.id==sheet.id:
+                self.project.sheets[index] = sheet
+                break
+        else: self.project.sheets.append(sheet)
+        self.refresh()
+        self.persist_stock(sheet=sheet)
 
     def remove_sheet(self):
         if not self.can_start(): return
@@ -1456,6 +1504,13 @@ class NestingPage(BasePage):
                                 bool(value['errors'] or value['cancelled'] or value.get('reviews')))
             elif kind == 'nest_result':
                 self.progress_timer.stop(); self.pending_progress = None; self.show_result(*value)
+            elif kind == 'nest_stock_outline':
+                self.set_status(f'{value.name} · {fmt(value.area/1_000_000,4)} m² artık sac eklendi.')
+                self.commit_sheet(value)
+                item = self.sheet_tree_model.by_stock[value.id]
+                with QSignalBlocker(self.sheet_tree.selectionModel()):
+                    self.sheet_tree.setCurrentIndex(item.index())
+                self.select_browser_sheet(item.index())
             elif kind == 'nest_project':
                 self.price_candidate = None; self.price_timer.stop()
                 self.project,result,self.imports,totals = value

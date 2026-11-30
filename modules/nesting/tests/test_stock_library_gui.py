@@ -84,3 +84,38 @@ def test_corrupt_library_is_not_overwritten_by_a_stock_edit(window,monkeypatch):
     add_sheet(page,monkeypatch)
     assert window.settings.get('nesting_stock_library')==broken
     assert 'kaydedilemedi' in page.status_text
+
+
+def test_remnant_stock_dialog_imports_persists_and_previews_the_void(window,qtbot,monkeypatch,tmp_path):
+    from PySide6.QtCore import QPointF
+    from PySide6.QtWidgets import QGraphicsPathItem
+    from .test_remnant_stock import OUTLINE, write_dxf
+
+    page = window.pages['nesting']
+    source = tmp_path/'artık sac.dxf'
+    write_dxf(source,OUTLINE)
+    existing = len(page.project.sheets)
+
+    def accept(dialog):
+        dialog.form.set_value('shape','DXF/DWG konturu')
+        dialog.form.set_value('outline',source)
+        assert dialog.form.value('stock')=='1'
+        dialog.submit()
+        return dialog.result()
+
+    monkeypatch.setattr(Editor,'exec',accept)
+    page.edit_sheet(new=True)
+    qtbot.waitUntil(lambda:len(page.project.sheets)==existing+1 and not page.busy,timeout=6000)
+    sheet = page.project.sheets[-1]
+    assert sheet.polygon.equals(OUTLINE) and sheet.stock==1
+    assert page.preview_target==('stock',sheet.id)
+    page.new_project()
+    remnant = page.project.sheet(sheet.id)
+    assert remnant.polygon.equals(OUTLINE)
+    page.inspector.sheet.setCurrentIndex(page.inspector.sheet.findData(sheet.id))
+    assert page.inspector.sheet_form.fields['width'].isReadOnly()
+    page.canvas.render_stock(page.project,remnant)
+    boundary, = [item for item in page.canvas.scene().items()
+                 if isinstance(item,QGraphicsPathItem) and item.zValue()==-3]
+    assert boundary.path().contains(QPointF(5,-5))
+    assert not boundary.path().contains(QPointF(15,-15))

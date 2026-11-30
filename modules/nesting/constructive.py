@@ -148,7 +148,7 @@ def nest(project, *, deadline, initial=None, stop=None, progress=None):
             while pending:
                 checkpoint()
                 part,instance = pending.pop(0)
-                choices = sorted((s for s in project.sheets if s.material == part.material
+                choices = sorted((s for s in project.sheets if s.geometry is None and s.material == part.material
                     and abs(s.thickness-part.thickness) <= 1e-7 and counts[s.id] < s.stock),
                     key=lambda s:s.width*s.height,reverse=not small_first)
                 opening = None

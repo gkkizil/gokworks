@@ -25,6 +25,8 @@ def validate_result(project, result, *, complete=True, stop=None):
     sheets = {sheet.id:sheet for sheet in project.sheets}
     groups = defaultdict(list); counts = Counter(); instances = set(); stocks = defaultdict(set)
     contours = {}; orientations = {}
+    remnants = {s.id:s.polygon for s in project.sheets if s.geometry is not None}
+    stock_edges = {key:outline.boundary for key,outline in remnants.items()}
     for p in result.placements:
         check_cancel(stop)
         if p.part_id not in parts or p.sheet_id not in sheets:
@@ -50,13 +52,16 @@ def validate_result(project, result, *, complete=True, stop=None):
                 contours[part.id] = part.polygon
             orientations[key] = affinity.rotate(contours[part.id],p.angle,origin=(0,0))
         geometry = affinity.translate(orientations[key],p.x,p.y)
-        margin = project.options.margin+part.geometry_error+project.options.kerf/2
-        left, bottom = margin-EPS, margin-EPS
-        right, top = sheet.width-margin+EPS, sheet.height-margin+EPS
-        # GEOS box() normalizes reversed endpoints. An impossible edge allowance
-        # must remain empty instead of turning into a false pocket at the centre.
-        if right<left or top<bottom or not box(left,bottom,right,top).covers(geometry):
-            raise ValueError(part.code + ': sac kenar payı aşıldı.')
+        margin = project.options.margin+part.geometry_error+project.options.kerf/2+sheet.geometry_error
+        if sheet.id in remnants:
+            if not remnants[sheet.id].covers(geometry) or geometry.distance(stock_edges[sheet.id])+EPS<margin:
+                raise ValueError(part.code + ': artık sac sınırı veya boşluğu için kenar payı aşıldı.')
+        else:
+            left, bottom = margin-EPS, margin-EPS
+            right, top = sheet.width-margin+EPS, sheet.height-margin+EPS
+            # GEOS normalizes reversed endpoints, which would invent a pocket.
+            if right<left or top<bottom or not box(left,bottom,right,top).covers(geometry):
+                raise ValueError(part.code + ': sac kenar payı aşıldı.')
         collision = geometry
         groups[(sheet.id, p.sheet_number)].append((collision, part))
     for rows in groups.values():

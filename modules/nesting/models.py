@@ -1,12 +1,14 @@
 """Millimetre-only domain model, independent of Qt and SolidWorks."""
 
-from dataclasses import dataclass, field, asdict
+from dataclasses import dataclass, field, asdict, replace
 import hashlib
 import json
 import math
 import uuid
 
-from shapely.geometry import shape, mapping
+from shapely import affinity
+from shapely.errors import GEOSException
+from shapely.geometry import box, shape, mapping
 
 
 def uid():
@@ -102,6 +104,23 @@ class Sheet:
     price_kg: float = 0
     price_sheet: float = 0
     pricing: str = 'kg'
+    geometry: dict | None = None
+    geometry_error: float = 0.
+
+    @property
+    def polygon(self):
+        return box(0,0,self.width,self.height) if self.geometry is None else shape(self.geometry)
+
+    @property
+    def area(self):
+        return self.width*self.height if self.geometry is None else self.polygon.area
+
+    def with_outline(self, polygon, *, geometry_error=0.):
+        if polygon.geom_type!='Polygon' or polygon.is_empty or not polygon.is_valid or polygon.has_z:
+            raise ValueError('Artık sac için tek bir kapalı dış kontur ve varsa iç boşluklar gerekli.')
+        x0,y0,x1,y1 = polygon.bounds
+        normalized = affinity.translate(polygon,-x0,-y0)
+        return replace(self,width=x1-x0,height=y1-y0,geometry=mapping(normalized),geometry_error=geometry_error)
 
 
 @dataclass
@@ -168,6 +187,11 @@ class Project:
             for key in ('marking','source_marking'):
                 if part[key] is None:
                     part.pop(key)
+        for sheet in data['sheets']:
+            if sheet['geometry'] is None:
+                sheet.pop('geometry')
+            if not sheet['geometry_error']:
+                sheet.pop('geometry_error')
         return data
 
     def fingerprint(self):
@@ -243,6 +267,21 @@ class Project:
                 number(getattr(s, name), 'Sac ölçüsü', positive=True)
             if not math.isfinite(s.width*s.height):
                 raise ValueError('Sac alanı hesaplama aralığını aşıyor.')
+            if type(s.geometry_error) not in (float,int):
+                raise ValueError('Sac konturu hata payı sayı olmalı.')
+            number(s.geometry_error,'Sac konturu hata payı')
+            if s.geometry is not None:
+                try:
+                    outline = s.polygon
+                except (TypeError,ValueError,AttributeError,IndexError,KeyError,GEOSException) as error:
+                    raise ValueError(s.name+': artık sac konturu okunamadı.') from error
+                if (outline.geom_type!='Polygon' or outline.has_z or outline.is_empty or not outline.is_valid
+                        or not math.isfinite(outline.area) or outline.area<=0
+                        or any(not math.isclose(v,expected,rel_tol=0,abs_tol=1e-7)
+                               for v,expected in zip(outline.bounds,(0,0,s.width,s.height)))):
+                    raise ValueError(s.name+': artık sac konturu veya zarf ölçüsü geçersiz.')
+            elif s.geometry_error:
+                raise ValueError(s.name+': kontur hata payı için bir artık sac konturu gerekli.')
             integer(s.stock, 'Stok adedi', minimum=0)
             number(s.price_kg, 'TL/kg'); number(s.price_sheet, 'TL/levha')
             if s.pricing not in ('kg', 'sheet'):

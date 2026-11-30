@@ -12,7 +12,9 @@ import time
 LOCAL = ('repair', 'stock-limit', 'native-clearance', 'example')
 PUBLIC = ('gardeyn0', 'gardeyn1', 'gardeyn4', 'gardeyn7')
 PUBLIC_CONTINUOUS = ('gardeyn4_c', 'gardeyn7_c')
-CASES = (*LOCAL, *PUBLIC, *PUBLIC_CONTINUOUS)
+REMNANT = '2d-irregular-remnant-with-void'
+EXTERNAL = (*PUBLIC, *PUBLIC_CONTINUOUS, REMNANT)
+CASES = (*LOCAL, *EXTERNAL)
 
 
 def measure(case, seconds, datasets):
@@ -21,7 +23,7 @@ def measure(case, seconds, datasets):
     from modules.nesting import engine, solver, sparrow
     from modules.nesting.layout_score import layout_score
     from modules.nesting.materials import new_project
-    from modules.nesting.models import Part, Placement, Result, Sheet
+    from modules.nesting.models import Material, Part, Placement, Result, Sheet
     from modules.nesting.search_budget import SearchBudget
     from modules.nesting.storage import load_project
     from modules.nesting.validation import validate_result
@@ -46,6 +48,33 @@ def measure(case, seconds, datasets):
         project.options.margin = 1
         project.options.rotation = False
         method = 'native'
+    elif case == REMNANT:
+        raw = (datasets / f'{case}.json').read_bytes()
+        source_hash = hashlib.sha256(raw).hexdigest()
+        reference = json.loads(raw)
+        data = reference['input']
+        part, = data['parts']
+        sheet, = data['sheets']
+        if (reference['id']!=case or data['unit']!='mm' or not sheet['isRemnant']
+                or part['materialGroup']!=sheet['materialGroup']):
+            raise ValueError('Artık sac ölçüm verisi beklenen biçimde değil.')
+        def outline(record):
+            geometry = record['geometry']
+            shell = [(p['x'],p['y']) for p in geometry['outer']]
+            holes = [[(p['x'],p['y']) for p in ring] for ring in geometry['holes']]
+            return Polygon(shell,holes)
+        material = sheet['materialGroup']
+        thickness = float(material.rsplit('::',1)[-1])
+        project.materials = [Material(material,material,7850)]
+        project.parts = [Part.create(part['name'],outline(part),material,thickness,quantity=part['quantity'])]
+        project.sheets = [Sheet(sheet['id'],sheet['name'],material=material,thickness=thickness,
+                                stock=sheet['quantity']).with_outline(outline(sheet))]
+        if (project.sheets[0].width,project.sheets[0].height)!=(sheet['width'],sheet['height']):
+            raise ValueError('Artık sac konturu ve zarf ölçüsü uyuşmuyor.')
+        project.options.angles = part['allowedRotations']
+        project.options.margin = data['options']['edgeMargin']
+        project.options.gap = data['options']['partGap']
+        project.options.kerf = 0
     else:
         continuous = case in PUBLIC_CONTINUOUS
         if continuous:
@@ -71,8 +100,9 @@ def measure(case, seconds, datasets):
     project.options.quality = 'Dengeli'
     if case != 'example':
         project.name = case
-        project.options.gap = 3.
-        project.options.kerf = .2
+        if case != REMNANT:
+            project.options.gap = 3.
+            project.options.kerf = .2
         for i, part in enumerate(project.parts):
             part.id = f'part{i}'
     if case == 'repair':
@@ -119,8 +149,8 @@ def main():
     if not args.output or not 1 <= args.repeat <= 20 or not 0 < args.seconds <= 600:
         parser.error('--output, 1–20 tekrar ve 0–600 saniye arası süre gerekli.')
     cases = args.cases or [*LOCAL, *(PUBLIC if datasets else ())]
-    if any(c in (*PUBLIC, *PUBLIC_CONTINUOUS) for c in cases) and datasets is None:
-        parser.error('Gardeyn örnekleri için --datasets gerekli.')
+    if any(c in EXTERNAL for c in cases) and datasets is None:
+        parser.error('Halka açık örnekler için --datasets gerekli.')
     roots = [('current',root)]
     if args.baseline:
         roots.insert(0,('baseline',args.baseline.resolve()))

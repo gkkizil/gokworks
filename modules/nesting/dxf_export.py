@@ -55,8 +55,9 @@ def export_dxf(project, result, directory, *, separate=True, stop=None):
                     doc.appids.new('GOKWORKS_MARK')
                 documents[document_key] = doc
             doc = documents[document_key]; model = doc.modelspace()
-            model.add_lwpolyline([(offset, 0), (offset+sheet.width, 0), (offset+sheet.width, sheet.height), (offset, sheet.height)],
-                                 close=True, dxfattribs={'layer': 'SHEET_BOUNDARY'})
+            for _,coords in rings(sheet.polygon):
+                model.add_lwpolyline([(x+offset,y) for x,y in coords[:-1]],
+                                     close=True,dxfattribs={'layer':'SHEET_BOUNDARY'})
             entity_groups = {}; mark_number = 0
             for placement_index,placement in enumerate(result.placements):
                 if (placement.sheet_id,placement.sheet_number) != key:

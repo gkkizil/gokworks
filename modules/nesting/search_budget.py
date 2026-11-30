@@ -84,13 +84,13 @@ def uniform_stock_floor(project):
             return None
         choices = [s for s in project.sheets if s.stock>0 and s.material==material
                    and abs(s.thickness-thickness)<=1e-7]
-        areas = {s.width*s.height for s in choices}
+        areas = {s.area for s in choices}
         if len(areas)!=1:return None
         sheet_area = next(iter(areas))
         # Ignore geometry error and pair gaps here to keep the bound relaxed.
         # Every material polygon must still lie inside the usable edge rectangle.
         edge = project.options.margin+project.options.kerf/2
-        usable = max(max(0.,s.width-2*edge+2e-6)*max(0.,s.height-2*edge+2e-6) for s in choices)
+        usable = max(min(s.area,max(0.,s.width-2*edge+2e-6)*max(0.,s.height-2*edge+2e-6)) for s in choices)
         if usable <= 0:return None
         large = sum(q for area,q in demands[(material,thickness)] if area>usable/2+1e-6)
         minimum = max(1,large,math.ceil((net-quantity*1e-6)/sheet_area),

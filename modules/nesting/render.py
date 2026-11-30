@@ -41,7 +41,7 @@ def draw_sheet(painter, rectangle, project, result, key):
     bottom = rectangle.top()+(rectangle.height()+sheet.height*scale)/2
     painter.save(); painter.translate(left, bottom); painter.scale(scale, scale)
     pen = QPen(QColor('#64748b')); pen.setWidthF(1/scale); painter.setPen(pen)
-    painter.setBrush(QColor('#f1f5f9')); painter.drawRect(QRectF(0, -sheet.height, sheet.width, sheet.height))
+    painter.setBrush(QColor('#f1f5f9')); painter.drawPath(painter_path(sheet.polygon))
     marks = {}
     for p in result.placements:
         if (p.sheet_id, p.sheet_number) != key:

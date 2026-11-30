@@ -63,6 +63,10 @@ def nest(project, *, stop=None, progress=None, initial=None, budget=None):
     started = time.monotonic(); budget = budget if budget is not None else for_project(project,started)
     o = project.options; rng = random.Random(o.seed)
     cache = {}; rotated_cache = {}; convex_cache = {}; fixed_cache = {}; deferred = set(); best = None; iterations = 0
+    remnants = {s.id:s.polygon for s in project.sheets if s.geometry is not None}
+    stock_edges = {key:outline.boundary for key,outline in remnants.items()}
+    stock_voids = {key:outline.envelope.difference(outline) for key,outline in remnants.items()}
+    stock_vertices = {}; stock_obstacles = {}
     parts = {p.id:p for p in project.parts}
     source_shapes = {p.id:p.polygon for p in project.parts}
     part_angles = {p.id:search_angles(p,o) for p in project.parts}
@@ -116,6 +120,16 @@ def nest(project, *, stop=None, progress=None, initial=None, budget=None):
 
     def candidate(part, sheet, previous, *, detailed, angle_limit=None, detail_slice=None):
         angles = part_angles[part.id]
+        outline = remnants.get(sheet.id)
+        margin = o.margin+part.geometry_error+o.kerf/2+sheet.geometry_error
+        anchors = ()
+        if outline is not None:
+            key = (sheet.id,margin)
+            if key not in stock_vertices:
+                vertices = _vertices(outline.buffer(-margin,join_style=2))
+                stride = max(1,(len(vertices)+47)//48)
+                stock_vertices[key] = vertices[::stride]
+            anchors = stock_vertices[key]
         fixed = []
         for old in previous:
             key = (old.part_id,old.angle,old.x,old.y)
@@ -146,22 +160,25 @@ def nest(project, *, stop=None, progress=None, initial=None, budget=None):
                 raise RefinementYield()
         coarse = _baseline_angles(angles,angle_limit or 16) if not detailed or angle_limit else angles
         phases = [(False,coarse,False)]
-        if detailed and previous: phases.append((True,coarse,False))
+        if detailed and (previous or outline is not None): phases.append((True,coarse,False))
         remaining_angles = [a for a in angles if a not in coarse]
         if remaining_angles:
             phases.append((False,remaining_angles,True))
-            if detailed and previous: phases.append((True,remaining_angles,True))
+            if detailed and (previous or outline is not None): phases.append((True,remaining_angles,True))
         for precise,phase_angles,fallback in phases:
             if fallback and winner is not None: break
             for angle in phase_angles:
                 checkpoint()
                 g = geometry(part, angle); x0, y0, x1, y1 = g.bounds
-                margin = o.margin+part.geometry_error+o.kerf/2
                 left, bottom = margin-x0, margin-y0
                 right, top = sheet.width-margin-x1, sheet.height-margin-y1
                 if right < left-1e-7 or top < bottom-1e-7:
                     continue
                 points = {(left,bottom),(right,bottom),(left,top),(right,top)}
+                if anchors:
+                    points.update((x-a,y-b) for x,y in anchors for a in (x0,x1) for b in (y0,y1))
+                    edge_x = {x-a for x,_ in anchors for a in (x0,x1)}
+                    edge_y = {y-b for _,y in anchors for b in (y0,y1)}
                 usable_holes = []
                 for hole,distance in holes:
                     checkpoint()
@@ -202,6 +219,16 @@ def nest(project, *, stop=None, progress=None, initial=None, budget=None):
                     if detail_slice is not None and detail_deadline is None:
                         detail_deadline = time.monotonic()+detail_slice
                     try:
+                        if outline is not None and not stock_voids[sheet.id].is_empty:
+                            pair = ('stock',sheet.id,part.id,angle)
+                            if pair in deferred:
+                                raise RefinementYield()
+                            if pair not in stock_obstacles:
+                                refinement_checkpoint()
+                                reflected = affinity.scale(g,-1,-1,origin=(0,0))
+                                obstacle = minkowski(stock_voids[sheet.id],reflected,refinement_checkpoint)
+                                stock_obstacles[pair] = set_precision(obstacle,NFP_GRID).buffer(margin+2e-6,join_style=2)
+                            obstacles.append(stock_obstacles[pair])
                         for old,_,_,_,_ in fixed:
                             pair = (old.part_id,old.angle,part.id,angle)
                             if detail_deadline is not None and pair in deferred:
@@ -224,6 +251,9 @@ def nest(project, *, stop=None, progress=None, initial=None, budget=None):
                         after,before = c+clearance-x0,a-clearance-x1
                         points.update((x,y) for x in (left,right,a-x0,c-x1) for y in (above,below))
                         points.update((x,y) for x in (after,before) for y in (bottom,top,b-y0,d-y1))
+                        if anchors:
+                            points.update((x,y) for x in edge_x for y in (above,below))
+                            points.update((x,y) for x in (after,before) for y in edge_y)
                 def compact_key(xy):
                     x,y = xy
                     right_extent,top_extent = max(used_right,x+x1),max(used_top,y+y1)
@@ -238,6 +268,9 @@ def nest(project, *, stop=None, progress=None, initial=None, budget=None):
                         if not (left-1e-7<=x<=right+1e-7 and bottom-1e-7<=y<=top+1e-7):
                             continue
                         translated = affinity.translate(g,x,y)
+                        if outline is not None and (not outline.covers(translated)
+                                or translated.distance(stock_edges[sheet.id])+1e-7<margin):
+                            continue
                         inside = any(hole.covers(translated) for hole in usable_holes)
                         if inside != want_hole:
                             continue
@@ -361,7 +394,7 @@ def nest(project, *, stop=None, progress=None, initial=None, budget=None):
                 if trial % 3 == 2:
                     rng.shuffle(choices)
                 else:
-                    choices.sort(key=lambda s: s.width*s.height, reverse=trial % 3 == 0)
+                    choices.sort(key=lambda s:s.area, reverse=trial % 3 == 0)
                 opening = None
                 for sheet in choices:
                     point = candidate(part, sheet, [], detailed=trial>0,angle_limit=angle_limit,detail_slice=detail_slice)
