@@ -1,0 +1,144 @@
+"""Compare verified sheet layouts from two source checkouts on the same machine."""
+import argparse
+from collections import Counter
+import hashlib
+import json
+from pathlib import Path
+import subprocess
+import sys
+import time
+
+
+LOCAL = ('repair', 'stock-limit', 'native-clearance', 'example')
+PUBLIC = ('gardeyn0', 'gardeyn1', 'gardeyn4', 'gardeyn7')
+
+
+def measure(case, seconds, datasets):
+    from shapely import affinity
+    from shapely.geometry import Polygon, box
+    from modules.nesting import engine, solver, sparrow
+    from modules.nesting.layout_score import layout_score
+    from modules.nesting.materials import new_project
+    from modules.nesting.models import Part, Placement, Result, Sheet
+    from modules.nesting.search_budget import SearchBudget
+    from modules.nesting.storage import load_project
+    from modules.nesting.validation import validate_result
+
+    project = new_project()
+    initial = None
+    source_hash = None
+    method = 'integrated'
+    if case == 'example':
+        project, _ = load_project(Path('docs/nesting-example/Ornek.goknest.json'))
+    elif case in ('repair', 'stock-limit'):
+        widths = (5, 4, 3, 2, 2, 2, 2)
+        project.parts = [Part.create(str(i), box(0, 0, w*100-3, 160)) for i, w in enumerate(widths)]
+        project.sheets = [Sheet('s', 'Levha', 1017.201, 180.2, stock=3 if case == 'repair' else 2)]
+        project.options.rotation = False
+        method = 'contour'
+    elif case == 'native-clearance':
+        geometry = box(0, 0, 45, 20)
+        project.parts = [Part.create('Curved', geometry, curve_tolerance=2.25, endpoint_error=.75),
+                         Part.create('Straight', geometry)]
+        project.sheets = [Sheet('s', 'Levha', 104, 29, stock=2)]
+        project.options.margin = 1
+        project.options.rotation = False
+        method = 'native'
+    else:
+        raw = (datasets / f'{case}.json').read_bytes()
+        source_hash = hashlib.sha256(raw).hexdigest()
+        data = json.loads(raw)
+        height = min(1500., data['strip_height'])
+        scale = height / data['strip_height']
+        project.sheets = [Sheet('s', 'Levha', height*2, height, stock=40)]
+        for item in data['items']:
+            shape = item['shape']
+            if shape['type'] != 'simple_polygon' or item['allowed_orientations'] != [0., 90., 180., 270.]:
+                raise ValueError(f'{case}: beklenen dört yönlü Gardeyn verisi gerekli.')
+            contour = affinity.scale(Polygon(shape['data']), scale, scale, origin=(0, 0))
+            left, bottom, *_ = contour.bounds
+            contour = affinity.translate(contour, -left, -bottom)
+            project.parts.append(Part.create(str(item['id']), contour, quantity=item['demand']))
+
+    project.options.seconds = seconds
+    project.options.seed = 42
+    project.options.quality = 'Dengeli'
+    if case != 'example':
+        project.name = case
+        project.options.gap = 3.
+        project.options.kerf = .2
+        for i, part in enumerate(project.parts):
+            part.id = f'part{i}'
+    if case == 'repair':
+        rows = [Placement(project.parts[i].id, 1, 's', number, 10.1+100*x, 10.1, 0)
+                for i,number,x in ((0,1,0),(1,1,5),(2,2,0),(3,2,3),(4,2,5),(5,2,7),(6,3,0))]
+        initial = Result(project.fingerprint(), rows, [], 'seed', '1', 0., 0, '')
+        validate_result(project, initial)
+    if method == 'contour':
+        started = time.monotonic()
+        result = engine.nest(project, initial=initial, budget=SearchBudget(started, started+seconds, started+seconds, 1))
+    elif method == 'native':
+        result = sparrow.nest(project)
+    else:
+        result = solver.nest(project)
+    validate_result(project, result, complete=False)
+    placed = Counter(row.part_id for row in result.placements)
+    missing = Counter(result.unplaced)
+    if any(placed[p.id]+missing[p.id] != p.quantity for p in project.parts):
+        raise ValueError(f'{case}: parça adetleri uyuşmuyor.')
+    return dict(case=case, method=method, source_sha256=source_hash, fingerprint=project.fingerprint(),
+                demand=sum(p.quantity for p in project.parts),
+                score=layout_score(project, result), elapsed=result.elapsed, timeout=result.timed_out)
+
+
+def main():
+    script = Path(__file__).resolve()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--root', type=Path, default=script.parents[1])
+    parser.add_argument('--baseline', type=Path)
+    parser.add_argument('--datasets', type=Path)
+    parser.add_argument('--seconds', type=float, default=6.)
+    parser.add_argument('--repeat', type=int, default=3)
+    parser.add_argument('--output', type=Path)
+    parser.add_argument('--cases', nargs='+', choices=(*LOCAL,*PUBLIC))
+    parser.add_argument('--worker', choices=(*LOCAL,*PUBLIC), help=argparse.SUPPRESS)
+    args = parser.parse_args()
+    root = args.root.resolve()
+    datasets = args.datasets.resolve() if args.datasets else None
+    if args.worker:
+        sys.path.insert(0, str(root))
+        print(json.dumps(measure(args.worker,args.seconds,datasets), ensure_ascii=True))
+        return
+    if not args.output or not 1 <= args.repeat <= 20 or not 0 < args.seconds <= 600:
+        parser.error('--output, 1–20 tekrar ve 0–600 saniye arası süre gerekli.')
+    cases = args.cases or [*LOCAL, *(PUBLIC if datasets else ())]
+    if any(c in PUBLIC for c in cases) and datasets is None:
+        parser.error('Gardeyn örnekleri için --datasets gerekli.')
+    roots = [('current',root)]
+    if args.baseline:
+        roots.insert(0,('baseline',args.baseline.resolve()))
+    rows = []
+    for repetition in range(1,args.repeat+1):
+        for case in cases:
+            fingerprints = set()
+            for revision, checkout in (roots if repetition%2 else reversed(roots)):
+                command = [sys.executable, str(script), '--root', str(checkout),
+                           '--seconds', str(args.seconds), '--worker', case]
+                if datasets:
+                    command += ['--datasets',str(datasets)]
+                run = subprocess.run(command,cwd=checkout,capture_output=True,
+                                     text=True,encoding='utf-8',timeout=args.seconds+60)
+                if run.returncode:
+                    raise RuntimeError(f'{case} ({revision}):\n{run.stderr.strip()}')
+                row = json.loads(run.stdout.splitlines()[-1])
+                row.update(revision=revision,repetition=repetition)
+                fingerprints.add(row['fingerprint'])
+                rows.append(row)
+                print(f'{case} {revision} {repetition}: {row["score"]} / {row["elapsed"]:.2f}s', flush=True)
+            if len(fingerprints) != 1:
+                raise ValueError(f'{case}: karşılaştırılan girdiler farklı.')
+    args.output.write_text(json.dumps(dict(seconds=args.seconds,results=rows),indent=2),encoding='utf-8')
+
+
+if __name__ == '__main__':
+    main()

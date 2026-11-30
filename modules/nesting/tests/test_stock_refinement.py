@@ -67,6 +67,64 @@ def test_small_blocker_relocation_removes_the_tail_plate_without_rebuilding_the_
     assert {(r.part_id,r.instance) for r in result.placements} == {(r.part_id,r.instance) for r in initial.placements}
 
 
+def competing_plate_assignments(gap=0):
+    # Full-height parts must partition as 5+3+2 and 4+2+2+2. Filling or
+    # balancing greedily leaves a third plate, and small local exchanges stall.
+    widths = (5, 4, 3, 2, 2, 2, 2)
+    scale, height = 100., 160.
+    margin, kerf = (10., .2) if gap else (0., 0.)
+    edge = margin + kerf/2
+    p = project([Part.create(str(i), box(0, 0, w*scale-gap, height)) for i, w in enumerate(widths)],
+                [Sheet('s','Plate',10*scale-gap+2*edge+(.001 if gap else 0),height+2*edge,stock=3)])
+    p.options.margin, p.options.gap, p.options.kerf = margin, gap, kerf
+    initial = seed(p, [(i, 1, 0, n, edge+x*scale, edge, 0)
+                       for i, n, x in ((0,1,0),(1,1,5),(2,2,0),(3,2,3),
+                                       (4,2,5),(5,2,7),(6,3,0))])
+    return p, initial
+
+
+@pytest.mark.parametrize('gap',[0.,3.])
+def test_beam_rebuild_compares_alternative_assignments_to_remove_a_plate(gap):
+    p, initial = competing_plate_assignments(gap)
+    before = deepcopy(asdict(initial))
+    result = refine(p, initial)
+    assert validate_result(p, result)
+    assert {r.sheet_number for r in result.placements} == {1, 2}
+    assert len(result.placements) == 7 and asdict(initial) == before
+    assert calculate(p, result)['gross_area'] == 2*p.sheets[0].width*p.sheets[0].height
+
+
+@pytest.mark.parametrize('gap',[0.,3.])
+def test_exhausted_stock_can_reassign_parts_to_complete_the_order(gap):
+    p, _ = competing_plate_assignments(gap)
+    p.sheets[0].stock = 2
+    result = refine(p)
+    assert validate_result(p, result) and not result.unplaced
+    assert {r.sheet_number for r in result.placements} == {1, 2}
+    assert len(result.placements) == 7
+
+
+def test_cancel_inside_plate_assignment_search_retains_the_verified_seed(monkeypatch):
+    p, initial = competing_plate_assignments()
+    before = deepcopy(asdict(initial))
+    stop = Event()
+    original = engine.refine_stock
+
+    def cancel_during_beam(project, plates, place, bounds, checkpoint, commit):
+        def stop_after_placement(part, sheet, previous, precise):
+            point = place(part, sheet, previous, precise)
+            if isinstance(previous, tuple) and point is not None:
+                stop.set()
+            return point
+        return original(project, plates, stop_after_placement, bounds, checkpoint, commit)
+
+    monkeypatch.setattr(engine, 'refine_stock', cancel_during_beam)
+    result = refine(p, initial, stop)
+    assert stop.is_set() and result.stopped and validate_result(p, result)
+    assert {r.sheet_number for r in result.placements} == {1, 2, 3}
+    assert len(result.placements) == 7 and asdict(initial) == before
+
+
 def test_material_area_proves_twenty_large_copies_cannot_evacuate_without_search():
     from modules.nesting.stock_refinement import refine_stock
     p = project([Part.create('Large',box(0,0,35,35),quantity=20)],

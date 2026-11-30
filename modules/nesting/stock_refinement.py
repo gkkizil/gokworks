@@ -1,17 +1,22 @@
 """Transactional finite-stock repairs around a verified Sparrow layout.
 
 Sparrow optimizes an infinite strip. These repairs optimize physical plates:
-evacuate either direction, rebuild obstructed layouts, then use smaller stock.
+complete a constrained order, evacuate plates, and find smaller stock.
 Only complete drafts are committed; the caller owns geometry and time limits.
 """
 from collections import Counter
 from dataclasses import replace
 import time
 
+from .layout_score import plate_strip_area
+from .models import Placement
 
-def refine_stock(project, plates, place, bounds, checkpoint, commit):
+
+def refine_stock(project, plates, place, bounds, checkpoint, commit, *, pending=None):
     parts = {p.id:p for p in project.parts}
     metrics = {}
+    beam_width, max_rows, allowance = {'Hızlı': (4, 24, .12), 'Dengeli': (8, 48, .4),
+                                     'Yüksek': (16, 64, .9)}[project.options.quality]
 
     def metric(row):
         if row.part_id not in metrics:
@@ -103,7 +108,64 @@ def refine_stock(project, plates, place, bounds, checkpoint, commit):
             return None
         return None
 
-    def rebuild(rows, targets):
+    def beam_rebuild(order, empty, deadline, width):
+        """Keep alternative physical plate assignments until all copies fit.
+
+        Inspired by PackingSolver's bounded irregular tree search. Each child
+        uses our existing contour placement and this repair never opens stock.
+        """
+        class YieldBeam(Exception):
+            pass
+
+        def guard():
+            checkpoint()
+            if time.monotonic() >= deadline:
+                raise YieldBeam()
+
+        def poses(rows):
+            return tuple(sorted((p.part_id, p.angle, p.x, p.y) for p in rows))
+
+        def rank(plates):
+            occupied = [p for p in plates if p[2]]
+            return (len(occupied),
+                    sum(plate_strip_area(sheet, rows, bounds) for sheet, _, rows in occupied),
+                    -sum((capacity(p) - net(p[2]))**2 for p in plates))
+
+        frontier = [tuple((s, n, ()) for s, n, _ in empty)]
+        tested = {}
+        try:
+            for old in order:
+                children = {}
+                for state in frontier:
+                    equivalent_targets = set()
+                    for index, (sheet, number, previous) in enumerate(state):
+                        guard()
+                        if not compatible(old, sheet) or net(previous) + metric(old)[1] > capacity(state[index]) + 1e-6:
+                            continue
+                        key = (sheet.id, poses(previous))
+                        if key in equivalent_targets:
+                            continue
+                        equivalent_targets.add(key)
+                        query = (old.part_id, key)
+                        if query not in tested:
+                            tested[query] = place(parts[old.part_id], sheet, previous, False)
+                        guard()
+                        point = tested[query]
+                        if point is None:
+                            continue
+                        x, y, angle = point
+                        placed = replace(old, sheet_id=sheet.id, sheet_number=number, x=x, y=y, angle=angle)
+                        child = state[:index] + ((sheet, number, (*previous, placed)),) + state[index+1:]
+                        signature = tuple(sorted((s.id, poses(rows)) for s, _, rows in child))
+                        children.setdefault(signature, child)
+                if not children:
+                    return None
+                frontier = sorted(children.values(), key=rank)[:width]
+        except YieldBeam:
+            return None
+        return list(frontier[0])
+
+    def rebuild(rows, targets, *, precise=True):
         orders = [sorted(rows,key=lambda p:(metric(p)[0],metric(p)[1]),reverse=True),
                   sorted(rows,key=lambda p:(metric(p)[2],metric(p)[0]),reverse=True)]
         unique = []; seen = set()
@@ -111,12 +173,49 @@ def refine_stock(project, plates, place, bounds, checkpoint, commit):
             key = tuple((p.part_id,p.instance) for p in order)
             if key not in seen: unique.append(order); seen.add(key)
         empty = [(s,n,[]) for s,n,_ in targets]
-        for precise in (False,True):
+        for order in unique:
+            checkpoint()
+            draft = insert(order,empty,False)
+            if draft is not None: return draft
+        if 2 <= len(targets) <= 12 and len(rows) <= max_rows:
+            deadline = time.monotonic() + allowance
+            for order in unique:
+                draft = beam_rebuild(order, empty, deadline, beam_width)
+                if draft is not None: return draft
+        if precise:
             for order in unique:
                 checkpoint()
-                draft = insert(order,empty,precise)
+                draft = insert(order,empty,True)
                 if draft is not None: return draft
         return None
+
+    if pending is not None:
+        # Group unplaced copies by their stock requirements. Their coordinates
+        # are supplied by rebuild before any draft can be published.
+        groups = {}
+        for part, instance in pending:
+            checkpoint()
+            groups.setdefault((part.material,part.thickness), []).append(
+                Placement(part.id,instance,'',0,0.,0.,0.))
+        for missing in groups.values():
+            checkpoint()
+            used = Counter(s.id for s,_,_ in plates)
+            if any(compatible(missing[0],s) and used[s.id]<s.stock for s in project.sheets):
+                continue
+            indices = [i for i,(s,_,_) in enumerate(plates) if compatible(missing[0],s)]
+            if not 2 <= len(indices) <= 12:
+                continue
+            targets = [plates[i] for i in indices]
+            pool = missing + [p for _,_,rows in targets for p in rows]
+            if len(pool)>max_rows or net(pool)>sum(capacity(p) for p in targets)+len(pool)*1e-6:
+                continue
+            draft = rebuild(pool,targets,precise=False)
+            if draft is not None:
+                replacements = dict(zip(indices,draft))
+                filled = {(p.part_id,p.instance) for p in missing}
+                pending[:] = [(p,n) for p,n in pending if (p.id,n) not in filled]
+                accept([replacements.get(i,p) for i,p in enumerate(plates)])
+        return plates,Counter(p[0].id for p in plates)
 
     failed = set()
     while len(plates)>1:

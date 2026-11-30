@@ -260,6 +260,25 @@ def nest(project, *, stop=None, progress=None, initial=None, budget=None):
                 break  # If coarse angles cannot fit, the remaining allowed angles are still tried.
         return winner
 
+    def remember(plates, pending):
+        nonlocal best
+        draft = Result(digest,[p for _,_,rows in plates for p in rows],[p.id for p,_ in pending],
+                       ENGINE,ENGINE_VERSION,0.,0,datetime.now(timezone.utc).isoformat())
+        score = layout_score(project,draft,bounds)
+        if best is None or score<best[0]:
+            validate_result(project,draft,complete=False)
+            best = (score,deepcopy(draft))
+            if progress:
+                progress(budget.percent(time.monotonic()),
+                         f'Stok iyileştirildi · {len(plates)} plaka · {len(draft.placements)} parça')
+
+    def place(part,sheet,rows,precise):
+        point = candidate(part,sheet,rows,detailed=False)
+        if point is None and precise and rows:
+            point = candidate(part,sheet,rows,detailed=True,angle_limit=16,
+                              detail_slice={'Hızlı':.05,'Dengeli':.2,'Yüksek':.6}[o.quality])
+        return point[1:] if point is not None else None
+
     def improve_seed(seed, pending):
         """Compact, fill holes, and evacuate whole plates without discarding the seed."""
         groups = {}
@@ -290,28 +309,9 @@ def nest(project, *, stop=None, progress=None, initial=None, budget=None):
                     rows.append(Placement(part.id,instance,sheet.id,number,x,y,angle)); pending.pop(index)
                 else:
                     blocked.add(part.id); index += 1
-        def remember(plates):
-            nonlocal best
-            draft = Result(digest,[p for _,_,rows in plates for p in rows],[p.id for p,_ in pending],
-                           ENGINE,ENGINE_VERSION,0.,0,datetime.now(timezone.utc).isoformat())
-            score = layout_score(project,draft,bounds)
-            if score<best[0]:
-                validate_result(project,draft,complete=False)
-                best = (score,deepcopy(draft))
-                if progress:
-                    progress(budget.percent(time.monotonic()),
-                             f'Stok iyileştirildi · {len(plates)} plaka · {len(draft.placements)} parça')
-
-        def place(part,sheet,rows,precise):
-            point = candidate(part,sheet,rows,detailed=False)
-            if point is None and precise and rows:
-                point = candidate(part,sheet,rows,detailed=True,angle_limit=16,
-                                  detail_slice={'Hızlı':.05,'Dengeli':.2,'Yüksek':.6}[o.quality])
-            return point[1:] if point is not None else None
-
         # Retain each complete improvement before starting another repair. A
         # timeout/cancel during the next draft cannot lose an already saved win.
-        remember(sheets)
+        remember(sheets,pending)
         if pending:
             # Completing demand outranks stock/strip improvements. Do not spend
             # the remaining budget rebuilding plates while copies need stock.
@@ -320,7 +320,7 @@ def nest(project, *, stop=None, progress=None, initial=None, budget=None):
                 counts[sheet.id] += 1; number = counts[sheet.id]
                 normalized.append((sheet,number,[replace(p,sheet_number=number) for p in rows]))
             return normalized,counts
-        return refine_stock(project,sheets,place,bounds,checkpoint,remember)
+        return refine_stock(project,sheets,place,bounds,checkpoint,lambda plates: remember(plates,pending))
 
     for trial in range(budget.max_attempts):
         trial_started = time.monotonic()
@@ -399,6 +399,15 @@ def nest(project, *, stop=None, progress=None, initial=None, budget=None):
                 if progress:
                     progress(budget.percent(time.monotonic()),
                              f'{len(sheets)}. plaka tamamlandı · {len(previous)} parça · {len(pending)} bekliyor')
+            if remaining and len(sheets)>=2 and trial==0:
+                # Revisit assignments when all compatible stock has already
+                # been opened, before spending budget on new whole-job orders.
+                used = {(p.part_id,p.instance) for p in placements}
+                missing = [(p,i) for p,i in order if (p.id,i) not in used]
+                sheets,counts = refine_stock(project,sheets,place,bounds,checkpoint,
+                                             lambda plates: remember(plates,missing),pending=missing)
+                placements = [p for _,_,rows in sheets for p in rows]
+                remaining = [p.id for p,_ in missing]
         except SearchEnded:
             interrupted = True
             budget_exhausted = budget.exhausted(time.monotonic())

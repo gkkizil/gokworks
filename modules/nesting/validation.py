@@ -3,10 +3,10 @@
 from collections import Counter, defaultdict
 import math
 
+from shapely import affinity
 from shapely.geometry import box
 from shapely.strtree import STRtree
 
-from modules.nesting.geometry import placed
 from modules.nesting.rotations import angle_allowed
 
 EPS = 1e-6
@@ -24,6 +24,7 @@ def validate_result(project, result, *, complete=True, stop=None):
     parts = {part.id:part for part in project.parts}
     sheets = {sheet.id:sheet for sheet in project.sheets}
     groups = defaultdict(list); counts = Counter(); instances = set(); stocks = defaultdict(set)
+    contours = {}; orientations = {}
     for p in result.placements:
         check_cancel(stop)
         if p.part_id not in parts or p.sheet_id not in sheets:
@@ -41,7 +42,14 @@ def validate_result(project, result, *, complete=True, stop=None):
             raise ValueError('Yinelenmiş veya geçersiz parça örneği.')
         instances.add((part.id, p.instance)); counts[part.id] += 1
         stocks[sheet.id].add(p.sheet_number)
-        geometry = placed(part, p)
+        # Reuse nominal rotations within this independent validation only.
+        # Each placement is still translated and checked at full precision.
+        key = (part.id, p.angle)
+        if key not in orientations:
+            if part.id not in contours:
+                contours[part.id] = part.polygon
+            orientations[key] = affinity.rotate(contours[part.id],p.angle,origin=(0,0))
+        geometry = affinity.translate(orientations[key],p.x,p.y)
         margin = project.options.margin+part.geometry_error+project.options.kerf/2
         left, bottom = margin-EPS, margin-EPS
         right, top = sheet.width-margin+EPS, sheet.height-margin+EPS

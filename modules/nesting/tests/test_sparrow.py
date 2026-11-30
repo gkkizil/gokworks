@@ -15,6 +15,7 @@ from shapely.geometry import box, Point, MultiPolygon, Polygon
 from modules.nesting import sparrow
 from modules.nesting.accounting import calculate
 from modules.nesting.dxf_export import export_dxf
+from modules.nesting.geometry import placed
 from modules.nesting.materials import new_project
 from modules.nesting.models import Part, Sheet, uid
 from modules.nesting.sparrow import nest
@@ -51,6 +52,35 @@ def test_multiple_finite_plates_and_exhausted_stock_are_explicit():
     assert len(r.placements)==2 and len(r.unplaced)==3
     assert {x.sheet_number for x in r.placements}=={1,2}
     with pytest.raises(ValueError,match='yerleşmedi'): validate_result(p,r)
+
+
+@pytest.mark.parametrize('transposed',[False,True])
+def test_native_clearance_combines_only_the_two_involved_part_errors(transposed):
+    plate_size = (29, 104) if transposed else (104, 29)
+    part_size = (20, 45) if transposed else (45, 20)
+    geometry = box(0, 0, *part_size)
+    p = project(geometry, quantity=1, width=plate_size[0], height=plate_size[1])
+    p.parts[0].curve_tolerance = 2.25
+    p.parts[0].endpoint_error = .75
+    p.parts.append(Part.create('Straight', geometry))
+    p.options.rotation = False
+    p.options.margin = 1
+    p.options.seconds = 6
+    p.sheets[0].stock = 1
+    before = deepcopy(asdict(p))
+
+    result = nest(p)
+    assert validate_result(p,result) and len(result.placements) == 2
+    assert {r.sheet_number for r in result.placements} == {1}
+    contours = []
+    for r in result.placements:
+        part = p.part(r.part_id)
+        contour = placed(part, r)
+        edge = p.options.margin + p.options.kerf/2 + part.geometry_error
+        assert box(edge,edge,plate_size[0]-edge,plate_size[1]-edge).covers(contour)
+        contours.append(contour)
+    assert contours[0].distance(contours[1]) >= 6
+    assert asdict(p) == before
 
 
 @pytest.mark.parametrize('quantity',[1,3])

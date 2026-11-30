@@ -1,0 +1,21 @@
+# Nesting karşılaştırması
+
+`packaging/benchmark_nesting.py` aynı siparişi iki kaynak sürümünde aynı stok, dönüş, aralık ve süre ayarlarıyla çalıştırır. Sürümlerin çalıştırma sırası her ikinci turda ters çevrilir. Her sonuçta eksik parça hesabı, parça aralıkları, sac kenar payı, dönüşler ve stok adedi kontrol edilir.
+
+| Örnek | Ölçülen davranış |
+| --- | --- |
+| `repair` | Üç levhaya dağılmış doğrulanmış bir planın tekrar yerleştirilmesi |
+| `stock-limit` | Yedi parçanın iki levhalık stokla tamamlanması |
+| `native-clearance` | Farklı geometri toleranslarına sahip iki parçanın Sparrow aşamasındaki yerleşimi |
+| `example` | Depodaki örnek siparişin tüm çözüm hattından geçirilmesi |
+| `gardeyn0`, `gardeyn1`, `gardeyn4`, `gardeyn7` | 50–160 parçalık düzensiz işlerin fiziksel levhalarda çözülmesi |
+
+Dört halka açık örneğin JSON dosyaları, [ESICUP veri setinin sabit revizyonundan](https://github.com/ESICUP/datasets/tree/9131270c2ca7db6b40782cd286097c5dddda5d6a/2d_irregular/gardeyn) alınabilir. Program konturları orantılı olarak en çok 1.500 mm şerit yüksekliğine ölçekler ve genişliği yüksekliğin iki katı olan levhalar kullanır. Bu fiziksel levha uyarlamasında 10 mm kenar payı, 3 mm parça aralığı ve 0,2 mm kerf kullanılır. Verilerin SHA-256 değerleri çıktı dosyasına yazılır.
+
+```powershell
+python packaging/benchmark_nesting.py --baseline ../gokworks-nesting-baseline --datasets ../gokworks-nesting-public --seconds 6 --repeat 3 --output nesting-benchmark.json
+```
+
+Çıktıdaki puan sırasıyla yerleşmeyen parça adedini, kullanılan levha adedini, kullanılan levhaların toplam alanını ve kenardan ayrılabilen dikdörtgen şerit hesabında kaplanan alanı verir. Son ölçüt kullanılabilir artık alan için bir tahmindir. Süre sınırı ve ölçülen çalışma süresi ayrı alanlardadır.
+
+Levha tekrar yerleştirmesinde birden çok geçerli aday tutma fikri [PackingSolver ağaç aramasından](https://fontanf.github.io/packingsolver/internals/irregular/tree_search.html) alınmıştır. Her aday GOKWORKS konturlarıyla oluşturulur. İlk yerleşim için [Sparrow](https://github.com/JeroenGar/sparrow) ve yerel çakışma denetimi için Sparrow’un [jagua-rs](https://github.com/JeroenGar/jagua-rs) altyapısı kullanılır.
