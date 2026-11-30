@@ -200,6 +200,8 @@ def test_opening_details_keeps_the_result_on_the_same_page(page, qtbot):
     assert page.tabs.currentIndex() == 1 and page.phase_table.isVisible()
     assert page.quick.output_panel.isVisible()
     assert page.quick.ready and page.pdf_button.isEnabled()
+    page.quick.detail_button.click()
+    assert not page.details.is_expanded() and page.quick.workspace.verticalScrollBar().value() == 0
 
 
 def test_advanced_settings_preserve_values_and_reveal_invalid_field(page):

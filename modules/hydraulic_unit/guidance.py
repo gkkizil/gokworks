@@ -10,7 +10,7 @@ ADVANCED = {
 }
 SECTION_HELP = {
     'pump': 'Önce pompa tipini, devir başına hacmi ve devri seçin. Verimler ve kaçak bilgileri gelişmiş ayarlardadır.',
-    'project': 'Otomatik seçim için elle girilen ayarları boş bırakın. Öneriler sağdaki özette görünür.',
+    'project': 'Otomatik seçim için alanları boş bırakın. Önerilen motoru ve valf ayarını Sonuçlar bölümünde görebilirsiniz.',
     'pipe': 'Bu hesap bir hattı inceler. Borunun iç çapını kullanın; dış çap veya diş ölçüsü değildir.',
     'oil': 'Hazır yağ eğrileri örnektir. Yağ sınıfı değişince “Örnek yağ verilerini kullan” düğmesiyle eğriyi de güncelleyin.',
     'thermal': 'Denge sıcaklığı soğutucusuz, basitleştirilmiş tahmindir; sistemin gerçekten o sıcaklıkta çalışacağını göstermez.',

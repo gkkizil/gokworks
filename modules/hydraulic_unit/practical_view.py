@@ -216,7 +216,8 @@ class PracticalView(QWidget):
         output.addStretch(1); split.box.addWidget(result, 5)
         box.addWidget(split); self.workspace = scroll(body); outer.addWidget(self.workspace, 1)
         footer = QHBoxLayout(); footer.setSpacing(16); footer.addWidget(self.draft_note,1)
-        footer.addWidget(button('Proje ayrıntıları', lambda: owner.open_detailed(owner.tabs.currentIndex())))
+        self.detail_button = button('Proje ayrıntıları', self.toggle_details)
+        footer.addWidget(self.detail_button)
         footer.addWidget(self.calculate_button); outer.addLayout(footer)
         self.body = box
         for key in self.inputs:
@@ -229,12 +230,20 @@ class PracticalView(QWidget):
     def attach_details(self, details):
         self.detail_section = Disclosure('Proje ayrıntıları ve hesap dökümü', details)
         self.body.addWidget(self.detail_section)
-        self.detail_section.expandedChanged.connect(self.schedule_detail_scroll)
+        self.detail_section.expandedChanged.connect(self.details_changed)
         return self.detail_section
 
-    def schedule_detail_scroll(self, expanded):
+    def details_changed(self, expanded):
+        self.detail_button.setText('Ayrıntıları kapat' if expanded else 'Proje ayrıntıları')
         if expanded:
             self.reveal_details()
+
+    def toggle_details(self):
+        if self.detail_section.is_expanded():
+            self.detail_section.set_expanded(False)
+            self.workspace.verticalScrollBar().setValue(0)
+        else:
+            self.owner.open_detailed(self.owner.tabs.currentIndex())
 
     def reveal_details(self):
         # The responsive grid and its scroll bar settle on the next layout pass.
