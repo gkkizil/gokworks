@@ -9,10 +9,9 @@ import re
 
 from modules.dxf_dwg import exporter as sw
 from solidworks.connection import connect_to_solidworks
-from modules.naming import native
+from modules.naming import CAD_TYPES, native
 
 pythoncom, win32com = sw.pythoncom, sw.win32com
-CAD_TYPES = {'.sldprt': 'Parça', '.sldasm': 'Montaj', '.slddrw': 'Teknik resim'}
 REPORT_NAME = 'GOKWORKS-isimlendirme.json'
 # Both documented interfaces are dual (derive from IDispatch). Preserve the
 # requested interface pointer instead of asking the object for its default

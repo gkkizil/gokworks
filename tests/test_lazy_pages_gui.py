@@ -51,12 +51,13 @@ from gui_qt.app import create_application, MainWindow
 app = create_application([])
 w = MainWindow(Path(sys.argv[1]))
 w.show()
-for mode in ('dxf_dwg', 'bom'):
+for mode in ('dxf_dwg', 'bom', 'naming'):
     w.navigate(mode)
     app.processEvents()
     assert w.stack.currentWidget() is w.pages[mode]
     loaded = [name for name in (
-        'pythoncom', 'modules.dxf_dwg.preview.solidworks', 'modules.bom.exporter') if name in sys.modules]
+        'pythoncom', 'modules.dxf_dwg.preview.solidworks', 'modules.bom.exporter',
+        'modules.naming.exporter', 'modules.naming.hierarchy') if name in sys.modules]
     assert not loaded, (mode, loaded)
 w.close()
 app.processEvents()

@@ -535,7 +535,7 @@ def test_naming_plan_filesystem_checks_are_off_gui_thread(window, qtbot, tmp_pat
         calls.append(threading.get_ident())
         release.wait(2)
         return validate_destination(*args)
-    with patch('modules.naming.ui.engine.validate_destination',side_effect=delayed):
+    with patch('modules.naming.exporter.validate_destination',side_effect=delayed):
         page.load_snapshot(snapshot)
         qtbot.waitUntil(lambda: bool(calls))
         window.navigate('bolt')

@@ -7,8 +7,7 @@ from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (QHBoxLayout, QComboBox, QTreeView, QInputDialog, QLineEdit,
                               QVBoxLayout, QWidget, QToolButton, QMenu, QHeaderView)
 
-from modules.naming import exporter as engine
-from modules.naming.hierarchy import document_rows
+from modules.naming import CAD_TYPES
 from gui_qt import services
 from gui_qt.models import TreeModel, FilterProxy, Column
 from gui_qt.components import (BasePage, ValueForm, Disclosure, label, button, separator,
@@ -22,6 +21,12 @@ def flat_pane(right_margin=0):
     widget = QWidget(); layout = QVBoxLayout(widget)
     layout.setContentsMargins(0, 0, right_margin, 0); layout.setSpacing(SPACING['m'])
     return widget, layout
+
+
+def run_pack_and_go(sink, stop, **options):
+    from .exporter import worker
+
+    return worker(sink, stop, **options)
 
 
 # Typing a prefix letter by letter must not rebuild the plan after every key: wait until the
@@ -229,7 +234,7 @@ class NamingPage(BasePage):
                 self.assemblies.setFocus()
                 return self.set_status('Kaynak montaj listesinden işlenecek montajı seçin.',True)
             return self.discover()
-        if source and PureWindowsPath(source).suffix.lower() not in engine.CAD_TYPES:
+        if source and PureWindowsPath(source).suffix.lower() not in CAD_TYPES:
             return self.set_status('Geçerli bir SolidWorks montaj, parça veya teknik resim dosyası seçin.', True)
         active = self.use_active
         # A failed re-scan (especially a different active assembly) cannot leave
@@ -244,7 +249,7 @@ class NamingPage(BasePage):
         self.last_error = ''
         self.model.replace([])
         self.plan_message.setText('Montaj dosyaları ve teknik resim referansları okunuyor…')
-        self.jobs.start(self, lambda sink, stop: engine.worker(sink, stop, operation='scan',
+        self.jobs.start(self, lambda sink, stop: run_pack_and_go(sink, stop, operation='scan',
                         source_path=source, require_assembly=active))
         self.set_status('Montaj dosyaları ve teknik resim referansları okunuyor…')
 
@@ -275,6 +280,9 @@ class NamingPage(BasePage):
     @staticmethod
     def prepare_plan(snapshot, values, overrides, signature, sink, stop):
         """Filesystem validation and potentially large plans never run on GUI thread."""
+        from . import exporter as engine
+        from .hierarchy import document_rows
+
         rows, entries = [], ()
         try:
             # A bad output folder must not hide a successfully scanned assembly.
@@ -325,11 +333,13 @@ class NamingPage(BasePage):
         stem = PureWindowsPath(row['new_name']).stem
         value, ok = QInputDialog.getText(self, 'Yeni dosya adı', 'Yeni ad (uzantısız):', text=stem)
         if ok:
+            from .exporter import path_key, valid_stem
+
             try:
-                value = engine.valid_stem(value)
+                value = valid_stem(value)
             except ValueError as error:
                 return self.set_status(error, True)
-            self.overrides[engine.path_key(row['source'])] = value
+            self.overrides[path_key(row['source'])] = value
             self.update_preview()
 
     def reset_overrides(self):
@@ -346,7 +356,7 @@ class NamingPage(BasePage):
         if not self.valid_plan:
             return self.set_status(self.last_error or 'Önce geçerli bir isimlendirme planı oluşturun.', True)
         snapshot, entries, destination = self.snapshot, self.entries, self.destination.text()
-        self.jobs.start(self, lambda sink, stop: engine.worker(sink, stop, operation='save',
+        self.jobs.start(self, lambda sink, stop: run_pack_and_go(sink, stop, operation='save',
                         snapshot=snapshot, entries=entries, destination=destination))
         self.set_status('Yeni montaj paketi oluşturuluyor…')
 
