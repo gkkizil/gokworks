@@ -200,8 +200,8 @@ class HydraulicPage(BasePage):
         serialization.save(self.project_with_edits(), path)
 
     def restore_recovery(self, path):
-        self.load_path(path)
-        self.path = None
+        project = serialization.load(path)
+        self._apply_loaded_project(project, None)
         from gui_qt.projects import mark_recovered; mark_recovered(self)
         self.set_status('Önceki oturumdan kurtarılan hidrolik proje açıldı; henüz kaydedilmedi.', tone='warning')
     quiet_cancel_on_close = True
@@ -501,6 +501,7 @@ class HydraulicPage(BasePage):
             widget.setChecked(bool(value))
         elif unit == 'list':
             widget.setText('; '.join(fmt(v) for v in value))
+            widget._shown = (widget.text(), value)
         elif unit == 'text':
             widget.setText(str(value))
         else:
@@ -618,15 +619,15 @@ class HydraulicPage(BasePage):
             return widget.isChecked()
         if unit == 'text':
             return widget.text()
+        shown = getattr(widget, '_shown', None)
+        if shown is not None and shown[0] == widget.text():
+            return shown[1]
         if unit == 'list':
             parts = [part for part in widget.text().replace(',', '.').split(';') if part.strip()]
             try:
                 return tuple(float(part) for part in parts)
             except ValueError:
                 raise InputError(key, 'ζ değerlerini noktalı virgülle ayırın (ör. 1; 0,5).') from None
-        shown = getattr(widget, '_shown', None)
-        if shown is not None and shown[0] == widget.text():
-            return shown[1]
         try:
             value = parse(widget.text())
         except ValueError:
@@ -1120,10 +1121,14 @@ class HydraulicPage(BasePage):
             project = serialization.load(path)
         except (OSError, ValueError) as error:
             self.set_status(f'Proje açılamadı: {error}', True); return
-        self.project, self.path = project, Path(path)
+        self._apply_loaded_project(project, Path(path))
+        self.mark_project_saved()
+        self.set_status(f'Proje açıldı: {self.path.name}')
+
+    def _apply_loaded_project(self, project, path):
+        self.project, self.path = project, path
         self.quick.fresh = False
-        self.populate(); self.recalculate(); self.mark_project_saved()
-        self.set_status(f'Proje açıldı: {Path(path).name}')
+        self.populate(); self.recalculate()
 
     def save_project(self):
         if self.edited or self.quick.pending:
