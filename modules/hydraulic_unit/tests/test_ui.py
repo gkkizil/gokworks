@@ -24,7 +24,8 @@ def page(qtbot, tmp_path):
     create_application([])
     context = SimpleNamespace(settings=SettingsStore(tmp_path / 'settings.json'), jobs=JobManager(), appearance='dark')
     page = HydraulicPage(context); qtbot.addWidget(page); page.resize(1400, 900); page.show(); qtbot.wait(10)
-    page.open_detailed()  # mevcut ayrıntılı ekran regresyonları; kolay giriş ayrı test edilir
+    page.load_path(EXAMPLE)
+    page.open_detailed()
     yield page
     page.cancel_pdf(); page.settings.flush()
 
@@ -36,10 +37,10 @@ def example(page):
     return page
 
 
-def test_seven_tabs_and_default_project_is_calculated(page):
+def test_project_details_grouped_by_topic_with_an_up_to_date_result(page):
     assert [page.tabs.tabText(i) for i in range(page.tabs.count())] == [
-        'Silindirler', 'Çevrim', 'Pompa / motor', 'Hat / yağ', 'Tank / ısı',
-        'Akümülatör', 'Rapor']
+        'Silindirler', 'Hareket sırası', 'Pompa / motor', 'Hat / yağ', 'Tank / ısı',
+        'Akümülatör', 'Hesap dökümü']
     assert page.result is not None and page.summary_table.rowCount() > 0
     assert page.excel_button.isEnabled() and page.json_button.isEnabled() and page.pdf_button.isEnabled()
 
@@ -60,6 +61,8 @@ def test_charts_are_step_series_over_the_cycle(example):
     for key, chart in example.charts.items():
         assert len(chart.points) == len(phases), key
     assert sum(d for d, _ in example.charts['pressure'].points) == pytest.approx(example.result.cycle['duration'], rel=1e-6)
+    assert example.motion_chart.segments[0][:4] == (
+        phases[0].name, phases[0].duration, phases[0].start_position * 1000, phases[0].end_position * 1000)
 
 
 def test_invalid_field_is_marked_and_results_and_reports_are_cleared(page, qtbot):
@@ -150,12 +153,13 @@ def test_pdf_job_finishes(example, tmp_path, monkeypatch, qtbot):
     assert target.is_file() and target.stat().st_size > 0
 
 
-def test_display_units_change_only_the_result_table(example):
+def test_display_units_change_results_and_charts_without_changing_si(example):
     metric = [example.rows_table.item(r, 2).text() for r in range(example.rows_table.rowCount())]
     pressure = example.result.cycle['max_pressure']
     example.units.setCurrentIndex(example.units.findData('us')); example.recalculate()
     us = [example.rows_table.item(r, 2).text() for r in range(example.rows_table.rowCount())]
     assert metric != us and example.result.cycle['max_pressure'] == pressure
+    assert example.charts['pressure'].unit == 'psi' and example.charts['flow'].unit == 'gpm'
 
 
 def test_theme_change_redraws_without_losing_result(example):
@@ -178,15 +182,26 @@ def test_page_opens_from_main_window(qtbot, tmp_path, monkeypatch):
     assert isinstance(window.pages['hydraulic_unit'], HydraulicPage)
 
 
-def test_step_help_and_next_previous_buttons(page,qtbot):
-    from PySide6.QtCore import Qt
-    assert '1/7' in page.step_title.text() and 'Piston' in page.step_help.text()
-    assert not page.previous_button.isEnabled()
-    qtbot.mouseClick(page.next_button,Qt.LeftButton)
-    assert page.tabs.currentIndex() == 1 and '2/7' in page.step_title.text()
-    assert 'Her satır' in page.step_help.text()
-    page.tabs.setCurrentIndex(6)
-    assert not page.next_button.isEnabled() and 'PDF' in page.step_help.text()
+def test_opening_details_keeps_the_result_on_the_same_page(page, qtbot):
+    from PySide6.QtCore import QPoint
+
+    page.resize(790, 640)
+    page.details.set_expanded(False)
+    assert page.quick.output_panel.isVisible()
+    qtbot.mouseClick(page.details.toggle, Qt.LeftButton)
+    assert page.details.is_expanded()
+    page.quick.open_plan()
+    viewport = page.quick.workspace.viewport()
+    def details_are_in_view():
+        y = page.tabs.mapTo(viewport, QPoint()).y()
+        scrollbar = page.quick.workspace.verticalScrollBar()
+        assert 0 <= y < viewport.height() // 2, (y, viewport.height(), scrollbar.value(), scrollbar.maximum())
+    qtbot.waitUntil(details_are_in_view)
+    assert page.tabs.currentIndex() == 1 and page.phase_table.isVisible()
+    assert page.quick.output_panel.isVisible()
+    assert page.quick.ready and page.pdf_button.isEnabled()
+    page.quick.detail_button.click()
+    assert not page.details.is_expanded() and page.quick.workspace.verticalScrollBar().value() == 0
 
 
 def test_advanced_settings_preserve_values_and_reveal_invalid_field(page):

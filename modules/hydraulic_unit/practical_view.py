@@ -11,10 +11,10 @@ from gui_qt.components import set_style_sheet
 from gui_qt.components import Disclosure, button, label, scroll
 from gui_qt.theme import COLORS
 from .beginner import FORCE_FACTORS
-from .beginner_view import CylinderDiagram, IssueRow, PLAIN_ISSUES, Responsive, ResultCard, panel, polish, show, text_number
+from .view_parts import (CylinderDiagram, IssueRow, SECTION_FOR_NODE, PLAIN_ISSUES, Responsive, ResultCard,
+                            panel, polish, schematic_nodes, show, text_number)
 from .core.validation import InputError
 from .practical import PracticalInputs, TITLES, practical_project, practical_values
-from .presentation import result_rows
 from .schematic import UnitSchematic
 
 
@@ -117,24 +117,21 @@ class Metric(ResultCard):
 class PracticalView(QWidget):
     def __init__(self, owner, parent=None):
         super().__init__(parent); self.owner = owner; self.inputs = {}; self.pending = False; self.ready = False
-        self.allowed = False; self._force_unit = 'tonf'
+        self.allowed = False; self.motion_pending = False; self._force_unit = 'tonf'
         self.reveal_timer = QTimer(self); self.reveal_timer.setSingleShot(True)
         self.reveal_timer.timeout.connect(self.reveal_result)
-        self.fresh = not owner.settings.get('hydraulic_unit_project')
+        self.details_timer = QTimer(self); self.details_timer.setSingleShot(True)
+        self.details_timer.setInterval(32)
+        self.details_timer.timeout.connect(self.scroll_to_details)
+        self.fresh = False
         outer = QVBoxLayout(self); outer.setContentsMargins(0, 0, 0, 0); outer.setSpacing(8)
-        head = QHBoxLayout(); head.setSpacing(12)
-        words = QVBoxLayout(); words.setSpacing(1)
-        words.addWidget(label('Ölçüleri girin. Hareketi tarif edin. Ünite ihtiyacını görün.', 'section'))
-        words.addWidget(label('Tek silindir: mil dışarı çıkar, isterseniz uçta bekler ve aynı mesafeyi geri döner.', 'muted'))
-        head.addLayout(words, 1)
         self.chip = label('Taslak', 'muted', wrap=False); self.chip.setProperty('chip', True)
-        self.chip.setAccessibleName('Hesap durumu'); head.addWidget(self.chip, 0, Qt.AlignTop)
-        outer.addLayout(head)
+        self.chip.setAccessibleName('Hesap durumu')
         body = QWidget(); box = QVBoxLayout(body); box.setContentsMargins(2, 2, 8, 4)
         self.existing, existing = panel()
         self.existing_note = label('', 'muted'); existing.addWidget(self.existing_note)
         actions = QHBoxLayout()
-        actions.addWidget(button('Mevcut hareket planını aç', self.open_plan))
+        actions.addWidget(button('Hareket sırasını düzenle', self.open_plan))
         self.new_button = button('Yeni basit çevrim oluştur', self.start_new)
         actions.addWidget(self.new_button); actions.addStretch(1); existing.addLayout(actions)
         box.addWidget(self.existing)
@@ -142,7 +139,7 @@ class PracticalView(QWidget):
         self.form = QWidget(); form = QVBoxLayout(self.form); form.setContentsMargins(0, 0, 0, 0); form.setSpacing(12)
         self.form.setMinimumWidth(330)
         sizes, contents = panel(); contents.setSpacing(10)
-        contents.addLayout(self.card_head('1', 'Silindirin ölçüleri', 'Etiketten veya teknik resimden; milimetre.'))
+        contents.addLayout(self.card_head('Silindirin ölçüleri', 'Ölçüleri etiketten veya teknik resimden alın.'))
         grid = Reflow(170, 12, 3)
         for key, title, hint, example in (
                 ('bore', 'Silindirin iç çapı', 'Etiketteki piston çapı (ØD); gövdenin dışı değil.', '63'),
@@ -154,7 +151,7 @@ class PracticalView(QWidget):
         contents.addWidget(Disclosure('Bu ölçüler silindirin neresinde?', self.diagram))
         form.addWidget(sizes)
         motions, contents = panel(); contents.setSpacing(10)
-        top = self.card_head('2', 'Nasıl çalışsın?', 'İleri gider, isterseniz bekler, aynı yoldan döner.')
+        top = self.card_head('Kuvvet ve süre', 'Silindir ileri gider, isterseniz bekler ve aynı yoldan döner.')
         self.force_unit = QComboBox(); self.force_unit.addItem('Ton-kuvvet', 'tonf'); self.force_unit.addItem('kN', 'kN')
         self.force_unit.setAccessibleName('Pratik hesap kuvvet birimi')
         self.force_unit.setToolTip('İtme kuvvetini hangi birimle biliyorsunuz?')
@@ -171,7 +168,7 @@ class PracticalView(QWidget):
                                'Yüksüz dönüş için 0. Dönüşte direnç varsa gereken kuvveti girin.', '0'))
         e.addWidget(label('Ton-kuvvet bir kuvvettir; yükün ton cinsinden kütlesiyle her mekanizmada aynı değildir. '
                           'Sürtünme, eğim ve mekanizma oranı gereken kuvveti değiştirir.', 'muted'))
-        self.return_section = Disclosure('Geri dönüşte yük varsa / kuvvet birimi hakkında', extra)
+        self.return_section = Disclosure('Geri dönüş kuvveti ve kuvvet birimi', extra)
         contents.addWidget(self.return_section)
         self.return_note = label('', 'muted'); contents.addWidget(self.return_note)
         self.auto_pump = QCheckBox('Pompayı bu harekete göre boyutlandır')
@@ -179,6 +176,8 @@ class PracticalView(QWidget):
         contents.addWidget(self.auto_pump)
         form.addWidget(motions)
         self.error = label('', 'error'); self.error.setTextFormat(Qt.PlainText); self.error.hide(); form.addWidget(self.error)
+        self.error_link = button('Düzeltilecek ayarı aç', owner.focus_first_problem, flat=True)
+        self.error_link.hide()
         self.calculate_button = button('Ünite ihtiyacını hesapla', self.calculate, primary=True)
         self.calculate_button.setMinimumHeight(38)
         self.draft_note = label('', 'muted'); form.addStretch(1)
@@ -186,7 +185,8 @@ class PracticalView(QWidget):
         result, output = panel(); output.setSpacing(10)
         self.output_panel = result
         head = QHBoxLayout(); head.setSpacing(8)
-        head.addWidget(label('Hangi ünite gerekir?', 'section'), 1)
+        head.addWidget(label('Sonuçlar', 'section'), 1)
+        head.addWidget(self.chip, 0, Qt.AlignTop)
         self.report_row = QWidget(); reports = QHBoxLayout(self.report_row); reports.setContentsMargins(0, 0, 0, 0); reports.setSpacing(6)
         self.pdf_button = button('PDF raporu…', owner.export_pdf)
         self.excel_button = button('Excel…', lambda: owner.export('excel'))
@@ -194,6 +194,7 @@ class PracticalView(QWidget):
         reports.addWidget(self.pdf_button); reports.addWidget(self.excel_button); reports.addWidget(self.cancel_pdf_button)
         head.addWidget(self.report_row, 0, Qt.AlignTop); output.addLayout(head)
         self.state = label('Ölçüleri ve hareket sürelerini girip hesaplayın.', 'muted'); output.addWidget(self.state)
+        output.addWidget(self.error_link, 0, Qt.AlignLeft)
         self.cycle = label('', 'muted'); output.addWidget(self.cycle)
         self.metrics = Reflow(176, 10, 4, (4, 2, 1)); self.cards = {}
         for key, title in (('motor', 'ELEKTRİK MOTORU'), ('pump', 'YAĞ POMPASI'), ('pressure', 'ÇALIŞMA BASINCI'), ('tank', 'YAĞ TANKI')):
@@ -205,24 +206,56 @@ class PracticalView(QWidget):
         self.schematic = UnitSchematic(owner.context.appearance)
         self.schematic.nodeClicked.connect(self.open_node); output.addWidget(self.schematic)
         self.technical = label('', 'muted'); self.technical.setTextFormat(Qt.PlainText)
-        output.addWidget(Disclosure('Basınç, soğutma ve diğer hesap ayrıntıları', self.technical))
+        self.technical_section = Disclosure('Basınç, soğutma ve diğer hesap ayrıntıları', self.technical)
+        self.technical_section.hide()
+        output.addWidget(self.technical_section)
         self.status = label('', 'muted'); self.status.setTextFormat(Qt.PlainText); output.addWidget(self.status)
-        output.addWidget(button('Hareket planı ve tüm sonuçlar →', self.open_plan, flat=True))
+        self.calculation_report = button('Hesap dökümünü aç', lambda: owner.open_detailed(6), flat=True)
+        self.calculation_report.hide()
+        output.addWidget(self.calculation_report, 0, Qt.AlignLeft)
         output.addStretch(1); split.box.addWidget(result, 5)
         box.addWidget(split); self.workspace = scroll(body); outer.addWidget(self.workspace, 1)
         footer = QHBoxLayout(); footer.setSpacing(16); footer.addWidget(self.draft_note,1)
+        self.detail_button = button('Proje ayrıntıları', self.toggle_details)
+        footer.addWidget(self.detail_button)
         footer.addWidget(self.calculate_button); outer.addLayout(footer)
+        self.body = box
         for key in self.inputs:
             self.inputs[key].textEdited.connect(self.mark_pending)
             self.inputs[key].returnPressed.connect(self.calculate)
-        self.auto_pump.toggled.connect(self.mark_pending)
+        self.auto_pump.toggled.connect(lambda: self.mark_pending(motion=False))
         self.force_unit.currentIndexChanged.connect(self.change_force_unit)
         self.clear_result()
 
-    def card_head(self, number, title, hint):
+    def attach_details(self, details):
+        self.detail_section = Disclosure('Proje ayrıntıları ve hesap dökümü', details)
+        self.body.addWidget(self.detail_section)
+        self.detail_section.expandedChanged.connect(self.details_changed)
+        return self.detail_section
+
+    def details_changed(self, expanded):
+        self.detail_button.setText('Ayrıntıları kapat' if expanded else 'Proje ayrıntıları')
+        if expanded:
+            self.reveal_details()
+
+    def toggle_details(self):
+        if self.detail_section.is_expanded():
+            self.detail_section.set_expanded(False)
+            self.workspace.verticalScrollBar().setValue(0)
+        else:
+            self.owner.open_detailed(self.owner.tabs.currentIndex())
+
+    def reveal_details(self):
+        # The responsive grid and its scroll bar settle on the next layout pass.
+        self.details_timer.start()
+
+    def scroll_to_details(self):
+        if self.detail_section.is_expanded():
+            top = self.detail_section.mapTo(self.workspace.widget(), QPoint()).y()
+            self.workspace.verticalScrollBar().setValue(top)
+
+    def card_head(self, title, hint):
         row = QHBoxLayout(); row.setSpacing(10)
-        badge = label(number, None, wrap=False); badge.setProperty('stepBadge', True); badge.setAlignment(Qt.AlignCenter)
-        badge.setFixedSize(26, 26); row.addWidget(badge, 0, Qt.AlignTop)
         words = QVBoxLayout(); words.setSpacing(0)
         words.addWidget(label(title, 'section')); words.addWidget(label(hint, 'muted')); row.addLayout(words, 1)
         return row
@@ -257,14 +290,14 @@ class PracticalView(QWidget):
         except ValueError:
             raise InputError('practical.' + key, TITLES[key] + ': bir sayı girin; örneğin 63 veya 2,5.') from None
 
-    def populate(self, project):
+    def populate(self, project, *, reset_pump=True):
         values = practical_values(project)
         canonical = values is not None
         self.allowed = values is not None or (self.fresh and len(project.cylinders) == 1)
         self.existing.setVisible(not self.allowed)
         self.new_button.setVisible(len(project.cylinders) == 1)
-        self.existing_note.setText('Bu projenin özel bir hareket planı var. Basit forma indirgenmedi; verileriniz korunuyor. '
-                                   'Mevcut planı açabilir veya yeni bir ileri–geri çevrim oluşturabilirsiniz.')
+        self.existing_note.setText('Bu projede özel bir hareket sırası var. Her hareketin yolunu, süresini ve kuvvetini '
+                                   'Hareket sırası bölümünde düzenleyebilirsiniz.')
         if len(project.cylinders) > 1:
             self.existing_note.setText('Bu projede birden fazla silindir var. Verileriniz korunuyor; mevcut hareket planını açın.')
         if values is None:
@@ -277,11 +310,10 @@ class PracticalView(QWidget):
             if key in ('force','return_force'):
                 phase = project.phases[0 if key=='force' else -1] if canonical else None
                 self.inputs[key]._si_force = phase.force if phase is not None else value * FORCE_FACTORS[self._force_unit]
-        self.form.setEnabled(self.allowed); self.pending = False; self.ready = False
-        self.auto_pump.blockSignals(True); self.auto_pump.setChecked(self.fresh); self.auto_pump.blockSignals(False)
-        self.draft_note.setText('Örnek başlangıç değerleri; kendi ölçü ve sürelerinizle değiştirin. '
-                                'Hesapla düğmesi basit ileri–geri çevrimi oluşturur.' if values and self.fresh else
-                                'Ölçü değişirse ileri ve geri hareket de yeni strokun tamamını kullanır.')
+        self.form.setVisible(self.allowed); self.pending = False; self.motion_pending = False; self.ready = False
+        if reset_pump:
+            self.auto_pump.blockSignals(True); self.auto_pump.setChecked(self.fresh); self.auto_pump.blockSignals(False)
+        self.draft_note.setText('Örnek değerler gösteriliyor. Kendi ölçülerinizi ve sürelerinizi girin.' if self.fresh else '')
         self.update_diagram(); self.clear_result()
         self.state.setText('Ölçüleri ve hareket sürelerini girip hesaplayın.' if self.allowed else
                            'Mevcut özel planınız korunuyor; basit hesap henüz oluşturulmadı.')
@@ -289,14 +321,14 @@ class PracticalView(QWidget):
         self.set_chip('muted', 'Örnek değerler' if self.fresh else 'Hesaplanmadı')
 
     def start_new(self):
-        self.allowed = True; self.form.setEnabled(True); self.existing.hide(); self.fresh = False
+        self.allowed = True; self.form.show(); self.existing.hide(); self.fresh = False
         self.auto_pump.setChecked(True)
         self.draft_note.setText('Hesapla dediğinizde mevcut hareketlerin yerine bu ileri–geri çevrim yazılır. '
                                 'Diğer teknik ayarlar korunur.')
         self.mark_pending()
 
     def read_project(self, base):
-        if not self.pending or not self.allowed:
+        if not self.motion_pending or not self.allowed:
             return base
         values = PracticalInputs(**{key: self.number(key) for key in TITLES}, force_unit=self._force_unit)
         project = practical_project(base, values)
@@ -311,16 +343,21 @@ class PracticalView(QWidget):
         return replace(project,cylinders=(cylinder,),phases=tuple(
             replace(p,stroke=cylinder.stroke,force=loads.get(p.kind,p.force)) for p in project.phases))
 
-    def mark_pending(self, *args):
-        self.pending = True; self.ready = False; self.error.hide()
+    def mark_pending(self, *args, motion=True):
+        self.pending = True
+        self.motion_pending |= motion
+        self.invalidate_result()
+        self.owner.result = None; self.owner.timer.stop(); self.owner.refresh_actions(); self.update_diagram()
+
+    def invalidate_result(self):
+        self.ready = False; self.error.hide(); self.error_link.hide()
         for edit in self.inputs.values():edit.setProperty('invalid', False); polish(edit)
         self.clear_result(); self.state.setText('Bilgiler değişti. Sonucu görmek için hesaplayın.'); self.set_chip('muted', 'Değişti · hesaplayın')
         self.state.setProperty('role','muted'); polish(self.state); self.status.clear()
-        self.owner.result = None; self.owner.timer.stop(); self.owner.refresh_actions(); self.update_diagram()
 
     def calculate(self):
-        if not self.allowed or self.owner.busy or self.owner.pdf_job is not None:return
-        self.pending = True
+        if self.owner.busy or self.owner.pdf_job is not None:return
+        self.pending = self.allowed and (self.pending or self.fresh)
         self.owner.recalculate()
         if self.ready:self.reveal_timer.start(0)
 
@@ -370,39 +407,39 @@ class PracticalView(QWidget):
             item = self.issue_box.takeAt(0); widget = item.widget()
             if widget is not None:widget.hide(); widget.deleteLater()
         self.cycle.clear(); self.technical.clear(); self.report_row.hide()
+        self.technical_section.hide(); self.calculation_report.hide()
         self.pdf_button.setEnabled(False); self.excel_button.setEnabled(False)
 
-    def show_error(self, error):
+    def show_error(self, error, *, can_open_settings=False):
         self.ready = False; self.clear_result(); self.error.setText(str(error)); self.error.show()
-        self.state.setText('Hesap yapılmadı; işaretli bilgiyi düzeltin.'); self.set_chip('error', 'Girdi hatası')
+        self.state.setText(str(error))
+        self.error_link.setVisible(can_open_settings)
+        self.set_chip('error', 'Girdi hatası')
         key = error.field.removeprefix('practical.')
         if key in self.inputs:
             if key == 'return_force':self.return_section.set_expanded(True)
             edit = self.inputs[key]; edit.setProperty('invalid', True); polish(edit); edit.setFocus()
             self.workspace.ensureWidgetVisible(edit)
-        else:self.workspace.ensureWidgetVisible(self.error)
 
-    def show_result(self, project, result):
-        if practical_values(project) is None or not self.allowed:
+    def show_result(self, project, result, result_rows):
+        if self.fresh and not self.pending:
             self.ready = False; self.clear_result()
-            if not self.fresh and not self.pending:
-                self.schematic.set_nodes(self.owner.simple.schematic.nodes)
             return
-        self.pending = False; self.ready = True; self.fresh = False; self.error.hide(); self.clear_result()
-        self.schematic.set_nodes(self.owner.simple.schematic.nodes)
-        self.draft_note.setText('Sonuç, girdiğiniz ölçü ve süreler içindir. Bir değeri değiştirirseniz yeniden hesaplayın.')
+        self.pending = False; self.ready = True; self.fresh = False; self.error.hide(); self.error_link.hide(); self.clear_result()
+        row_values = {name: (value, unit) for name, value, unit, _ in result_rows}
+        nodes = schematic_nodes(project, result, row_values)
+        self.schematic.set_nodes(nodes)
+        self.draft_note.setText('Değerleri değiştirirseniz hesabı yenileyin.' if self.allowed else '')
         for edit in self.inputs.values():edit.setProperty('invalid', False); polish(edit)
-        rows = {name: show(value, unit) for name, value, unit, _ in result_rows(project, result)}
+        rows = {name: show(value, unit) for name, (value, unit) in row_values.items()}
         cycle = result.cycle
         critical = [i for i in result.issues if i.severity == 'critical']
         self.state.setText('Ön seçim hazır · aşağıdaki kritik konular çözülmeli' if critical else 'Ön seçim hazır')
         self.state.setProperty('role', 'error' if critical else 'success'); polish(self.state)
         warning = [i for i in result.issues if i.severity == 'warning']
         self.set_chip('error' if critical else 'warning' if warning else 'success',
-                      f'{len(critical)} kritik' if critical else f'{len(warning)} kontrol' if warning else 'Uygun')
-        self.cycle.setText('İleri → ' + ('uçta bekle → ' if len(project.phases) == 3 else '') +
-                           f'geri · toplam {show(cycle["duration"], "s")} · başlangıç konumuna döner')
-        nodes = self.owner.simple.schematic.nodes
+                      f'{len(critical)} kritik' if critical else f'{len(warning)} kontrol' if warning else 'Hesap hazır')
+        self.cycle.setText(f'{len(project.phases)} hareket · toplam {show(cycle["duration"], "s")}')
         self.cards['motor'].fill('ÖNERİ' if project.selected_motor is None else 'MEVCUT', rows['Seçilen motor'], [],
                                  'Etiket gücü; görev sınıfını üreticiyle doğrulayın.',
                                  'Motorun etiket gücü. Üretici görev sınıfı ayrıca doğrulanır.', nodes['motor'].state)
@@ -420,8 +457,10 @@ class PracticalView(QWidget):
         self.technical.setText('\n'.join(f'{name}: {rows[name]}' for name in (
             'Maksimum gerekli basınç', 'Emniyet valfi ayarı', 'Nominal deplasman adayı',
             'Boru/hortum iç çapı', 'Gerekli soğutucu', 'Mevcut kullanılabilir tank')) +
-            '\n\nPompa, yağ, hat ve tank ayarları ayrıntılı görünümdeki değerlerdir. '
+            '\n\nPompa, yağ, hat ve tank değerleri proje ayarlarından alınır. '
             'Isı ve soğutma sonucu, hareketler karşılanmıyorsa yalnız senaryodur. Ön boyutlandırmadır.')
+        self.technical_section.show()
+        self.calculation_report.show()
         warnings = QWidget(); wb = QVBoxLayout(warnings); wb.setContentsMargins(0, 0, 0, 0)
         other = 0
         for issue in result.issues:
@@ -448,10 +487,10 @@ class PracticalView(QWidget):
         self.pdf_button.setEnabled(ready); self.excel_button.setEnabled(ready)
         self.cancel_pdf_button.setVisible(reporting)
         self.report_row.setVisible(self.ready or reporting)
-        self.calculate_button.setEnabled(self.allowed and not busy and not reporting)
+        self.calculate_button.setEnabled(not busy and not reporting)
 
     def open_plan(self):
-        self.owner.view_mode.setCurrentIndex(0)
+        self.owner.open_detailed(1)
 
     def open_node(self, node):
         if node == 'cylinder':
@@ -460,7 +499,7 @@ class PracticalView(QWidget):
             else:
                 self.owner.open_detailed(0)
         else:
-            self.owner.simple.open_node(node)
+            self.owner.open_detailed(SECTION_FOR_NODE[node])
 
     def set_chip(self, role, text):
         self.chip.setText(text); self.chip.setProperty('role', role); polish(self.chip)
@@ -474,7 +513,6 @@ class PracticalView(QWidget):
             QLabel[chip="true"][role="success"] {{ border-color: {c['success']}; }}
             QLabel[chip="true"][role="warning"] {{ border-color: {c['warning']}; }}
             QLabel[chip="true"][role="error"] {{ border-color: {c['danger']}; }}
-            QLabel[stepBadge="true"] {{ background: {c['accent']}; color: {c['on_accent']}; border-radius: 13px; font-weight: 700; }}
             QLabel[fieldTitle="true"] {{ font-weight: 600; }}
             QLabel[hint="true"] {{ font-size: 11px; }}
             QFrame[unitField="true"] {{ background: {c['input']}; border: 1px solid {c['border']}; border-radius: 6px; }}
