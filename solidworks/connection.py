@@ -12,10 +12,28 @@ ya da biri yönetici olarak çalıştığı için Windows iki programı birbirin
 """
 
 PROGID = 'SldWorks.Application'
+SESSION_PREFIX = 'SolidWorks_PID_'      # each running SolidWorks registers this item moniker in the ROT
+
+# Birden fazla SolidWorks açıkken kullanıcının seçtiği oturum (süreç kimliği); None = otomatik.
+_chosen_pid = None
+
+
+def choose_session(pid):
+    """Sonraki bütün bağlantılar bu SolidWorks sürecine gitsin; None otomatik seçime döner."""
+    global _chosen_pid
+    _chosen_pid = int(pid) if pid else None
+
+
+def chosen_session():
+    return _chosen_pid
 
 
 def connect_to_solidworks(*, raw=False):
-    """Çalışan SolidWorks oturumuna bağlan."""
+    """Çalışan SolidWorks oturumuna bağlan; kullanıcı bir oturum seçtiyse ona."""
+    if _chosen_pid is not None:
+        chosen = _connect_chosen(raw)
+        if chosen is not None:
+            return chosen
     try:
         if raw:
             import pythoncom
@@ -46,6 +64,99 @@ def connect_to_solidworks(*, raw=False):
     raise RuntimeError(
         'SolidWorks açık değil veya oturuma bağlanılamadı. ' + diagnose() + '\n' + str(first_error)
     ) from first_error
+
+
+def _connect_chosen(raw):
+    """Seçili oturuma bağlan. Oturum kapandıysa ve tek SolidWorks kaldıysa otomatiğe dön (None);
+    başka biri yerine yanlış montajda çalışmamak için birden fazla oturum varken hata ver."""
+    global _chosen_pid
+    pid = _chosen_pid
+    running = _solidworks_pids()
+    if pid not in running:
+        if len(running) > 1:
+            raise RuntimeError('Seçtiğiniz SolidWorks oturumu kapanmış. Sağ alttaki SolidWorks düğmesinden '
+                               'çalışmak istediğiniz oturumu yeniden seçin.')
+        _chosen_pid = None
+        return None
+    import pythoncom
+    table = pythoncom.GetRunningObjectTable()
+    context = pythoncom.CreateBindCtx(0)
+    wanted = f'{SESSION_PREFIX}{pid}'
+    for moniker in table.EnumRunning():
+        try:
+            name = moniker.GetDisplayName(context, None)
+        except Exception:
+            continue
+        if name.lstrip('!') == wanted:
+            return _wrap(table.GetObject(moniker), raw)
+    if len(running) == 1:
+        return None                     # older versions may not register per-process; the only one is the right one
+    raise RuntimeError(f'Seçtiğiniz SolidWorks oturumu (PID {pid}) bağlantıyı kabul etmedi. SolidWorks henüz '
+                       'açılıyorsa bekleyin; sürerse sağ alttan başka bir oturum seçin. ' + diagnose())
+
+
+# ---- running sessions for the picker ----------------------------------------------------------
+def list_sessions():
+    """Açık SolidWorks süreçleri: [{'pid', 'title', 'document', 'version'}], COM kullanmadan (pencere başlığından)."""
+    pids = _solidworks_pids()
+    titles = _window_titles(set(pids))
+    sessions = []
+    for pid in pids:
+        title = titles.get(pid, '')
+        sessions.append(dict(pid=pid, title=title, **_describe(title)))
+    return sessions
+
+
+def session_label(session):
+    """Menüde ve durum çubuğunda gösterilecek kısa ad."""
+    name = session.get('document') or 'Belge açık değil'
+    version = session.get('version')
+    return f"{name} · SolidWorks {version}" if version else name
+
+
+def _describe(title):
+    """'SOLIDWORKS Professional 2023 SP1.0 - [MONTAJ.SLDASM *]' -> belge ve sürüm."""
+    import re
+    document = ''
+    head, separator, tail = title.partition(' - [')
+    if separator and tail.rstrip().endswith(']'):
+        document = tail.rstrip()[:-1].replace(' *', '').strip()   # '*' = kaydedilmemiş değişiklik işareti
+    version = re.search(r'\b(20\d\d)\b', title)
+    return dict(document=document, version=version.group(1) if version else '')
+
+
+def _window_titles(pids):
+    """Her SolidWorks sürecinin en uzun görünür üst pencere başlığı (ana pencere)."""
+    titles = {}
+    if not pids:
+        return titles
+    try:
+        import ctypes
+        from ctypes import wintypes
+        user = ctypes.windll.user32
+    except Exception:
+        return titles
+    callback_type = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+
+    def visit(hwnd, _):
+        if not user.IsWindowVisible(hwnd) or user.GetWindow(hwnd, 4):     # 4 = GW_OWNER: skip dialogs
+            return True
+        pid = wintypes.DWORD()
+        user.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+        if pid.value in pids:
+            length = user.GetWindowTextLengthW(hwnd)
+            if length:
+                buffer = ctypes.create_unicode_buffer(length + 1)
+                user.GetWindowTextW(hwnd, buffer, length + 1)
+                if len(buffer.value) > len(titles.get(pid.value, '')):
+                    titles[pid.value] = buffer.value
+        return True
+
+    try:
+        user.EnumWindows(callback_type(visit), 0)
+    except Exception:
+        pass
+    return titles
 
 
 def _wrap(active, raw):

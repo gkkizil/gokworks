@@ -68,3 +68,48 @@ def test_failure_says_why_in_turkish(monkeypatch, pids, self_admin, other_admin,
     monkeypatch.setattr(connection, '_process_elevated', lambda pid: other_admin)
     with pytest.raises(RuntimeError, match=expected):
         connection.connect_to_solidworks(raw=True)
+
+
+# ---- choosing one of several running sessions ------------------------------------------------
+class Session:
+    def __init__(self, name): self.name = name
+    def QueryInterface(self, iid): return self.name
+
+
+@pytest.fixture
+def two_sessions(monkeypatch):
+    rot = [('!{A5CBFA81-EEA3-43FE-8624-CEA25D868080}', Session('first')),
+           ('SolidWorks_PID_100', Session('first')), ('SolidWorks_PID_200', Session('second'))]
+    fake_pythoncom(monkeypatch, {'SldWorks.Application'}, rot=rot)
+    monkeypatch.setattr(connection, '_solidworks_pids', lambda: [100, 200])
+    yield
+    connection.choose_session(None)
+
+
+def test_chosen_session_is_used_instead_of_the_first_registered(two_sessions):
+    connection.choose_session(200)
+    assert connection.connect_to_solidworks(raw=True) == 'second'
+    connection.choose_session(None)
+    assert connection.connect_to_solidworks(raw=True) == 'dispatch'       # automatic: the generic ProgID
+
+
+def test_closed_choice_with_others_still_open_is_an_error_not_a_silent_switch(two_sessions):
+    connection.choose_session(300)
+    with pytest.raises(RuntimeError, match='oturumu kapanmış'):
+        connection.connect_to_solidworks(raw=True)
+
+
+def test_closed_choice_with_one_session_left_falls_back_to_it(two_sessions, monkeypatch):
+    monkeypatch.setattr(connection, '_solidworks_pids', lambda: [100])
+    connection.choose_session(200)
+    assert connection.connect_to_solidworks(raw=True) == 'dispatch'
+    assert connection.chosen_session() is None
+
+
+@pytest.mark.parametrize('title, document, version', [
+    ('SOLIDWORKS Professional 2023 SP1.0 - [BDKF40-20A-EC190.SLDASM *]', 'BDKF40-20A-EC190.SLDASM', '2023'),
+    ('SOLIDWORKS Premium 2025 SP5.0 - [Blok [Salt-okunur]]', 'Blok [Salt-okunur]', '2025'),
+    ('SOLIDWORKS Premium 2025', '', '2025'),
+])
+def test_window_title_names_the_open_document(title, document, version):
+    assert connection._describe(title) == dict(document=document, version=version)
