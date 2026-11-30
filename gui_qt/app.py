@@ -183,6 +183,11 @@ class MainWindow(QMainWindow):
         page = getattr(import_module(module), class_name)(self)
         page.statusChanged.connect(lambda text, error, page=page: self.page_status(page, text, error))
         page.progressChanged.connect(self.set_progress)
+        # Qt toggles updates recursively on the stack during a page switch.
+        # Keep parked pages explicitly disabled so that traversal stops at
+        # their roots. Their models and background jobs continue to run.
+        if self.stack.count():
+            page.setUpdatesEnabled(False)
         self.stack.addWidget(page)
         page.theme_changed()
         if page.project_title:
@@ -288,8 +293,13 @@ class MainWindow(QMainWindow):
             return
         previous = getattr(self, 'mode', None)
         page = self.pages[mode]
+        outgoing = self.stack.currentWidget()
+        if outgoing is not None and outgoing is not page:
+            outgoing.setUpdatesEnabled(False)
         self.mode = mode
         self.stack.setCurrentWidget(page)
+        if not page.updatesEnabled():
+            page.setUpdatesEnabled(True)
         self.settings.set('mode', mode)
         if self.browser.buttons[mode].isHidden() and self.browser.search.text():self.browser.search.clear()
         self.browser.activate(mode)

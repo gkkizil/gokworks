@@ -60,6 +60,8 @@ def check(output):
         assert torque.section_diagram.vector.tagged['bolt_shank']
         belt = w.pages['belt_drive']
         # Bundled belt catalogues must be inside the package; the page computes the reference V drive.
+        assert belt.catalog is None
+        belt.tabs.setCurrentWidget(belt.catalog_tab)
         assert len(belt.catalog.pulleys) == 342 and belt.quarantine.rowCount() == 146
         assert abs(belt.manual_result.length_exact_mm - 1277.4970744746527) < 1e-9
         belt.catalog_picker.setCurrentIndex(belt.catalog_picker.findData('synthetic'))

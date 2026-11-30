@@ -106,6 +106,20 @@ def test_page_created_after_theme_change_keeps_parameters_and_widget_identity(wi
     assert w.pages['nesting'].inspector is w.inspectors['nesting']
 
 
+def test_hidden_pages_keep_updates_disabled_until_selected(window):
+    pdf = window.pages['pdf']
+    weight = window.pages['weight']
+    bolt = window.pages['bolt']
+    assert pdf.updatesEnabled()
+    assert not weight.updatesEnabled() and not bolt.updatesEnabled()
+
+    window.navigate('weight')
+    assert weight.updatesEnabled() and weight.form.updatesEnabled()
+    assert not pdf.updatesEnabled() and not bolt.updatesEnabled()
+    window.navigate('pdf')
+    assert pdf.updatesEnabled() and not weight.form.updatesEnabled()
+
+
 def test_new_inspector_respects_existing_background_job_without_changing_owner(window,qtbot):
     w=window;owner=w.pages['pdf'];waiting=threading.Event()
     def operation(sink,stop):
