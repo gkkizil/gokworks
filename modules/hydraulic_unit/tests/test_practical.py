@@ -30,11 +30,14 @@ def edit(page, **values):
         w = page.quick.inputs[key]; w.setText(str(value)); w.textEdited.emit(str(value))
 
 
-def test_new_default_is_one_screen_without_replacing_the_original_project(page):
-    assert page.view_mode.currentText() == 'Pratik hesap' and page.input_stack.currentIndex() == 2
-    assert page.project == Project()
+def test_new_default_opens_one_calculator_with_example_inputs(page):
+    from PySide6.QtWidgets import QComboBox
+
+    assert all(box.accessibleName() != 'Hidrolik giriş görünümü' for box in page.findChildren(QComboBox))
+    assert page.project == practical_project(Project(), PracticalInputs())
     assert page.quick.allowed and not page.quick.ready
-    assert not page.summary_panel.isVisible() and not page.guide_widget.isVisible()
+    assert page.result is None and not page.quick.status.text()
+    assert not page.details.is_expanded() and not page.summary_panel.isVisible()
     assert not page.quick.pdf_button.isEnabled() and not page.save_button.isEnabled()
     assert all(not c.isVisible() for c in page.quick.cards.values())
     assert page.settings.get('hydraulic_unit_project') is None
@@ -71,7 +74,7 @@ def test_automatic_pump_choice_changes_only_displacement(page):
         assert getattr(page.project,name) == getattr(original,name)
     page.open_detailed()
     assert page.cylinder_table.item(0,1).text() == '80'
-    page.view_mode.setCurrentIndex(2)
+    page.details.set_expanded(False)
     assert page.project.cylinders[0].bore == .08 and page.quick.ready
 
 
@@ -104,9 +107,9 @@ def test_edits_wait_for_calculate_and_never_leave_old_results_visible(page,qtbot
     assert '450' == page.quick.inputs['stroke'].text()
 
 
-def test_invalid_draft_cannot_be_lost_by_switching_view(page):
+def test_opening_settings_keeps_invalid_draft_text(page):
     edit(page,bore='unfinished'); page.open_detailed()
-    assert page.input_stack.currentIndex() == 2 and page.view_mode.currentIndex() == 2
+    assert page.details.is_expanded() and not page.tabs.isTabEnabled(0)
     assert page.quick.inputs['bore'].text() == 'unfinished'
 
 
@@ -125,7 +128,7 @@ def test_complex_loaded_plan_is_never_silently_flattened(page,tmp_path):
     original = replace(Project(),name='Özel plan')
     path=tmp_path/'custom.gwhyd';save(original,path);page.load_path(path)
     assert page.project == original and not page.quick.allowed
-    assert page.quick.existing.isVisible() and not page.quick.calculate_button.isEnabled()
+    assert page.quick.existing.isVisible() and page.quick.calculate_button.isEnabled()
     page.quick.new_button.click()
     assert page.project == original and page.result is None
     page.quick.calculate_button.click()
@@ -136,7 +139,7 @@ def test_complex_loaded_plan_is_never_silently_flattened(page,tmp_path):
 def test_multiple_cylinders_cannot_be_replaced_by_a_single_cylinder_form(page,tmp_path):
     project=replace(Project(),cylinders=(Cylinder(),Cylinder(id='C2')))
     path=tmp_path/'multi.gwhyd';save(project,path);page.load_path(path)
-    page.view_mode.setCurrentIndex(2)
+    page.details.set_expanded(False)
     assert page.project == project and not page.quick.allowed and not page.quick.new_button.isVisible()
     assert page.build_project() == project
 
@@ -146,7 +149,7 @@ def test_existing_simple_file_keeps_advanced_settings_and_exact_force_on_roundtr
     project=practical_project(base,PracticalInputs(force=1.2345678901234,hold_time=1.1))
     path=tmp_path/'simple.gwhyd';save(project,path);page.load_path(path)
     assert page.quick.allowed and page.quick.ready and not page.quick.auto_pump.isChecked()
-    page.open_detailed();page.view_mode.setCurrentIndex(2)
+    page.open_detailed(); page.details.set_expanded(False)
     assert asdict(page.project) == asdict(project)
     edit(page,hold_time='2');page.quick.calculate()
     assert page.project.phases[0].force == project.phases[0].force
@@ -213,23 +216,15 @@ def test_editing_only_time_cannot_round_unedited_native_dimensions_or_forces(pag
     assert page.project.phases[0].force == force and page.project.phases[1].force == force
 
 
-def test_legacy_easy_preference_migrates_once_and_deliberate_choice_is_retained(qtbot,tmp_path):
-    settings=SettingsStore(tmp_path/'preferences.json');settings.set('hydraulic_view_mode',0)
-    context=SimpleNamespace(settings=settings,jobs=JobManager(),appearance='dark')
-    first=HydraulicPage(context);qtbot.addWidget(first)
-    assert first.view_mode.currentIndex() == 2
-    assert settings.get('hydraulic_view_mode') == 2
-    first.view_mode.setCurrentIndex(0)
-    second=HydraulicPage(context);qtbot.addWidget(second)
-    assert second.view_mode.currentIndex() == 0 and second.project == first.project
-
-
-def test_detailed_preference_and_loaded_special_cycle_are_kept(qtbot,tmp_path):
+@pytest.mark.parametrize('preference', [0, 1, 2])
+def test_legacy_view_settings_keep_the_saved_project_on_one_screen(qtbot, tmp_path, preference):
     from modules.hydraulic_unit.serialization import dumps
-    settings=SettingsStore(tmp_path/'detailed.json');settings.set('hydraulic_view_mode',1)
-    settings.set('hydraulic_unit_project',dumps(Project()))
-    context=SimpleNamespace(settings=settings,jobs=JobManager(),appearance='dark')
-    page=HydraulicPage(context);qtbot.addWidget(page)
-    assert page.view_mode.currentIndex() == 1 and page.project == Project()
-    page.view_mode.setCurrentIndex(2)
-    assert not page.quick.allowed and page.project == Project()
+
+    settings = SettingsStore(tmp_path/'preferences.json')
+    settings.set('hydraulic_view_mode', preference)
+    saved = Project()
+    settings.set('hydraulic_unit_project', dumps(saved))
+    context = SimpleNamespace(settings=settings, jobs=JobManager(), appearance='dark')
+    page = HydraulicPage(context); qtbot.addWidget(page)
+    assert page.project == saved and page.quick.ready
+    assert not page.details.is_expanded() and not page.quick.allowed
