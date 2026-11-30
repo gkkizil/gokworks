@@ -177,6 +177,7 @@ def check(output):
         from modules.nesting.solver import nest
         from modules.nesting.models import Marking, Part
         from modules.nesting.marking import LAYER as MARKING_LAYER
+        from modules.nesting.packing_solver import executable_path as packing_executable, search as finite_search
         from modules.nesting.accounting import calculate as nesting_cost, mass as nesting_mass
         from modules.nesting.dxf_export import export_dxf as nesting_dxf
         from modules.nesting.report import export_excel as nesting_excel, export_pdf as nesting_pdf
@@ -197,6 +198,14 @@ def check(output):
         marked_dxf = ezdxf.readfile(marked_paths[0])
         assert any(e.dxf.layer == MARKING_LAYER for e in marked_dxf.modelspace().query('LWPOLYLINE'))
         assert (Path(folder)/'Nesting-DXF/MARKALAMA.csv').is_file()
+        packing_verified = False
+        if packing_executable() is not None:
+            with finite_search(nesting_project,time.monotonic()+5) as finite:
+                assert finite is not None
+                finite.process.wait(timeout=5)
+                alternative = finite.contender(nesting_result,None)
+                assert alternative and not alternative.unplaced and len(alternative.placements)==3
+                packing_verified = True
         nesting_excel(nesting_project,nesting_result,Path(folder)/'Nesting.xlsx')
         nesting_pdf(nesting_project,nesting_result,Path(folder)/'Nesting.pdf')
         from shapely.geometry import Polygon,box
@@ -347,7 +356,8 @@ def check(output):
         distribution = ('onedir' if Path(sys._MEIPASS).resolve().is_relative_to(Path(sys.executable).resolve().parent)
                         else 'onefile') if frozen else 'source'
         report = dict(status='passed',framework='PySide6 / Qt Widgets',pyside=pyside_version,qt=qVersion(),
-                      distribution=distribution, bundled_dwg_converter=bundled_dwg, external_qt_verified=external_qt,external_cad_verified=external_cad,pdf_exit_observer=observer,
+                      distribution=distribution, bundled_dwg_converter=bundled_dwg, packing_solver_verified=packing_verified,
+                      external_qt_verified=external_qt,external_cad_verified=external_cad,pdf_exit_observer=observer,
                       python=platform.python_version(),platform=platform.platform(),qt_platform=app.platformName(),
                       dpi_scale=app.primaryScreen().devicePixelRatio(),pages=pages,themes=['dark','light'],
                       resolutions=[[1024,700],[1366,768],[1920,1080],[2560,1440]],

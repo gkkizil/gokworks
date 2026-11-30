@@ -88,7 +88,8 @@ def measure(case, seconds, datasets):
         raise ValueError(f'{case}: parça adetleri uyuşmuyor.')
     return dict(case=case, method=method, source_sha256=source_hash, fingerprint=project.fingerprint(),
                 demand=sum(p.quantity for p in project.parts),
-                score=layout_score(project, result), elapsed=result.elapsed, timeout=result.timed_out)
+                score=layout_score(project, result), elapsed=result.elapsed, timeout=result.timed_out,
+                engine_version=result.engine_version)
 
 
 def main():

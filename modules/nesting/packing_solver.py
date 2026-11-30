@@ -1,0 +1,293 @@
+"""Independently verified finite-stock contender from a pinned native release."""
+
+from collections import Counter, defaultdict
+from contextlib import contextmanager
+from dataclasses import dataclass, replace
+from functools import lru_cache
+from hashlib import file_digest, sha256
+from itertools import repeat
+import json
+import logging
+import math
+import os
+from pathlib import Path
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+import time
+
+from shapely.errors import GEOSException
+from shapely.geometry import Polygon
+from shapely.geometry.polygon import orient
+
+from .geometry import polygons
+from .models import Placement, Project
+from .rotations import allowed_angles
+from .sparrow_files import filesystem_call
+from .validation import validate_result
+
+
+REVISION = '51ea17c173b9fe9e4ba810ede538c7cc885d05f2'
+EXECUTABLE = 'packingsolver_irregular.exe'
+EXECUTABLE_SHA256 = 'a2b3813e4a86f2ece95760a6be680c0233ec1e8486e7941421fda4a6b7239d22'
+CERTIFICATE_LIMIT = 64 * 1024 * 1024
+LOGGER = logging.getLogger(__name__)
+
+
+@lru_cache(maxsize=8)
+def _verified(path, _file_identity):
+    with path.open('rb') as stream:
+        return file_digest(stream, sha256).hexdigest() == EXECUTABLE_SHA256
+
+
+def executable_path():
+    if sys.platform != 'win32':
+        return None
+    override = os.environ.get('GOKWORKS_PACKINGSOLVER') if not getattr(sys,'frozen',False) else None
+    if override:
+        path = Path(override).resolve()
+    elif getattr(sys,'frozen',False):
+        path = Path(sys._MEIPASS)/'tools'/'packingsolver'/EXECUTABLE
+    else:
+        path = Path(__file__).resolve().parents[2]/'packaging'/'vendor'/'packingsolver'/EXECUTABLE
+    try:
+        stat = path.stat()
+        if _verified(path, (stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns)):
+            return path
+        LOGGER.warning('PackingSolver executable digest mismatch: %s', path)
+    except FileNotFoundError:
+        pass
+    except OSError as error:
+        LOGGER.warning('PackingSolver executable is unreadable: %s', error)
+    return None
+
+
+def _group(project, checkpoint=lambda:None):
+    """Choose the most loaded material group with its own compatible stock."""
+    groups = defaultdict(list)
+    for part in project.parts:
+        checkpoint()
+        groups[part.material,part.thickness].append(part)
+    stocks = defaultdict(list)
+    for sheet in project.sheets:
+        checkpoint()
+        if sheet.stock <= 0:
+            continue
+        compatible = [key for key in groups if key[0]==sheet.material and abs(key[1]-sheet.thickness)<=1e-7]
+        # Thickness groups sharing a stock row cannot be replaced independently.
+        for key in compatible:
+            stocks[key].append((sheet,len(compatible)==1))
+    candidates = []
+    for key,parts in groups.items():
+        choices = stocks[key]
+        if not choices or not all(exclusive for _,exclusive in choices):
+            continue
+        sheets = [sheet for sheet,_ in choices]
+        load = 0.
+        for part in parts:
+            checkpoint()
+            load += part.area*part.quantity
+        candidates.append((load/max(sheet.width*sheet.height for sheet in sheets),parts,sheets))
+    return max(candidates,default=(0.,[],[]),key=lambda row:row[0])[1:]
+
+
+def _outline(polygon, origin):
+    ring = orient(polygon,sign=1).exterior
+    return dict(type='polygon', vertices=[dict(x=x-origin[0],y=y-origin[1]) for x,y in list(ring.coords)[:-1]])
+
+
+def _request(project, parts, sheets, checkpoint=lambda:None):
+    options = project.options
+    guard = max(.0001,2e-6*max(max(sheet.width,sheet.height) for sheet in sheets))
+    edge = options.margin+options.kerf/2+guard
+    by_size = defaultdict(list)
+    for sheet in sheets:
+        by_size[sheet.width,sheet.height].append(sheet)
+    bins = []
+    multi_size = len(by_size)>1
+    demand = sum(part.quantity for part in parts)
+    largest = max(width*height for width,height in by_size)
+    for (width,height),stock in by_size.items():
+        checkpoint()
+        spec = dict(type='rectangle',width=width,height=height,
+                    copies=min(demand,sum(sheet.stock for sheet in stock)),item_bin_minimum_spacing=edge)
+        if multi_size:
+            # A single extra sheet outweighs every possible area difference.
+            spec['cost'] = demand+1+width*height/largest
+        bins.append(spec)
+    items = []; origins = []
+    for part in parts:
+        checkpoint()
+        geometry = part.polygon
+        origin = geometry.bounds[:2]
+        if part.geometry_error:
+            geometry = geometry.buffer(part.geometry_error,join_style=2)
+        shapes = []
+        for component in polygons(geometry):
+            spec = _outline(component,origin)
+            if component.interiors:
+                spec['holes'] = [_outline(Polygon(hole),origin) for hole in component.interiors]
+            shapes.append(spec)
+        if not shapes:
+            raise ValueError('Part tolerance could not be represented as a polygon.')
+        angles = allowed_angles(part,options)
+        if angles == []:
+            raise ValueError('No rotation satisfies the grain lock.')
+        allowed = ([dict(start=0,end=360)] if angles is None else
+                   [dict(start=angle,end=angle) for angle in dict.fromkeys(a%360 for a in angles)])
+        shape = shapes[0] if len(shapes)==1 else dict(shapes=shapes)
+        items.append(dict(shape,copies=part.quantity,allowed_rotations=allowed))
+        origins.append(origin)
+    payload = dict(objective='variable-sized-bin-packing-with-leftovers' if multi_size else 'bin-packing-with-leftovers',
+                   parameters=dict(item_item_minimum_spacing=max(options.gap,options.kerf)+2*guard),
+                   bin_types=bins,item_types=items)
+    return payload, list(by_size.values()), origins
+
+
+def _index(value, size):
+    if type(value) is not int or not 0 <= value < size:
+        raise ValueError('Invalid PackingSolver identifier.')
+    return value
+
+
+def _number(value):
+    if type(value) not in (int,float) or not math.isfinite(value):
+        raise ValueError('Invalid PackingSolver coordinate.')
+    return value
+
+
+def _sheet_slots(sheets):
+    for sheet in sheets:
+        yield from repeat(sheet,sheet.stock)
+
+
+def _placements(certificate, parts, stocks, origins):
+    """Rebuild physical sheet and copy identities from the native certificate."""
+    stock_counts = Counter()
+    copied = Counter()
+    slots = [_sheet_slots(group) for group in stocks]
+    placements = []
+    for row in certificate['bins']:
+        bin_id = _index(row['id'],len(stocks))
+        copies = row['copies']
+        items = row['items']
+        if type(copies) is not int or copies < 1 or not isinstance(items,list) or not items:
+            raise ValueError('Invalid PackingSolver bin contents.')
+        prepared = []
+        for pose in items:
+            index = _index(pose['id'],len(parts))
+            if pose['mirror'] is not False:
+                raise ValueError('Reflected PackingSolver placement.')
+            angle = _number(pose['angle'])%360
+            x,y = _number(pose['x']),_number(pose['y'])
+            dx,dy = origins[index]
+            cosine,sine = math.cos(math.radians(angle)),math.sin(math.radians(angle))
+            prepared.append((parts[index], x-(dx*cosine-dy*sine), y-(dx*sine+dy*cosine), angle))
+        quantities = Counter(part.id for part,_,_,_ in prepared)
+        if any(copied[part.id]+copies*quantities[part.id] > part.quantity for part,_,_,_ in prepared):
+            raise ValueError('PackingSolver quantity exceeds the requested stock.')
+        for _ in range(copies):
+            sheet = next(slots[bin_id],None)
+            if sheet is None:
+                raise ValueError('PackingSolver sheet stock exceeded.')
+            stock_counts[sheet.id] += 1
+            for part,x,y,angle in prepared:
+                copied[part.id] += 1
+                placements.append(Placement(part.id,copied[part.id],sheet.id,stock_counts[sheet.id],x,y,angle))
+    return placements, copied
+
+
+def _reap(process):
+    if process.poll() is None:
+        process.kill()
+    process.wait()
+
+
+@dataclass
+class _Search:
+    project: Project
+    parts: list
+    stocks: list
+    origins: list
+    certificate: Path
+    process: subprocess.Popen
+
+    def contender(self, incumbent, stop):
+        if stop is not None and stop.is_set():
+            return None
+        # At the deadline the native solver may have published an earlier
+        # certificate. Reap the writer before opening its last snapshot.
+        if self.process.poll() is None:
+            _reap(self.process)
+        elif self.process.returncode:
+            LOGGER.warning('PackingSolver exited with code %s', self.process.returncode)
+            return None
+        try:
+            def read():
+                with self.certificate.open('rb') as stream:
+                    return stream.read(CERTIFICATE_LIMIT+1)
+            data = filesystem_call(read)
+            if len(data)>CERTIFICATE_LIMIT:
+                raise ValueError('PackingSolver certificate exceeds the size limit.')
+            placements, counts = _placements(json.loads(data),self.parts,self.stocks,self.origins)
+            if not placements:
+                return None
+            part_ids = {part.id for part in self.parts}
+            unplaced = [key for key in incumbent.unplaced if key not in part_ids]
+            unplaced.extend(part.id for part in self.parts for _ in range(part.quantity-counts[part.id]))
+            combined = replace(incumbent,placements=[p for p in incumbent.placements if p.part_id not in part_ids]+placements,
+                               unplaced=unplaced)
+            validate_result(self.project,combined,complete=False,stop=stop)
+            return combined
+        except (FileNotFoundError, InterruptedError):
+            return None
+        except (OSError,ValueError,KeyError,IndexError,TypeError,OverflowError,GEOSException) as error:
+            LOGGER.warning('PackingSolver certificate rejected: %s', error)
+            return None
+
+
+@contextmanager
+def search(project, deadline, stop=None):
+    """Run concurrently with Sparrow under the same absolute job deadline."""
+    temporary = None; process = None; job = None
+    def checkpoint():
+        if deadline-time.monotonic()<2.5 or (stop is not None and stop.is_set()):
+            raise InterruptedError()
+    try:
+        if deadline-time.monotonic() >= 3 and (stop is None or not stop.is_set()):
+            executable = executable_path()
+            if executable is not None:
+                parts,sheets = _group(project,checkpoint)
+                if parts:
+                    payload,stocks,origins = _request(project,parts,sheets,checkpoint)
+                    checkpoint()
+                    temporary = TemporaryDirectory(prefix='gokworks-packingsolver-')
+                    folder = Path(temporary.name)
+                    request = folder/'input.json'; certificate = folder/'solution.json'
+                    request.write_text(json.dumps(payload,allow_nan=False),encoding='utf-8')
+                    checkpoint()
+                    cap = {'Hızlı':5.,'Dengeli':15.,'Yüksek':30.}[project.options.quality]
+                    seconds = min(cap,.75*(deadline-time.monotonic()))
+                    process = subprocess.Popen([str(executable),'--input',str(request),
+                        '--certificate',str(certificate),'--time-limit',f'{seconds:.6f}',
+                        '--seed',str(project.options.seed),
+                        '--verbosity-level','0'],cwd=folder,stdin=subprocess.DEVNULL,
+                        stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,
+                        creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
+                    job = _Search(project,parts,stocks,origins,certificate,process)
+    except InterruptedError:
+        pass
+    except (OSError, ValueError, GEOSException) as error:
+        LOGGER.warning('PackingSolver could not start: %s', error)
+    try:
+        yield job
+    finally:
+        try:
+            if process is not None:
+                _reap(process)
+        finally:
+            if temporary is not None:
+                try:
+                    filesystem_call(temporary.cleanup,retry_not_empty=True)
+                except OSError as error:
+                    LOGGER.warning('PackingSolver temporary files could not be removed: %s', error)

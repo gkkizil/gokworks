@@ -1,0 +1,149 @@
+"""Finite-stock certificates must reproduce the project's physical constraints."""
+
+import json
+from threading import Event
+import time
+
+import pytest
+from shapely.geometry import MultiPolygon, box
+
+from modules.nesting import packing_solver
+from modules.nesting.geometry import placed
+from modules.nesting.materials import new_project
+from modules.nesting.models import Part, Placement, Result, Sheet
+from modules.nesting.validation import validate_result
+
+
+def project(parts, sheets):
+    order = new_project()
+    order.parts = parts
+    order.sheets = sheets
+    return order
+
+
+def result(order, rows):
+    remaining = [(part.id,index) for part in order.parts for index in range(1,part.quantity+1)]
+    used = {(row.part_id,row.instance) for row in rows}
+    return Result(order.fingerprint(),rows,[key for key,index in remaining if (key,index) not in used],
+                  'test','1',0,1,'')
+
+
+def pose(x=12,y=12,angle=0):
+    return dict(id=0,x=x,y=y,angle=angle,mirror=False)
+
+
+def test_request_preserves_holes_grain_and_disconnected_shapes_with_variable_stock():
+    frame = box(0,0,30,25).difference(box(6,6,24,19))
+    grouped = MultiPolygon([frame,box(40,0,50,10)])
+    part = Part.create('Host',grouped,grain_locked=True,curve_tolerance=.2)
+    job = project([part],[Sheet('a','Offcut',60,60,stock=1),Sheet('b','Full',100,100,stock=1)])
+    job.options.kerf = 4; job.options.gap = 1
+    request,stocks,origins = packing_solver._request(job,job.parts,job.sheets)
+    assert request['objective']=='variable-sized-bin-packing-with-leftovers'
+    assert request['parameters']['item_item_minimum_spacing']>4
+    assert [bin['copies'] for bin in request['bin_types']]==[1,1]
+    assert request['bin_types'][0]['cost']<request['bin_types'][1]['cost']
+    item, = request['item_types']
+    assert item['allowed_rotations']==[dict(start=0,end=0),dict(start=180,end=180)]
+    assert len(item['shapes'])==2 and sum(len(shape.get('holes',[])) for shape in item['shapes'])==1
+    assert stocks==[[job.sheets[0]],[job.sheets[1]]] and origins==[(0,0)]
+
+
+def test_certificate_maps_rotated_offset_geometry_and_reserves_each_physical_stock():
+    part = Part.create('A',box(10,15,30,25),quantity=3)
+    job = project([part],[Sheet('one','Plate 1',100,80,stock=1),Sheet('two','Plate 2',100,80,stock=1),
+                           Sheet('tail','Offcut',80,80,stock=1)])
+    _,stocks,origins = packing_solver._request(job,job.parts,job.sheets)
+    certificate = dict(bins=[dict(id=0,copies=2,items=[pose(24,15,90)]),
+                             dict(id=1,copies=1,items=[pose(30,20)])])
+    rows,counts = packing_solver._placements(certificate,job.parts,stocks,origins)
+    assert counts=={part.id:3} and validate_result(job,result(job,rows))
+    assert [(row.sheet_id,row.sheet_number) for row in rows]==[('one',1),('two',1),('tail',1)]
+    assert placed(part,rows[0]).bounds==pytest.approx((14,15,24,35))
+
+
+@pytest.mark.parametrize('bad_pose',[{'mirror':True},{'id':-1},{'id':False},{'angle':float('nan')},{'x':'12'}])
+def test_certificate_rejects_invalid_identifiers_reflection_and_coordinates(bad_pose):
+    part = Part.create('A',box(0,0,20,20))
+    sheet = Sheet('s','Plate',100,80)
+    item = {**pose(),**bad_pose}
+    certificate = dict(bins=[dict(id=0,copies=1,items=[item])])
+    with pytest.raises(ValueError):
+        packing_solver._placements(certificate,[part],[[sheet]],[(0,0)])
+
+
+@pytest.mark.parametrize('copies,expected',[(3,'quantity'),(2,'sheet stock')])
+def test_certificate_cannot_expand_beyond_copy_or_sheet_stock(copies,expected):
+    part = Part.create('A',box(0,0,20,20),quantity=2)
+    sheet = Sheet('s','Plate',100,80,stock=1)
+    certificate = dict(bins=[dict(id=0,copies=copies,items=[pose()])])
+    with pytest.raises(ValueError,match=expected):
+        packing_solver._placements(certificate,[part],[[sheet]],[(0,0)])
+
+
+def test_replacing_the_loaded_group_preserves_other_materials_and_rejects_invalid_geometry(tmp_path):
+    part = Part.create('A',box(0,0,60,40),quantity=1)
+    other = Part.create('B',box(0,0,10,10),material='AISI 304')
+    steel = Sheet('steel','Steel',100,90,stock=1)
+    stainless = Sheet('stainless','Stainless',100,90,stock=1,material='AISI 304')
+    order = project([part,other],[steel,stainless])
+    selected,sheets = packing_solver._group(order)
+    assert selected==[part] and sheets==[steel]
+    other_row = Placement(other.id,1,stainless.id,1,12,12,0)
+    incumbent = result(order,[other_row])
+    certificate = tmp_path/'certificate.json'
+
+    class Exited:
+        returncode = 0
+        def poll(self): return self.returncode
+
+    worker = packing_solver._Search(order,selected,[[steel]],[(0,0)],certificate,Exited())
+    certificate.write_text(json.dumps(dict(bins=[dict(id=0,copies=1,items=[pose()])])),encoding='utf-8')
+    improved = worker.contender(incumbent,None)
+    assert improved.placements[0]==other_row and validate_result(order,improved)
+    assert incumbent.unplaced==[part.id]
+    certificate.write_text(json.dumps(dict(bins=[dict(id=0,copies=1,items=[pose(x=0)])])),encoding='utf-8')
+    assert worker.contender(incumbent,None) is None
+
+
+def test_pre_cancel_does_not_check_or_start_an_executable(monkeypatch):
+    stop = Event(); stop.set()
+    def forbidden(): raise AssertionError('Cancelled solver was invoked')
+    monkeypatch.setattr(packing_solver,'executable_path',forbidden)
+    with packing_solver.search(new_project(),time.monotonic()+10,stop) as worker:
+        assert worker is None
+
+
+def test_failed_primary_search_reaps_the_finite_worker_and_cleans_its_directory(monkeypatch,tmp_path):
+    job = project([Part.create('A',box(0,0,30,20))],[Sheet('s','Plate',100,80,stock=1)])
+    monkeypatch.setattr(packing_solver,'executable_path',lambda:tmp_path/'test.exe')
+
+    class Running:
+        returncode = None
+        waited = False
+        def poll(self): return self.returncode
+        def kill(self): self.returncode = 1
+        def wait(self): self.waited = True
+
+    process = Running()
+    monkeypatch.setattr(packing_solver.subprocess,'Popen',lambda *args,**options:process)
+    with pytest.raises(RuntimeError,match='primary failure'):
+        with packing_solver.search(job,time.monotonic()+6) as worker:
+            assert worker and worker.certificate.parent.is_dir()
+            raise RuntimeError('primary failure')
+    assert process.returncode == 1 and process.waited
+    assert not worker.certificate.parent.exists()
+
+
+def test_real_pinned_solver_assigns_finite_and_mixed_dimensions_when_available():
+    if packing_solver.executable_path() is None:
+        pytest.skip('The pinned native Windows solver is required for the live test.')
+    part = Part.create('Square',box(0,0,55,45),quantity=3)
+    order = project([part],[Sheet('small','Offcut',85,75,stock=1),Sheet('large','Full',145,75,stock=1)])
+    order.options.rotation = False
+    with packing_solver.search(order,time.monotonic()+6) as worker:
+        assert worker is not None
+        worker.process.wait(timeout=8)
+        layout = worker.contender(result(order,[]),None)
+    assert layout and validate_result(order,layout)
+    assert {row.sheet_id for row in layout.placements}=={'small','large'}
