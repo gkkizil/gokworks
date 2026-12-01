@@ -230,9 +230,10 @@ def check(output):
             variable.options.rotation = False
             empty = Result(variable.fingerprint(),[],[variable.parts[0].id]*196,'smoke','',0.,0,'')
             with finite_search(variable,time.monotonic()+8) as finite:
-                assert finite is not None
-                finite.first.process.wait(timeout=6)
-                limited = finite.first.contender(empty,None)
+                assert finite is not None and len(finite.workers)==2
+                probe = finite.workers[1]
+                probe.process.wait(timeout=6)
+                limited = probe.contender(empty,None)
                 assert limited and not limited.unplaced and len(limited.placements)==196
                 assert {(row.sheet_id,row.sheet_number) for row in limited.placements}=={
                     ('medium',1),('medium',2)}

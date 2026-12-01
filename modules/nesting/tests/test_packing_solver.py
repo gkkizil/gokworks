@@ -39,6 +39,9 @@ def wait_for_single_group(job):
         followup = job.followup.result(timeout=8)
         if followup is not None:
             followup.process.wait(timeout=8)
+    elif isinstance(job,packing_solver._GroupPortfolio):
+        for worker in job.workers:
+            worker.process.wait(timeout=8)
     else:
         job.process.wait(timeout=8)
 
@@ -362,11 +365,41 @@ def test_infeasible_area_candidate_still_uses_full_stock_search():
                     [Sheet('small','Too narrow',55,55,stock=1),Sheet('large','Wide',105,65,stock=1)])
     order.options.rotation = False
     with packing_solver.search(order,time.monotonic()+6) as worker:
-        assert isinstance(worker,packing_solver._Portfolio)
+        assert isinstance(worker,packing_solver._GroupPortfolio) and len(worker.workers)==2
         wait_for_single_group(worker)
         layout = worker.contender(result(order,[]),None)
     assert layout and validate_result(order,layout)
     assert {row.sheet_id for row in layout.placements}=={'large'}
+
+
+def test_limited_stock_probe_keeps_full_budget_and_reaps_both_children(monkeypatch,tmp_path):
+    order = project([Part.create('Long',box(0,0,70,15))],
+                    [Sheet('small','Small',55,55,stock=1),Sheet('large','Large',105,65,stock=1)])
+    stop = Event()
+    launches = []
+    monkeypatch.setattr(packing_solver,'executable_path',lambda:tmp_path/'test.exe')
+
+    class Running:
+        returncode = None
+        def poll(self): return self.returncode
+        def kill(self): self.returncode = 1
+        def wait(self): pass
+
+    def start(command, *, cwd, **options):
+        process = Running()
+        filename = command[command.index('--input')+1]
+        limit = float(command[command.index('--time-limit')+1])
+        launches.append((filename,limit,process))
+        return process
+
+    monkeypatch.setattr(packing_solver.subprocess,'Popen',start)
+    with packing_solver.search(order,time.monotonic()+8,stop) as worker:
+        assert [name for name,_,_ in launches]==['full-input.json','stock-input.json']
+        assert launches[0][1]>5.5 and .9<=launches[1][1]<=1.8
+        assert all(process.poll() is None for _,_,process in launches)
+        stop.set()
+        assert worker.contender(result(order,[]),stop) is None
+    assert all(process.poll()==1 for _,_,process in launches)
 
 
 def test_integrated_solver_uses_less_gross_area_at_the_same_sheet_count():
