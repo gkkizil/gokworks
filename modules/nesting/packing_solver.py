@@ -544,13 +544,13 @@ def search(project, deadline, stop=None):
             if job.finished.is_set() or time.monotonic()>=until-.8:
                 raise InterruptedError()
 
-        def pack(name, demand, sheet, profits):
+        def pack(name, demand, sheet, profits, allocated):
             check()
             request,stock,origins = _request(project,demand,[sheet],check)
             request['objective'] = 'knapsack'
             for spec,profit in zip(request['item_types'],profits):
                 spec['profit'] = profit
-            duration = min(seconds,until-time.monotonic())
+            duration = min(allocated,until-time.monotonic())
             worker = launch(request,name,demand,stock,origins,duration,minimum=.8,deadline_fraction=1.)
             try:
                 limit = min(until,time.monotonic()+duration+PARTITION_EXIT_GRACE)
@@ -560,15 +560,16 @@ def search(project, deadline, stop=None):
                 _reap(worker.process)
             return None
 
-        def make_layout(index, first, second, profits, area_value):
+        def make_layout(index, first, second, profits, area_value, first_seconds=seconds):
             prefix = f'partition-{index}'
-            packed = pack(prefix+'-first',parts,first,profits)
+            packed = pack(prefix+'-first',parts,first,profits,first_seconds)
             if packed is None:
                 return None
             rows,counts = packed
             needed = [replace(p,quantity=p.quantity-counts[p.id]) for p in parts if p.quantity>counts[p.id]]
             if needed:
-                rest = pack(prefix+'-second',needed,second,[p.area if area_value else 1. for p in needed])
+                rest = pack(prefix+'-second',needed,second,[p.area if area_value else 1. for p in needed],
+                            seconds)
                 if rest is not None:
                     extra,more = rest
                     rows += [replace(row,instance=row.instance+counts[row.part_id]) for row in extra]
@@ -576,6 +577,18 @@ def search(project, deadline, stop=None):
             layout = _NativeLayout(project,parts,rows,counts)
             job.layouts.append(layout)
             return layout
+
+        def retry(index, first, second, layout, profits):
+            boosted = [value*1.35 if layout.counts[p.id]<p.quantity else value
+                       for value,p in zip(profits,parts)]
+            return make_layout(2,first,second,boosted,index==1)
+
+        def complete(layout):
+            if layout is None or any(layout.counts[p.id]!=p.quantity for p in parts):
+                return False
+            missing = [p.id for p in project.parts for _ in range(p.quantity)]
+            empty = Result(project.fingerprint(),[],missing,'PackingSolver','',0.,0,'')
+            return layout.contender(empty,stop) is not None
 
         try:
             # Preserve a complete incumbent while partitioning hard orders with
@@ -587,24 +600,34 @@ def search(project, deadline, stop=None):
                 left,bottom,right,top = part.polygon.bounds
                 profits.append(math.sqrt(part.area)*max(right-left,top-bottom))
             small,large = sorted(sheets,key=lambda sheet:sheet.area)
+            demand_area = sum(part.area*part.quantity for part in parts)
+            extended = allowance >= 16.
+            # A dense order benefits from having the larger plate available
+            # for the remainder and from rebalancing this split early.
+            dense = extended and demand_area >= .75*(small.area+large.area)
+            profiles = ((1,small,large),(0,large,small)) if dense else ((0,large,small),(1,small,large))
             winner = None
-            for index,(first,second) in enumerate(((large,small),(small,large))):
-                layout = make_layout(index,first,second,profits,index==1)
+            retried = False
+            for index,first,second in profiles:
+                first_seconds = 4. if extended and not dense and index==0 else seconds
+                layout = make_layout(index,first,second,profits,index==1,first_seconds)
                 if layout is None:
                     continue
-                if all(layout.counts[part.id]==part.quantity for part in parts):
+                if complete(layout):
                     return
+                if dense and index==1 and until-time.monotonic()>=4*seconds:
+                    retried = True
+                    if complete(retry(index,first,second,layout,profits)):
+                        return
                 # A larger second plate gives the remaining copies more room.
                 rank = len(layout.placements),second.area
                 if winner is None or rank>winner[0]:
                     winner = rank,index,first,second,layout
-            if winner is not None and until-time.monotonic()>=2*seconds:
+            if not retried and winner is not None and until-time.monotonic()>=2*seconds:
                 _,index,first,second,layout = winner
                 # Correct the value of the items left out by the best split.
                 # The original certificates remain available to the caller.
-                boosted = [value*1.35 if layout.counts[p.id]<p.quantity else value
-                           for value,p in zip(profits,parts)]
-                make_layout(2,first,second,boosted,index==1)
+                retry(index,first,second,layout,profits)
         except InterruptedError:
             pass
         except (OSError,ValueError,GEOSException) as error:

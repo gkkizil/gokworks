@@ -39,7 +39,7 @@ python packaging/benchmark_nesting.py --baseline ../gokworks-nesting-1.21-releas
 
 İki farklı levhadan birer adet bulunan işlerde motor, süre elverdiğinde iki yerleşim sırasını da dener. İlk levha için parçaların alanı ve en uzun boyutu, ikinci levha için kalan kopya sayısı veya alanı ağırlıklandırılır. Motor iki levhadaki adetleri birleştirir ve sonucu özgün stok ve konturlarla doğrular. [PackingSolver sıralı knapsack araması](https://fontanf.github.io/packingsolver/internals/generic_algorithms.html)
 
-Ek süre olduğunda motor en çok parçayı yerleştiren sırayı tekrar dener. İlk levha aramasında eksik kalan parça türlerinin ağırlığını artırır ve doğrulanmış planlar arasından en iyi sonucu seçer. [PackingSolver sıralı değer düzeltmesi](https://fontanf.github.io/packingsolver/internals/generic_algorithms.html#sequential-value-correction)
+Motor, yoğun işlerde büyük levhayı kalan parçalara ayıran sırayı öne alır. Ek süre olduğunda ilk levha aramasında eksik kalan parça türlerinin ağırlığını artırır ve doğrulanmış planlar arasından en iyi sonucu seçer. [PackingSolver sıralı değer düzeltmesi](https://fontanf.github.io/packingsolver/internals/generic_algorithms.html#sequential-value-correction)
 
 İki levhalı aramadan eksik parçalar kalırsa doluluk haritası düşük çakışmalı konumları öne çıkarır. Motor bir konumu ancak gerçek kontur doğrulaması ve taşınan parçaların tamamının yeniden yerleşimi başarılı olduğunda kabul eder. [nesting2d doluluk haritası yaklaşımı](https://github.com/RaphaelMouallem/nesting2d)
 

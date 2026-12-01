@@ -5,7 +5,7 @@ from dataclasses import replace
 import math
 
 import numpy as np
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFilter
 from shapely import affinity, prepare
 
 from .geometry import polygons, violates_clearance
@@ -72,6 +72,13 @@ class _PlacementSearch:
             fixed.append((row,shape,shape.bounds,self.parts[row.part_id].geometry_error))
             if pixels is not None:
                 grid[y:top,x:right] += pixels
+        # Keep coarse proposals clear of nominal spacing when the grid can
+        # represent it. A bounded dilation only affects proposal ranking.
+        gap = max(self.options.gap,self.options.kerf)
+        radius = max(0,math.ceil(min(8.,gap/pitch))-1)
+        if radius:
+            occupied = Image.fromarray((grid>0).astype(np.uint8))
+            grid = np.asarray(occupied.filter(ImageFilter.MaxFilter(2*radius+1)),dtype=np.float32)
         return grid,fixed
 
     def _blockers(self, moving, fixed, clearance, limit):
