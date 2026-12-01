@@ -35,6 +35,15 @@ ICON_NEUTRAL = '#8A9099'
 # Never blue: the accent means selection. Tinted per appearance by the caller.
 CATEGORY_COLORS = ('#9d8ce0', '#e0a94f', '#4fb8a8', '#de7f93', '#8fbf5a', '#c99a6b', '#6fa3b8', '#c58bd0')
 
+# Press brake 3D scene: fixed material shading (vertex colours) that reads on both
+# canvases, plus the bend axis and collision marks. Also used by the MP4 export.
+SCENE_COLORS = dict(sheet='#4A86D4', punch='#C9D0D8', die='#8E99A6', holder='#5E7A96', machine='#6B7580',
+                    axis='#e7ad35', hit='#f14d4d')
+# CAD axis triad (X red, Y green, Z blue): an industry convention, not a theme colour.
+AXIS_COLORS = dict(X='#E5484D', Y='#46A758', Z='#3E7BFA')
+# Slate ink that replaces white strokes on the paper preview (flat-pattern DXF).
+PAPER_INK = '#475569'
+
 # Type scale (logical px; Windows applies 100/125/150 % scaling). Segoe UI on
 # Windows; Inter/DejaVu keep metrics close on the Linux test runner.
 FONT_FAMILY = '"Segoe UI", "DejaVu Sans"'

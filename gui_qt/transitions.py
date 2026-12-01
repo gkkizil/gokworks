@@ -23,7 +23,7 @@ class _Veil(QWidget):
         self.setAttribute(Qt.WA_NoSystemBackground)
         self.setFocusPolicy(Qt.NoFocus)
         self._opacity = 0.0
-        self.color = QColor('#000000')
+        self.color = QColor(Qt.transparent)   # set to the theme bg before each fade
         self.hide()
 
     def get_opacity(self):

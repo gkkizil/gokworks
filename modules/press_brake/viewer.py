@@ -8,8 +8,9 @@ from modules.gear_calculator.families.mesh_view import MechanismMeshView
 from modules.dxf_dwg.preview.viewer import matrices
 
 from .geometry import SCENE_COLOURS
+from gui_qt.theme import COLORS, SCENE_COLORS
 
-AXIS, HIT = '#e7ad35', '#f14d4d'
+AXIS, HIT = SCENE_COLORS['axis'], SCENE_COLORS['hit']
 PUNCH, DIE = SCENE_COLOURS['punch'], SCENE_COLOURS['die']
 # Colour is never the only signal: every swatch carries its name (and the scene repeats it).
 LEGEND = (('Parça', SCENE_COLOURS['sheet']), ('Üst takım', PUNCH), ('Alt takım', DIE), ('Tutucu', SCENE_COLOURS['holder']), ('Tezgâh · görsel', SCENE_COLOURS['machine']),
@@ -54,8 +55,9 @@ class BendAnnotations(QWidget):
 
     def colours(self):
         light = self.viewer.background.lightness() > 128
-        return (QColor('#1F2328') if light else QColor('#E3E5E8'),
-                QColor(255, 255, 255, 215) if light else QColor(30, 31, 34, 215))
+        c = COLORS['light' if light else 'dark']
+        plate = QColor(c['panel'] if light else c['bg']); plate.setAlpha(215)
+        return QColor(c['text']), plate
 
     def paintEvent(self, event):
         v = self.viewer
@@ -105,10 +107,10 @@ class BendAnnotations(QWidget):
                     edge = min(points, key=lambda p: p.y()) if punch else max(points, key=lambda p: p.y())
                     text = 'Üst takım' if punch else 'Alt takım'; width = painter.fontMetrics().horizontalAdvance(text)+12
                     rect = QRectF(edge.x()-width/2, edge.y()-22 if punch else edge.y()+4, width, 18)
-                    pill(painter, rect, text, QColor('#0B1626'), colour, bounds, taken); taken.append(rect)
+                    pill(painter, rect, text, QColor(COLORS['dark']['on_accent']), colour, bounds, taken); taken.append(rect)
             end = b if b.x() >= a.x() else a; text = 'Büküm ekseni'; width = painter.fontMetrics().horizontalAdvance(text)+12
             rect = QRectF(end.x()+8, end.y()-9, width, 18)
-            pill(painter, rect, text, QColor('#1B1300'), QColor(AXIS), bounds, taken); taken.append(rect)
+            pill(painter, rect, text, QColor(COLORS['dark']['on_accent']), QColor(AXIS), bounds, taken); taken.append(rect)
             for hit in v.frame.hits:
                 p = project(hit.location); painter.setPen(QPen(QColor(HIT), 3)); painter.setBrush(Qt.NoBrush)
                 painter.drawEllipse(p, 11, 11)
@@ -117,7 +119,7 @@ class BendAnnotations(QWidget):
                 p = project(v.frame.hits[0].location); text = '✕ Çarpışma'
                 width = painter.fontMetrics().horizontalAdvance(text)+12
                 rect = QRectF(p.x()-width-16, p.y()-30, width, 18)
-                pill(painter, rect, text, QColor('#FFFFFF'), QColor(HIT), bounds, taken); taken.append(rect)
+                pill(painter, rect, text, QColor(COLORS['light']['on_accent']), QColor(HIT), bounds, taken); taken.append(rect)
         self.paint_hud(painter, ink, plate); self.paint_legend(painter, ink, plate)
         painter.end()
 
@@ -130,7 +132,8 @@ class BendAnnotations(QWidget):
             rect = QRectF(10, 10, needed, 28)   # top left: the view cube owns the top right corner
         else:                                    # narrow scene: below the view cube, full width
             rect = QRectF(10, 96, max(60, min(needed, self.width()-20)), 28)
-        accent = {'collision': QColor(HIT), 'clear': QColor('#56C08D'), 'unknown': QColor(AXIS)}.get(self.state, QColor('#9DA2AB'))
+        c = COLORS['light' if self.viewer.background.lightness() > 128 else 'dark']
+        accent = {'collision': QColor(HIT), 'clear': QColor(c['success']), 'unknown': QColor(AXIS)}.get(self.state, QColor(c['muted']))
         painter.setPen(QPen(accent, 1.5)); painter.setBrush(plate); painter.drawRoundedRect(rect, 5, 5)
         painter.setPen(ink)
         painter.drawText(rect.adjusted(12, 0, -8, 0), Qt.AlignVCenter | Qt.AlignLeft,

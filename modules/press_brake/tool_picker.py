@@ -42,7 +42,7 @@ def paint_profile(painter, rect, tool, colours, channel=None, dimensions=False, 
         painter.drawText(QRectF(rect.left(), rect.bottom()-25, rect.width(), 22), Qt.AlignCenter, f'Kesit {x1-x0:.2f} × {y1-y0:.2f} mm · 1:1 veri'.replace('.', ','))
         ref = channel.center if channel else tool.tip if tool.kind == 'punch' else None
         if ref is not None:
-            pos = point(ref); painter.setPen(QPen(QColor('#dd9f28'), 1.6, Qt.DashLine))
+            pos = point(ref); painter.setPen(QPen(QColor(colours['warning']), 1.6, Qt.DashLine))
             painter.drawLine(QPointF(pos.x(), rect.top()+8), QPointF(pos.x(), rect.bottom()-28))
             painter.drawEllipse(pos, 4, 4)
     painter.restore()

@@ -3,6 +3,7 @@
 import os
 from functools import lru_cache
 from pathlib import Path
+from .theme import ICON_NEUTRAL
 from PySide6.QtCore import Qt, QRectF, QPointF, QSize
 from PySide6.QtGui import QIcon, QImageReader, QPixmap, QPainter, QColor, QPen, QPainterPath
 from PySide6.QtWidgets import QWidget
@@ -17,7 +18,7 @@ def set_application_identity():
 
 
 @lru_cache(maxsize=128)
-def icon(name, color='#80B6F5'):
+def icon(name, color=ICON_NEUTRAL):
     pixmap = QPixmap(48, 48)
     pixmap.fill(Qt.transparent)
     painter = QPainter(pixmap)

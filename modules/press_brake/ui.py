@@ -850,7 +850,7 @@ class PressBrakePage(BasePage):
                 key, frame = value
                 if self.plan and key == (self.generation, self.bends.currentRow()) and self.view_mode == 'step' and not self.result:
                     self.viewer.set_frame(frame)
-                    self.show_state(f'Adım {frame.step+1} · atanmış takımlar ve aktif eksen · KONTROL BEKLİYOR',
+                    self.show_state(f'Adım {frame.step+1} · atanmış takımlar ve aktif eksen · kontrol bekliyor',
                                     f'Adım {frame.step+1}/{len(self.plan.steps)} · kontrol bekliyor')
             elif kind == 'press_video_progress':
                 self.set_status(value)

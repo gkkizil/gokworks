@@ -207,7 +207,7 @@ class NestingCanvas(QGraphicsView):
         self.fit()
 
     def _show_mark(self, part, mark, tooltip):
-        pen = QPen(QColor('#fbbf24' if self.theme == 'dark' else '#9a3412'),1.2)
+        pen = QPen(QColor(COLORS['dark' if self.theme == 'dark' else 'light']['warning']),1.2)
         pen.setCosmetic(True)
         item = self.scene().addPath(marking_path(mark.strokes),pen)
         item.setData(0,part.id); item.setZValue(2)

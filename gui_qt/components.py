@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (QWidget, QFrame, QLabel, QVBoxLayout, QHBoxLayout
     QDoubleSpinBox, QStyledItemDelegate)
 
 from .models import Column, TableModel, FilterProxy, LABELS
-from .theme import COLORS, SPACING
+from .theme import COLORS, ICON_NEUTRAL, SPACING
 
 
 def label(text='', role=None, *, wrap=True):
@@ -101,7 +101,7 @@ class AutoEmptyState(QWidget):
         self.texts = (title, hint)
         if icon_name:
             from .icons import icon
-            self.glyph.setPixmap(icon(icon_name, '#9DA2AB').pixmap(36, 36))
+            self.glyph.setPixmap(icon(icon_name, ICON_NEUTRAL).pixmap(36, 36))
         self.glyph.setVisible(bool(icon_name))
         self.sync()
 
