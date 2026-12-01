@@ -153,6 +153,7 @@ QToolButton::menu-button { border: 0; width: 14px; }
 QPushButton[nav="true"] { text-align: left; background: transparent; border: 0;
     border-left: 2px solid transparent; border-radius: 0; padding: 3px 8px; color: %(text)s; }
 QPushButton[nav="true"]:hover { background: %(hover)s; }
+QPushButton[nav="true"][collapsed="true"] { text-align: center; padding: 5px 0; }
 QPushButton[nav="true"]:checked { background: %(selected)s; color: %(text)s;
     border-left-color: %(accent)s; font-weight: 600; }
 QPushButton[nav="true"]:focus { border: 1px solid %(focus)s; border-left: 2px solid %(accent)s; padding: 2px 7px; }
@@ -172,6 +173,8 @@ QWidget#shaftEditor { background: %(bg)s; }
 QWidget#shaftEditor QStackedWidget > QWidget { background: %(bg)s; }
 QWidget#dxfRibbon { background: %(panel)s; border-bottom: 1px solid %(border)s; }
 QPushButton[toolPicker="true"] { text-align: left; padding-left: 8px; }
+QListWidget#toolCards { background: %(bg)s; border: none; }
+QLabel[tone="muted"] { color: %(muted)s; font-weight: 600; }
 QToolButton[disclosure="true"] { background: transparent; border: 0; padding: 3px 0; min-height: 20px;
     color: %(accent)s; text-align: left; }
 QToolButton[disclosure="true"]:hover { color: %(text)s; }

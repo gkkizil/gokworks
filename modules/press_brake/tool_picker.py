@@ -176,8 +176,7 @@ class ToolPicker(QDialog):
         self.cards.setResizeMode(QListView.Adjust); self.cards.setSpacing(6); self.cards.setWordWrap(True)
         self.cards.setTextElideMode(Qt.ElideNone); self.cards.setIconSize(QSize(128, 120)); self.cards.setUniformItemSizes(True)
         self.cards.setAccessibleName('Kesit çizimli takım kartları'); self.cards.setMinimumWidth(300)
-        colours = COLORS[appearance]
-        self.cards.setStyleSheet(f'QListWidget {{ background: {colours["bg"]}; border: none; }}')
+        self.cards.setObjectName('toolCards')     # flat card wall: theme rule QListWidget#toolCards
         self.cards.setMouseTracking(True); self.cards.setItemDelegate(ToolCardDelegate(self))
         self.card_timer = QTimer(self); self.card_timer.setSingleShot(True); self.card_timer.timeout.connect(self.card_sizes)
         self.cards.viewport().installEventFilter(self)

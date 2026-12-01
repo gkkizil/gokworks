@@ -23,10 +23,17 @@ from .numbers import METHOD_TITLES, REFERENCE_TITLES, fmt, parse, to_display, to
 from .service import resolve_service
 
 DEBOUNCE_MS = 350
+
+def _tone(widget, tone):
+    """Semantic text colour from the theme's QLabel[tone] rules; '' clears it."""
+    if (widget.property('tone') or '') != tone:
+        widget.setProperty('tone', tone); widget.style().unpolish(widget); widget.style().polish(widget)
+
+
 STATES = {  # key: (text, colour token)
     'missing': ('Eksik veya hatalı girdi', 'warning'),
     'invalid_stale': ('Eksik veya hatalı girdi — gösterilen çizim eski', 'warning'), 'running': ('Hesaplanıyor…', 'muted'), 'ok': ('Geçerli sonuç', 'success'),
-    'warning': ('Uyarılı sonuç', 'warning'), 'example': ('ÖRNEK VERİ — girdilerden hesaplanmadı', 'warning'),
+    'warning': ('Uyarılı sonuç', 'warning'), 'example': ('Örnek veri — girdilerden hesaplanmadı', 'warning'),
     'error': ('Hata', 'danger'), 'cancelled': ('İptal edildi', 'muted'),
     'stale': ('Ölçüler değişti — yeniden hesaplanmalı', 'warning'), 'idle': ('Hesap bekleniyor', 'muted'),
 }
@@ -89,8 +96,8 @@ class MetricStrip(QWidget):
         self.values = {}
         for key, title in keys:
             cell = QWidget(); column = QVBoxLayout(cell); column.setContentsMargins(0, 0, 0, 0); column.setSpacing(0)
-            caption = label(title, 'muted', wrap=False); value = label('—', wrap=False)
-            value.setStyleSheet('font-size: 15px; font-weight: 600;')
+            caption = label(title, 'muted', wrap=False); value = label('', wrap=False)
+            value.setProperty('pcValue', True)
             column.addWidget(caption); column.addWidget(value); box.addWidget(cell)
             self.values[key] = value
         box.addStretch(1)
@@ -140,7 +147,7 @@ class UnfoldPage(BasePage):
         self.calc_timer.timeout.connect(self.calculate)
 
         self.banner = label(getattr(self.service, 'notice', ''), 'muted')
-        self.banner.setObjectName('unfoldFixtureBanner')
+        self.banner.setObjectName('unfoldFixtureBanner'); _tone(self.banner, 'warning')
         toolbar = QHBoxLayout(); toolbar.setSpacing(6)
         self.project_name = QLineEdit('Yeni proje'); self.project_name.setAccessibleName('Proje adı'); self.project_name.setMaximumWidth(260)
         self.project_name.textEdited.connect(lambda *_: self.mark_dirty())
@@ -704,8 +711,7 @@ class UnfoldPage(BasePage):
         self.sketch.set_invalid(key, bool(message) and severity == 'error')
         info = self.fields[key]
         info['error'].setText(message or ''); info['error'].setVisible(bool(message))
-        colour = COLORS[self.context.appearance]['danger' if severity == 'error' else 'warning']
-        info['error'].setStyleSheet(f'color: {colour};' if message else '')
+        _tone(info['error'], ('danger' if severity == 'error' else 'warning') if message else '')
         info['edit'].setProperty('invalid', bool(message)); info['edit'].setToolTip(message or '')
 
     def unit_changed(self, *args):
@@ -853,9 +859,8 @@ class UnfoldPage(BasePage):
     def set_state(self, state):
         self.state = state
         text, token = STATES[state]
-        colour = COLORS[self.context.appearance][token]
         self.state_label.setText(('● ' if state in ('ok', 'example', 'warning') else '◆ ' if state == 'error' else '○ ') + text)
-        self.state_label.setStyleSheet(f'color: {colour}; font-weight: 600;')
+        _tone(self.state_label, token)
         self.refresh_actions()
 
     def is_current(self):
@@ -1385,5 +1390,4 @@ class UnfoldPage(BasePage):
         self.flat_view.set_appearance(appearance); self.drawing_view.set_appearance(appearance)
         self.sketch.update(); self.reference_sketch.update()
         self.mesh_view.set_background(COLORS[appearance]['canvas'])
-        self.banner.setStyleSheet(f'color: {COLORS[appearance]["warning"]}; font-weight: 600;')
         self.fill_shapes(); self.set_state(self.state)

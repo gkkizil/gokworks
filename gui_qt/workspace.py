@@ -162,7 +162,7 @@ class ModuleBrowser(QFrame):
             group.toggle.setVisible(not collapsed)
         for control in self.buttons.values():
             control.setText('' if collapsed else control.accessibleName())
-            control.setStyleSheet('text-align:center; padding:5px 0;' if collapsed else '')
+            control.setProperty('collapsed', collapsed); control.style().unpolish(control); control.style().polish(control)
         self.menu_toggle.setText('›' if collapsed else '‹')
         self.menu_toggle.setToolTip('Menüyü genişlet · Ctrl+B' if collapsed else 'Menüyü daralt · Ctrl+B')
         self.menu_toggle.setAccessibleName(self.menu_toggle.toolTip())
