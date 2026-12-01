@@ -36,7 +36,7 @@ Levha tekrar yerleştirmesinde birden çok geçerli aday tutma fikri [PackingSol
 
 Sparrow’a gönderilen yoğun konturlar, kesim aralığı eklenmiş özgün konturun tamamını kapsayabildiklerinde sadeleştirilir. Doğrulama özgün konturlarla yapılır. Sparrow’un yerleşimi kısmi kaldığında MaxRects, mevcut dizilimi koruyup kalan parçaları kullanılmamış stokta tamamlama seçeneğini de değerlendirir.
 
-Kısa Sparrow denemeleri hiç yerleşim dosyası üretmezse motor, o levhaya ayrılmış sürede yer kaldığında bir kez daha dener. Kesim koşulları ve işin süre sınırı her denemede uygulanır.
+Sparrow, levhaya ayırdığı süreyi mevcut stok sayısıyla sınırlar ve bu süre içinde yerel sürecin açılışına pay ayırır. Kısa denemeler hiç yerleşim dosyası üretmezse ve levha süresinde pay kalırsa bir kez daha dener. Kesim koşulları ve işin süre sınırı her denemede uygulanır.
 
 Windows paketinde PackingSolver, Sparrow ve GOKWORKS ile aynı iş süresi içinde sonlu stok yerleşimleri arar. Ayrı stokla çözülebilen malzeme ve kalınlık grupları kendi levhalarıyla sırayla aranır. Süre önce grupların ilk aramalarına ayrılır. Kalınlık toleransı nedeniyle birden çok grup ortak stoğa erişebiliyorsa bu grupları ortak GOKWORKS planı çözer. GOKWORKS her adayı özgün konturlarla doğrular, geçerli grup iyileştirmelerini birleştirir ve daha iyi puan alan sonucu korur. Raporun `engine_version` alanı PackingSolver’ın seçildiği işleri gösterir. [PackingSolver düzensiz yerleşim](https://fontanf.github.io/packingsolver/irregular.html)
 

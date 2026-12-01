@@ -26,6 +26,7 @@ from modules.nesting.rotations import allowed_angles, minimum_span
 from modules.nesting.layout_score import plate_strip_area
 
 VERSION = 'Sparrow 0.3.0 / spyrrow 0.10.0 / jagua-rs 1.0.0'
+WORKER_STARTUP_SECONDS = 1.5
 
 
 def _available():
@@ -261,6 +262,9 @@ def nest(project, *, stop=None, progress=None, deadline=None, allow_disconnected
             # its first strip. Reserve time for the remaining physical sheets.
             area = sum(s['area']*s['demand'] for s in specs.values())
             expected_sheets = max(1,math.ceil(area/((width+2*clearance)*(height+2*clearance)*.8)))
+            # Unfulfillable demand must not reserve time for plates we cannot open.
+            available_sheets = sum(s.stock-stock[s.id] for s in rectangular_stock if compatible(s,sheet))
+            expected_sheets = min(expected_sheets,available_sheets)
             # Other material/thickness groups need their own physical stock.
             # Keep at least one seed slice for every still-packable group.
             other_groups = set()
@@ -278,28 +282,33 @@ def nest(project, *, stop=None, progress=None, deadline=None, allow_disconnected
             now = time.monotonic()
             sheet_deadline = now+(deadline-now)/expected_sheets
             axes = [0,90] if height<=width else [90,0]
-            if sheet_deadline-now<2 or abs(width-height)<1e-7:
+            min_attempt_seconds = 1.+WORKER_STARTUP_SECONDS
+            if abs(width-height)<1e-7:
                 axes = axes[:1]
             received_snapshot = False
             for index,axis in enumerate((*axes,axes[0])):
                 now = time.monotonic()
                 if ended() or now>=sheet_deadline: break
+                remaining = sheet_deadline-now
                 if index==len(axes):
                     # A worker can spend its whole short slice starting up.
                     # Retry once from the unused allowance for this plate.
-                    if received_snapshot or best is not None or sheet_deadline-now<1.5:
+                    if received_snapshot or best is not None or remaining<min_attempt_seconds:
                         break
-                    slice_seconds = min(3.,sheet_deadline-now)
+                    compute_seconds = min(3.,remaining-WORKER_STARTUP_SECONDS)
                     seed = options.seed
                 else:
-                    slice_seconds = min((sheet_deadline-now)/(len(axes)-index),
-                                        {'Hızlı':1.,'Dengeli':4.,'Yüksek':10.}[options.quality])
+                    if index and remaining<min_attempt_seconds:
+                        break
+                    compute_seconds = min(remaining/(len(axes)-index)-WORKER_STARTUP_SECONDS,
+                                          {'Hızlı':1.,'Dengeli':4.,'Yüksek':10.}[options.quality])
                     seed = options.seed+index
                 request = dict(items=[dict(id=k,shape=s['shape'],demand=s['demand'],
                                angles=None if s['angles'] is None else [(a-axis)%360 for a in s['angles']]) for k,s in specs.items()],
                                height=((height if axis==0 else width)+2*clearance)*scale, separation=None,
-                               seconds=max(1,math.ceil(slice_seconds)),seed=seed)
-                rows = _run(request,min(sheet_deadline,time.monotonic()+slice_seconds+.25),stop)
+                               seconds=max(1,math.ceil(compute_seconds)),seed=seed)
+                attempt_deadline = min(sheet_deadline,now+max(1.,compute_seconds)+WORKER_STARTUP_SECONDS)
+                rows = _run(request,attempt_deadline,stop)
                 iterations += 1
                 if rows is None: continue
                 received_snapshot = True
