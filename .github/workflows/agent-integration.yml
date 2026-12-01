@@ -139,6 +139,12 @@ jobs:
       - name: Check COM probe test isolation before the long suite
         if: matrix.cached != true && matrix.mode != 'docs' && matrix.shard == 1
         run: python -m pytest -q --timeout=60 tests/test_qt_diagnostics.py::test_connection_probe_releases_application_before_com_shutdown --junitxml=windows-tests.xml
+      - name: Verify SOLIDWORKS 2022 through 2026 API references and all native hosts
+        if: matrix.cached != true && matrix.mode == 'full' && matrix.shard == 1
+        run: |
+          python tools/solidworks_compatibility/verify.py "${env:RUNNER_TEMP}/solidworks-compatibility"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Copy-Item "${env:RUNNER_TEMP}/solidworks-compatibility/report.json" agent-solidworks-api.json
       - name: Run this part of the complete regression suite
         if: matrix.cached != true && matrix.mode == 'full'
         run: python packaging/run_windows_tests.py --shard "${env:SHARD}/${env:SHARDS}"
@@ -173,6 +179,7 @@ jobs:
             candidate/windows-qt-native.log
             candidate/windows-display.json
             candidate/agent-startup.json
+            candidate/agent-solidworks-api.json
       - name: Record validation of this exact head/main pair
         if: always()
         uses: actions/github-script@v7

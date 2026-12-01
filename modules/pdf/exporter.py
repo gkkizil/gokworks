@@ -307,7 +307,7 @@ def export_one_drawing(app, drawing, destination, overwrite, *, checkpoint=None,
 
 
 def export_drawings(source_folder, output_folder, include_subfolders,
-                    overwrite_existing, events, stop_event=None, *, checkpoint=None, drawings=None):
+                    overwrite_existing, events, stop_event=None, *, checkpoint=None, drawings=None, process_id=None):
     """Arayüz kuyruğuna durum, sonuç ve bitiş olayları gönder.
 
     drawings verilirse (aktif montaj taraması) klasör taranmaz; bu teknik resimler çıktı
@@ -352,7 +352,7 @@ def export_drawings(source_folder, output_folder, include_subfolders,
         initialized = True
         events.put(("phase", "SolidWorks'e bağlanılıyor…"))
         mark('connect')
-        app = connect_to_solidworks()
+        app = connect_to_solidworks(process_id=process_id) if process_id is not None else connect_to_solidworks()
         events.put(("log", f"{len(drawings)} teknik resim bulundu. Her teknik resmin tüm sayfaları tek PDF dosyasına aktarılacak."))
 
         for index, drawing in enumerate(drawings, 1):

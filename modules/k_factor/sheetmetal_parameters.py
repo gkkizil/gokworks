@@ -8,6 +8,7 @@ All real COM calls use IDispatch directly, without MakePy/type-info generation.
 
 from dataclasses import dataclass, replace
 import math
+from solidworks.compatibility import explain_missing_capability
 
 
 SHEET_TYPES = {"SheetMetal", "TemplateSheetMetal"}
@@ -39,6 +40,7 @@ def _invoke(obj, member, flags, *args):
         # A dispatch object, even if callable, is always a returned object.
         return value(*args) if flags == 1 and callable(value) and not hasattr(value, "_oleobj_") else value
     except Exception as error:
+        explain_missing_capability(member, error)
         raise RuntimeError(f"SolidWorks API · {member}: {error}") from error
 
 

@@ -19,6 +19,74 @@ namespace Gokworks.PackAndGoInterop
         private static readonly JavaScriptSerializer Json = new JavaScriptSerializer
             { MaxJsonLength = 33554432, RecursionLimit = 32 };
 
+
+        [DllImport("ole32.dll", PreserveSig = false)]
+        private static extern void GetRunningObjectTable(int reserved, out System.Runtime.InteropServices.ComTypes.IRunningObjectTable table);
+        [DllImport("ole32.dll", PreserveSig = false)]
+        private static extern void CreateBindCtx(int reserved, out System.Runtime.InteropServices.ComTypes.IBindCtx context);
+
+        // Each host compiles independently against the selected installation.
+        // Resolve its PID item moniker before generic or year-specific classes.
+        public static object ConnectRunningApplication(string progId, int processId)
+        {
+            if (processId <= 0) throw new ArgumentOutOfRangeException("processId");
+            System.Runtime.InteropServices.ComTypes.IRunningObjectTable table = null;
+            System.Runtime.InteropServices.ComTypes.IBindCtx context = null;
+            System.Runtime.InteropServices.ComTypes.IEnumMoniker enumeration = null;
+            try
+            {
+                GetRunningObjectTable(0, out table);
+                CreateBindCtx(0, out context);
+                table.EnumRunning(out enumeration);
+                var items = new System.Runtime.InteropServices.ComTypes.IMoniker[1];
+                while (enumeration.Next(1, items, IntPtr.Zero) == 0)
+                {
+                    try
+                    {
+                        string name;
+                        items[0].GetDisplayName(context, null, out name);
+                        if (String.Equals(name.TrimStart('!'), "SolidWorks_PID_" + processId, StringComparison.OrdinalIgnoreCase))
+                        {
+                            object selected;
+                            table.GetObject(items[0], out selected);
+                            return selected; // caller verifies GetProcessID before accessing documents
+                        }
+                    }
+                    catch (COMException) { }
+                    finally { ReleaseLookup(items[0]); items[0] = null; }
+                }
+            }
+            catch (COMException) { }
+            finally { ReleaseLookup(enumeration); ReleaseLookup(context); ReleaseLookup(table); }
+
+            var classes = new List<string> { progId };
+            for (int major = 30; major <= 34; major++) classes.Add("SldWorks.Application." + major);
+            foreach (string name in classes)
+            {
+                object candidate = null;
+                try
+                {
+                    Type server = Type.GetTypeFromProgID(name, false);
+                    if (server == null) continue;
+                    Guid clsid = server.GUID;
+                    GetActiveObject(ref clsid, IntPtr.Zero, out candidate);
+                    if (((ISldWorks)candidate).GetProcessID() == processId)
+                    {
+                        object selected = candidate; candidate = null; return selected;
+                    }
+                }
+                catch (COMException) { }
+                catch (InvalidCastException) { }
+                finally { ReleaseLookup(candidate); }
+            }
+            throw new InvalidOperationException("Requested SOLIDWORKS process is not available: " + processId);
+        }
+
+        private static void ReleaseLookup(object value)
+        {
+            if (value != null && Marshal.IsComObject(value)) Marshal.ReleaseComObject(value);
+        }
+
         private static string Text(Dictionary<string, object> request, string key)
         {
             object value;
@@ -120,11 +188,9 @@ namespace Gokworks.PackAndGoInterop
             try
             {
                 var init = Json.Deserialize<Dictionary<string, object>>(Console.ReadLine());
-                Type server = Type.GetTypeFromProgID("SldWorks.Application", true);
-                Guid clsid = server.GUID;
-                GetActiveObject(ref clsid, IntPtr.Zero, out application);
-                app = (ISldWorks)application;
                 int process = Convert.ToInt32(init["process_id"]);
+                application = ConnectRunningApplication("SldWorks.Application", process);
+                app = (ISldWorks)application;
                 if (process <= 0 || app.GetProcessID() != process)
                     throw new InvalidOperationException("SolidWorks session changed; read the source again.");
                 string root = Text(init, "source");

@@ -1,0 +1,87 @@
+[
+  {
+    "year": 2022,
+    "version": "30.0.0",
+    "url": "https://api.nuget.org/v3-flatcontainer/visiativ.solidworks.interop/30.0.0/visiativ.solidworks.interop.30.0.0.nupkg",
+    "sha256": "61643c41bd4562877474920d27de7da087c2521cc0b9160e00e12fec4afecc7d",
+    "framework": "net20",
+    "files": [
+      {
+        "name": "SolidWorks.Interop.sldworks.dll",
+        "sha256": "8a500c8df188681ddbf7c99e2ec51319a2813bf922910d3e923855238a926f76"
+      },
+      {
+        "name": "SolidWorks.Interop.swconst.dll",
+        "sha256": "1e5239e71d42f12aede13d0df57677c6fb7d81c2a5c11b8e73af2980226e9b96"
+      }
+    ]
+  },
+  {
+    "year": 2023,
+    "version": "31.0.1",
+    "url": "https://api.nuget.org/v3-flatcontainer/visiativ.solidworks.interop/31.0.1/visiativ.solidworks.interop.31.0.1.nupkg",
+    "sha256": "3ee864d8769a0331b3f268aa46c84049a108feaeed1c1a287ccc656f86f684fc",
+    "framework": "net20",
+    "files": [
+      {
+        "name": "SolidWorks.Interop.sldworks.dll",
+        "sha256": "a9c48edbb65bf8d4c298b8c1c6305ae3636b5bf1c31823ab5408c31bad726018"
+      },
+      {
+        "name": "SolidWorks.Interop.swconst.dll",
+        "sha256": "9da4c8b69c744a067fe836de883d3e9c383f168f0797502e1c6b1da82a3ee8ff"
+      }
+    ]
+  },
+  {
+    "year": 2024,
+    "version": "32.0.1",
+    "url": "https://api.nuget.org/v3-flatcontainer/visiativ.solidworks.interop/32.0.1/visiativ.solidworks.interop.32.0.1.nupkg",
+    "sha256": "30313268b57d2f403a8a1fb463abca32684dbfff1290be1989aad5f73433531e",
+    "framework": "net20",
+    "files": [
+      {
+        "name": "SolidWorks.Interop.sldworks.dll",
+        "sha256": "750d44d735da1b4e165bf7766fe5d2500d5d5faa6bccf2b088ff35356b9f2f5c"
+      },
+      {
+        "name": "SolidWorks.Interop.swconst.dll",
+        "sha256": "70eaf03fb4d5f36d396e51aebca81c6725bd02a52f450fcc6c76155b5b3ce43d"
+      }
+    ]
+  },
+  {
+    "year": 2025,
+    "version": "33.0.0",
+    "url": "https://api.nuget.org/v3-flatcontainer/visiativ.solidworks.interop/33.0.0/visiativ.solidworks.interop.33.0.0.nupkg",
+    "sha256": "34061e119765a391780e5a1be3f18efe571d1a63914cbc477270ca9ac7f5bab2",
+    "framework": "net20",
+    "files": [
+      {
+        "name": "SolidWorks.Interop.sldworks.dll",
+        "sha256": "8ce5cdbee288fdf669f1edba06c16c54f2ba25360079a1ac81a96a856b4c90e0"
+      },
+      {
+        "name": "SolidWorks.Interop.swconst.dll",
+        "sha256": "79e38ce31cdb10db06e582247dad438656bb87538f6a4f428efe9d6a70e615fc"
+      }
+    ]
+  },
+  {
+    "year": 2026,
+    "version": "34.0.0",
+    "url": "https://api.nuget.org/v3-flatcontainer/visiativ.solidworks.interop/34.0.0/visiativ.solidworks.interop.34.0.0.nupkg",
+    "sha256": "ae77be5a9be17948ce5d9e1f82708b9d840d39d21f07d987e4c84a5c22193454",
+    "framework": "net20",
+    "files": [
+      {
+        "name": "SolidWorks.Interop.sldworks.dll",
+        "sha256": "31b7876c85d5da4287654afa49ea533c22e4cd087d88648d71f785ea04decc1e"
+      },
+      {
+        "name": "SolidWorks.Interop.swconst.dll",
+        "sha256": "226ff5b76e32275d44a2731bb9229948547e72723e8cbfbadc373a60e2667865"
+      }
+    ]
+  }
+]
