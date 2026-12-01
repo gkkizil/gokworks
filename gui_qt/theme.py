@@ -162,6 +162,7 @@ QWidget#shaftRibbon { background: %(panel)s; border-bottom: 1px solid %(border)s
 QWidget#shaftEditor { background: %(bg)s; }
 QWidget#shaftEditor QStackedWidget > QWidget { background: %(bg)s; }
 QWidget#dxfRibbon { background: %(panel)s; border-bottom: 1px solid %(border)s; }
+QPushButton[toolPicker="true"] { text-align: left; padding-left: 8px; }
 QToolButton[disclosure="true"] { background: transparent; border: 0; padding: 3px 0; min-height: 20px;
     color: %(accent)s; text-align: left; }
 QToolButton[disclosure="true"]:hover { color: %(text)s; }
