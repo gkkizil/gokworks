@@ -13,6 +13,7 @@ from modules.nesting.geometry import placed
 from modules.nesting.layout_score import layout_score
 from modules.nesting.materials import new_project
 from modules.nesting.models import Part, Placement, Result, Sheet
+from modules.nesting.stock_selection import minimum_stock_plan
 from modules.nesting.validation import validate_result
 
 
@@ -40,6 +41,8 @@ def wait_for_single_group(job):
         if followup is not None:
             followup.process.wait(timeout=8)
     elif isinstance(job,packing_solver._GroupPortfolio):
+        for task in job.probe_tasks:
+            task.result(timeout=8)
         for worker in job.workers:
             worker.process.wait(timeout=8)
     else:
@@ -348,7 +351,9 @@ def test_limited_stock_certificate_preserves_original_ids_and_caps_each_alias():
                             Sheet('mid2','Medium 2',1035,1035,stock=2),
                             Sheet('large','Large',1285,1035,stock=2)])
     full,stock,origins = packing_solver._request(order,order.parts,order.sheets)
-    target,selected = packing_solver._stock_request(order,order.parts,full,stock,lambda:None)
+    plan = minimum_stock_plan(order.options,order.parts,stock)
+    assert plan.copies==(0,2,0) and plan.largest_first==(0,0,2)
+    target,selected = packing_solver._stock_request(full,stock,plan.copies)
     assert target['objective']=='bin-packing-with-leftovers'
     assert [spec['copies'] for spec in target['bin_types']]==[2]
     assert [(s.id,s.stock) for s in selected[0]]==[('mid1',1),('mid2',1)]
@@ -365,9 +370,13 @@ def test_infeasible_area_candidate_still_uses_full_stock_search():
                     [Sheet('small','Too narrow',55,55,stock=1),Sheet('large','Wide',105,65,stock=1)])
     order.options.rotation = False
     with packing_solver.search(order,time.monotonic()+6) as worker:
-        assert isinstance(worker,packing_solver._GroupPortfolio) and len(worker.workers)==2
+        assert isinstance(worker,packing_solver._GroupPortfolio)
         wait_for_single_group(worker)
+        assert [child.certificate.name for child in worker.workers]==[
+            'full-solution.json','stock-solution.json','stock-larger-solution.json']
+        wider = worker.workers[-1].contender(result(order,[]),None)
         layout = worker.contender(result(order,[]),None)
+    assert wider and validate_result(order,wider)
     assert layout and validate_result(order,layout)
     assert {row.sheet_id for row in layout.placements}=={'large'}
 
@@ -402,6 +411,36 @@ def test_limited_stock_probe_keeps_full_budget_and_reaps_both_children(monkeypat
     assert all(process.poll()==1 for _,_,process in launches)
 
 
+@pytest.mark.parametrize('valid',[False,True])
+def test_only_verified_complete_small_stock_skips_the_larger_attempt(monkeypatch,tmp_path,valid):
+    order = project([Part.create('Square',box(0,0,40,40))],
+                    [Sheet('small','Small',65,65,stock=1),Sheet('wide','Wide',100,80,stock=1)])
+    launched = []
+    monkeypatch.setattr(packing_solver,'executable_path',lambda:tmp_path/'test.exe')
+
+    class Exited:
+        returncode = 0
+        def poll(self): return self.returncode
+        def wait(self,timeout=None): pass
+
+    def start(command, *, cwd, **options):
+        name = command[command.index('--input')+1]
+        launched.append(name)
+        certificate = cwd/command[command.index('--certificate')+1]
+        if name!='full-input.json':
+            item = pose(x=0) if name=='stock-input.json' and not valid else pose()
+            certificate.write_text(json.dumps(dict(bins=[dict(id=0,copies=1,items=[item])])),encoding='utf-8')
+        return Exited()
+
+    monkeypatch.setattr(packing_solver.subprocess,'Popen',start)
+    with packing_solver.search(order,time.monotonic()+8) as worker:
+        wait_for_single_group(worker)
+        layout = worker.contender(result(order,[]),None)
+    assert len(launched)==(2 if valid else 3)
+    assert layout and validate_result(order,layout)
+    assert {row.sheet_id for row in layout.placements}=={'small' if valid else 'wide'}
+
+
 def test_integrated_solver_uses_less_gross_area_at_the_same_sheet_count():
     if packing_solver.executable_path() is None:
         pytest.skip('The pinned native Windows solver is required for the live test.')
@@ -414,3 +453,36 @@ def test_integrated_solver_uses_less_gross_area_at_the_same_sheet_count():
     assert validate_result(order,layout)
     assert layout_score(order,layout)[:3]==(0,2,2142450)
     assert {row.sheet_id for row in layout.placements}=={'medium'}
+
+
+@pytest.mark.parametrize('complete_worker',[None,'stock-larger-input.json','full-input.json'])
+def test_fast_stock_count_retry_only_follows_an_unproven_wider_plan(monkeypatch,tmp_path,complete_worker):
+    order = project([Part.create('Long',box(0,0,70,15))],
+                    [Sheet('small','Small',55,55,stock=1),Sheet('large','Large',105,65,stock=1)])
+    order.options.quality = 'Hızlı'
+    order.options.seconds = None
+    launched = {}
+    monkeypatch.setattr(packing_solver,'executable_path',lambda:tmp_path/'test.exe')
+
+    class Exited:
+        returncode = 0
+        def poll(self): return self.returncode
+        def wait(self,timeout=None): pass
+
+    def start(command, *, cwd, **options):
+        name = command[command.index('--input')+1]
+        launched[name] = json.loads((cwd/name).read_bytes())['objective']
+        certificate = cwd/command[command.index('--certificate')+1]
+        if name=='stock-larger-count-input.json' or name==complete_worker:
+            bin_id = 1 if name=='full-input.json' else 0
+            certificate.write_text(json.dumps(dict(bins=[dict(id=bin_id,copies=1,items=[pose()])])),encoding='utf-8')
+        return Exited()
+
+    monkeypatch.setattr(packing_solver.subprocess,'Popen',start)
+    with packing_solver.search(order,time.monotonic()+9) as worker:
+        wait_for_single_group(worker)
+        layout = worker.contender(result(order,[]),None)
+    assert launched['stock-larger-input.json']=='bin-packing-with-leftovers'
+    assert launched.get('stock-larger-count-input.json')==(None if complete_worker else 'bin-packing')
+    assert layout and validate_result(order,layout)
+    assert {row.sheet_id for row in layout.placements}=={'large'}

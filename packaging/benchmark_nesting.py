@@ -13,13 +13,13 @@ LOCAL = ('repair', 'stock-limit', 'variable-stock', 'native-clearance', 'example
 PUBLIC = ('gardeyn0', 'gardeyn1', 'gardeyn4', 'gardeyn7')
 PUBLIC_CONTINUOUS = ('gardeyn4_c', 'gardeyn7_c')
 MIXED = 'gardeyn_mixed_c'
-MIXED_STOCK = 'gardeyn4_variable_stock'
+VARIABLE_STOCK = {'gardeyn4_variable_stock':'gardeyn4_c', 'gardeyn7_variable_stock':'gardeyn7_c'}
 REMNANT = '2d-irregular-remnant-with-void'
-EXTERNAL = (*PUBLIC, *PUBLIC_CONTINUOUS, MIXED, MIXED_STOCK, REMNANT)
+EXTERNAL = (*PUBLIC, *PUBLIC_CONTINUOUS, MIXED, *VARIABLE_STOCK, REMNANT)
 CASES = (*LOCAL, *EXTERNAL)
 
 
-def measure(case, seconds, datasets):
+def measure(case, seconds, datasets, quality='Dengeli'):
     from shapely import affinity
     from shapely.geometry import Polygon, box
     from modules.nesting import engine, solver, sparrow
@@ -84,13 +84,13 @@ def measure(case, seconds, datasets):
         project.options.gap = data['options']['partGap']
         project.options.kerf = 0
     else:
-        continuous = case in (*PUBLIC_CONTINUOUS, MIXED, MIXED_STOCK)
+        continuous = case in PUBLIC_CONTINUOUS or case == MIXED or case in VARIABLE_STOCK
         if continuous:
             project.options.angles = None
         if case==MIXED:
             groups = (('gardeyn4_c','S235JR'),('gardeyn7_c','AISI 304'))
         else:
-            groups = (('gardeyn4_c' if case==MIXED_STOCK else case,'S235JR'),)
+            groups = ((VARIABLE_STOCK.get(case,case),'S235JR'),)
         project.sheets = []
         source_files = {}
         for source,material in groups:
@@ -99,7 +99,7 @@ def measure(case, seconds, datasets):
             data = json.loads(raw)
             height = min(1500., data['strip_height'])
             scale = height / data['strip_height']
-            if case==MIXED_STOCK:
+            if case in VARIABLE_STOCK:
                 project.sheets.extend(Sheet(key,key,height*ratio,height,material=material,stock=2)
                                       for key,ratio in (('small',1.3),('medium',1.6),('large',2.)))
             else:
@@ -119,7 +119,7 @@ def measure(case, seconds, datasets):
 
     project.options.seconds = seconds
     project.options.seed = 42
-    project.options.quality = 'Dengeli'
+    project.options.quality = quality
     if case != 'example':
         project.name = case
         if case != REMNANT:
@@ -149,7 +149,7 @@ def measure(case, seconds, datasets):
                   demand=sum(p.quantity for p in project.parts),
                   score=layout_score(project,result),elapsed=result.elapsed,timeout=result.timed_out,
                   engine_version=result.engine_version)
-    if case in (MIXED,MIXED_STOCK,'variable-stock'):
+    if case in (MIXED,'variable-stock') or case in VARIABLE_STOCK:
         sheet_keys = {(p.sheet_id,p.sheet_number) for p in result.placements}
         report['sheets_by_stock'] = dict(Counter(key for key,_ in sheet_keys))
         if source_files is not None:
@@ -176,6 +176,7 @@ def main():
     parser.add_argument('--baseline', type=Path)
     parser.add_argument('--datasets', type=Path)
     parser.add_argument('--seconds', type=parse_seconds, default=6., help='Saniye cinsinden bütçe veya auto.')
+    parser.add_argument('--quality', choices=('Hızlı','Dengeli','Yüksek'), default='Dengeli')
     parser.add_argument('--repeat', type=int, default=3)
     parser.add_argument('--output', type=Path)
     parser.add_argument('--cases', nargs='+', choices=CASES)
@@ -185,7 +186,7 @@ def main():
     datasets = args.datasets.resolve() if args.datasets else None
     if args.worker:
         sys.path.insert(0, str(root))
-        print(json.dumps(measure(args.worker,args.seconds,datasets), ensure_ascii=True))
+        print(json.dumps(measure(args.worker,args.seconds,datasets,args.quality), ensure_ascii=True))
         return
     if not args.output or not 1 <= args.repeat <= 20:
         parser.error('--output ve 1–20 tekrar gerekli.')
@@ -203,7 +204,7 @@ def main():
             fingerprints = set()
             for revision, checkout in (roots if repetition%2 else reversed(roots)):
                 command = [sys.executable, str(script), '--root', str(checkout),
-                           '--seconds', seconds, '--worker', case]
+                           '--seconds', seconds, '--quality', args.quality, '--worker', case]
                 if datasets:
                     command += ['--datasets',str(datasets)]
                 run = subprocess.run(command,cwd=checkout,capture_output=True,
@@ -217,7 +218,8 @@ def main():
                 print(f'{case} {revision} {repetition}: {row["score"]} / {row["elapsed"]:.2f}s', flush=True)
             if len(fingerprints) != 1:
                 raise ValueError(f'{case}: karşılaştırılan girdiler farklı.')
-    args.output.write_text(json.dumps(dict(seconds=args.seconds,results=rows),indent=2),encoding='utf-8')
+    args.output.write_text(json.dumps(dict(seconds=args.seconds,quality=args.quality,results=rows),
+                                     indent=2,ensure_ascii=False),encoding='utf-8')
 
 
 if __name__ == '__main__':

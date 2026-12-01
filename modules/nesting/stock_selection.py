@@ -12,6 +12,7 @@ class StockPlan:
     count: int
     area: float
     copies: tuple[int, ...]
+    largest_first: tuple[int, ...]
 
 
 def minimum_stock_plan(options, parts, stocks, checkpoint=lambda: None):
@@ -51,17 +52,20 @@ def minimum_stock_plan(options, parts, stocks, checkpoint=lambda: None):
     # areas first. Within that sheet count, minimize gross stock area.
     capacity = 0.
     count = 0
-    for available, _, usable in sorted(capacities, key=lambda row: row[2], reverse=True):
+    largest_first = [0] * len(stocks)
+    for index, (available, _, usable) in sorted(enumerate(capacities), key=lambda row: row[1][2], reverse=True):
         if usable <= 0:
             break
         remaining = demand - capacity
         take = available if available * usable < remaining else min(available, math.ceil(remaining / usable))
+        largest_first[index] = take
         capacity += take * usable
         count += take
         if capacity >= demand:
             break
     if capacity < demand:
         return None
+    largest_first = tuple(largest_first)
 
     # Derive the largest dimension of the enumeration from the fixed total.
     # A large stock library still receives the normal unrestricted search.
@@ -88,6 +92,6 @@ def minimum_stock_plan(options, parts, stocks, checkpoint=lambda: None):
         amounts = [0] * len(stocks)
         for i, n in selected:
             amounts[i] = n
-        best = StockPlan(count, gross, tuple(amounts))
+        best = StockPlan(count, gross, tuple(amounts), largest_first)
         best_usable = usable
     return best
