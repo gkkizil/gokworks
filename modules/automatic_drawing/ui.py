@@ -14,11 +14,11 @@ from gui_qt.components import empty_state, set_style_sheet
 from gui_qt.components import (BasePage, AdaptiveRow, Disclosure, NumberSpinBox, button,
     configure_view, fit_columns, label, scroll)
 from gui_qt.theme import COLORS
-from .models import Options, PAPERS, STAGES, Source
+from .models import Options, PAPERS, SCALES, STAGES, Source
 from .pipeline import worker
 from .outputs import write_batch_report
 from .rules import CLASS_TITLES
-from .preview import SheetPreview
+from .preview import SheetPreview, scale_text
 from .coverage import COVERAGE, PASS_MEANING
 from gui_qt.coverage import CoverageList
 
@@ -518,7 +518,7 @@ class AutoDrawingPage(BasePage):
         output = self._form('Çıktı', 'SolidWorks resmi (SLDDRW) her zaman kaydedilir.')
         self._path(output, 'output_dir', 'Kayıt klasörü', placeholder='Boş: modelin kendi klasörü')
         self._check(output, 'pdf', 'PDF de kaydet (önizleme için gerekli)', True)
-        self._check(output, 'dxf', 'DXF de kaydet (tek paftalı resimlerde)', False)
+        self._check(output, 'dxf', 'DXF de kaydet (tek pafta, pafta ölçeği)', False)
         self._combo(output, 'existing', 'Aynı adla dosya varsa', [('Yeni ad ver', 'unique'), ('Atla', 'skip')],
                     'unique')
 
@@ -539,7 +539,7 @@ class AutoDrawingPage(BasePage):
         self._combo(layout, 'classification', 'Parça türü', [('Otomatik', 'auto')]+[
             (title, key) for key, title in CLASS_TITLES.items() if key != 'assembly'], 'auto')
         self._line(layout, 'scales_text', 'Otomatik ölçekte denenecekler',
-                   '5:1;2:1;1:1;1:2;1:2,5;1:5;1:10;1:20;1:50;1:100')
+                   ';'.join(map(scale_text, SCALES)))
 
         dims = self._form('Ölçüler', 'Modelden aktarılan ölçüler ve işaretler.', advanced=True)
         for key, title, default, hint in (
@@ -660,8 +660,11 @@ class AutoDrawingPage(BasePage):
         elif not checked:
             text, action = 'Soldaki listede resmi çıkarılacak modelleri işaretleyin.', None
         elif self.results:
-            text, action = (f'Bitti: {len(self.results)} sonuç. Listeden bir satır seçin, PDF aşağıda açılır. '
-                            'Klasörde SLDDRW ve PDF dosyaları hazır.'), ('Sonuçlara git', 'results')
+            published = sum(bool(result.outputs.get('slddrw')) for result in self.results)
+            text = f'{len(self.results)} işten {published} teknik resim yayımlandı.'
+            if any(result.outputs.get('pdf') for result in self.results):
+                text += ' PDF önizlemesi için bir sonuç seçin.'
+            action = ('Sonuçlara git', 'results')
         elif not analysed:
             text, action = ('1. Modeli kontrol edin: SolidWorks’ten okunur, pafta taslağı gösterilir. Model değişmez.'),\
                 ('Kontrol et', 'analyze')
@@ -952,8 +955,13 @@ class AutoDrawingPage(BasePage):
         sorting = self.result_table.isSortingEnabled()
         self.result_table.setSortingEnabled(False)     # rows must not move while they are filled
         self.result_table.setRowCount(len(self.results))
+        states = {'VERIFIED': 'doğrulandı', 'UNVERIFIED': 'doğrulanamadı', 'FAIL': 'başarısız',
+                  'SKIPPED': 'atlandı'}
         for row, value in enumerate(self.results):
-            detail = '\n'.join(f.text for f in value.findings) or 'Temel yapısal doğrulamalar geçti.'
+            checks = ', '.join(f'{kind.upper()} {states[check.status]}'
+                               for kind, check in value.output_checks.items())
+            detail = '\n'.join([checks, *(f.text for f in value.findings)]).strip()
+            detail = detail or 'Temel yapısal doğrulamalar geçti.'
             for col, text in enumerate((Path(value.source.path).name, value.source.configuration,
                                         STATUS_TEXT.get(value.status, value.status), str(len(value.sheets)), detail)):
                 cell = QTableWidgetItem(text); cell.setToolTip(text)

@@ -11,7 +11,7 @@ import ezdxf
 from ezdxf import units
 from ezdxf.math import Matrix44, Vec3, arc_angle_span_deg, arc_segment_count
 from shapely import affinity, union_all
-from shapely.geometry import LineString, Point, Polygon
+from shapely.geometry import LineString, MultiLineString, Point, Polygon, mapping
 from shapely.ops import polygonize_full
 from shapely.strtree import STRtree
 from shapely.validation import explain_validity
@@ -19,6 +19,7 @@ from shapely.validation import explain_validity
 from ezdxf.lldxf.tagwriter import TagWriter
 
 from modules.nesting.models import Part, number
+from modules.nesting.marking import layer_names
 
 
 class PartDxfWriter:
@@ -211,7 +212,7 @@ def layers(path):
     return [(layer.dxf.name, not layer.is_off() and not layer.is_frozen()) for layer in doc.layers]
 
 
-def _entities(entities, doc, excluded, stop, depth=0, inherited=None, _budget=None):
+def _entities(entities, excluded, marking_layers, stop, depth=0, inherited=None, _budget=None):
     budget = [0] if _budget is None else _budget
     if depth == 0:
         excluded = {str(name).casefold() for name in excluded}
@@ -232,11 +233,13 @@ def _entities(entities, doc, excluded, stop, depth=0, inherited=None, _budget=No
             inserts = e.multi_insert() if e.mcount > 1 else [e]
             for insert in inserts:
                 virtual = insert.virtual_entities(skipped_entity_callback=lambda entity, reason: skipped.append(reason))
-                yield from _entities(virtual, doc, excluded, stop, depth+1, layer, budget)
+                yield from _entities(virtual, excluded, marking_layers, stop, depth+1, layer, budget)
                 if skipped:
                     raise ValueError('BLOCK dönüşümü okunamadı: ' + '; '.join(skipped))
         elif e.dxftype() in SUPPORTED:
-            yield e
+            yield e, layer
+        elif layer.casefold() in marking_layers:
+            raise ValueError(f'{layer}: {e.dxftype()} markalama nesnesini çizgi veya eğriye dönüştürün.')
         elif e.dxftype() not in ANNOTATIONS:
             raise ValueError(f'{e.dxftype()}: desteklenmeyen kesim objesi. Katmanı dışlayın veya DXF geometrisine dönüştürün.')
 
@@ -276,6 +279,18 @@ def read_dxf(filename, *, join_tolerance=.001, drawing_layout=False, **options):
         return parts
 
 
+def read_stock_dxf(filename, sheet, *, unit=None, stop=None):
+    if Path(filename).suffix.lower()=='.dwg':
+        from .dwg_import import read_dwg
+        parts = read_dwg(filename,unit=unit,stop=stop)
+    else:
+        parts = read_dxf(filename,unit=unit,stop=stop)
+    if len(parts)!=1:
+        raise ValueError('Artık sac dosyasında tek dış kontur bulunmalı. İç boşluklar aynı konturun içinde olmalı.')
+    part, = parts
+    return sheet.with_outline(part.polygon,geometry_error=part.geometry_error)
+
+
 def plane_height(vertices, plane, tolerance):
     """Common Z of a flat drawing: every contour parallel to XY and at one height.
 
@@ -294,7 +309,7 @@ def plane_height(vertices, plane, tolerance):
 
 def _read_dxf(filename, *, material='S235JR', thickness=2, quantity=1, unit=None,
               tolerance=.02, join_tolerance=.001, excluded_layers=None, grouped=False, stop=None,
-              _document=None):
+              marking_layers=None, _document=None):
     check_cancel(stop)
     tolerance = number(tolerance, 'Eğri toleransı', positive=True)
     join_tolerance = number(join_tolerance, 'Uç birleştirme toleransı', positive=True)
@@ -317,6 +332,8 @@ def _read_dxf(filename, *, material='S235JR', thickness=2, quantity=1, unit=None
         raise ValueError('DXF $INSUNITS birimi desteklenmiyor.') from None
     excluded = set(excluded_layers or [])
     excluded.update(layer.dxf.name for layer in doc.layers if layer.is_off() or layer.is_frozen())
+    active_marks = layer_names(marking_layers)
+    mark_lines = []
     records = []; ends = Counter(); curved = False; endpoint_error = 0.; point_count = 0; plane = None
     endpoints = defaultdict(list)
     def snap(point):
@@ -331,7 +348,7 @@ def _read_dxf(filename, *, material='S235JR', thickness=2, quantity=1, unit=None
                         return candidate
         endpoints[key].append(point)
         return point
-    for entity in _entities(doc.modelspace(), doc, excluded, stop):
+    for entity, layer in _entities(doc.modelspace(), excluded, active_marks, stop):
         entity = entity.copy()
         entity.transform(Matrix44.scale(scale))
         try:
@@ -344,9 +361,18 @@ def _read_dxf(filename, *, material='S235JR', thickness=2, quantity=1, unit=None
             continue
         plane = plane_height(vertices, plane, join_tolerance)
         points = [(v.x, v.y) for v in vertices]
+        point_count += len(points)
+        if point_count > 20000:
+            raise ValueError('DXF, 20000 kontur noktası sınırını aşıyor. Eğri toleransını gözden geçirin.')
         if closed:
             points[-1] = points[0]
-        else:
+        if layer.casefold() in active_marks:
+            line = LineString(points)
+            if line.is_empty or line.length <= 0:
+                raise ValueError(f'{layer}: sıfır uzunluklu markalama izi bulundu.')
+            mark_lines.append(line)
+            continue
+        if not closed:
             points[0] = snap(points[0]); points[-1] = snap(points[-1])
             ends[points[0]] += 1; ends[points[-1]] += 1
         line = LineString(points)
@@ -354,9 +380,6 @@ def _read_dxf(filename, *, material='S235JR', thickness=2, quantity=1, unit=None
             raise ValueError('Sıfır uzunluklu veya kendi kendini kesen kontur bulundu.')
         curved |= has_curves
         records.append((entity, line))
-        point_count += len(line.coords)
-        if point_count > 20000:
-            raise ValueError('DXF, 20000 kontur noktası sınırını aşıyor. Eğri toleransını gözden geçirin.')
     if not records:
         raise ValueError('Seçilen katmanlarda kesim konturu yok.')
     if any(v != 2 for v in ends.values()):
@@ -406,6 +429,15 @@ def _read_dxf(filename, *, material='S235JR', thickness=2, quantity=1, unit=None
         raise ValueError('Kapalı parça bulunamadı.')
     if grouped:
         components = [union_all(components)]
+    marks_by_part = defaultdict(list)
+    if mark_lines:
+        part_tree = STRtree(components)
+        for line in mark_lines:
+            check_cancel(stop)
+            matches = part_tree.query(line,predicate='covered_by')
+            if len(matches) != 1:
+                raise ValueError('DXF markalama izi tek bir parçanın malzemesi içinde kalmalı. Kontur ve delikleri kontrol edin.')
+            marks_by_part[int(matches[0])].append(line)
     result = []
     part_writer = None
     source_sha256 = hashlib.sha256(before).hexdigest()
@@ -414,6 +446,8 @@ def _read_dxf(filename, *, material='S235JR', thickness=2, quantity=1, unit=None
         check_cancel(stop)
         minx, miny, _, _ = g.bounds
         normalized = affinity.translate(g, -minx, -miny)
+        paths = marks_by_part.get(index)
+        source_marking = mapping(affinity.translate(MultiLineString(paths),-minx,-miny)) if paths else None
         copies = []
         boundary_band = g.boundary.buffer(join_tolerance*2)
         # Broad phase only. The unchanged exact difference test decides inclusion.
@@ -438,6 +472,7 @@ def _read_dxf(filename, *, material='S235JR', thickness=2, quantity=1, unit=None
                                  source_sha256=source_sha256, source_unit=source_unit,
                                  curve_tolerance=tolerance if curved else 0, join_tolerance=join_tolerance,
                                  endpoint_error=endpoint_error,
+                                 source_marking=source_marking,
                                  original_dxf=original_text, notes=[
                                      f'Uç birleştirme toleransı: {join_tolerance:g} mm.',
                                      f'Birleştirilen uçlarda en büyük hareket: {endpoint_error:g} mm; çarpışma payına eklendi.',

@@ -17,7 +17,7 @@ from gui_qt.models import TableModel, Column, FilterProxy
 from gui_qt.theme import COLORS
 from modules.nesting.ui_widgets import Editor, Values, NestingCanvas, NestingTableModel
 from modules.nesting.materials import new_project, SIZES
-from modules.nesting.models import Material, Sheet, Options, Operations, uid, number, integer
+from modules.nesting.models import Marking, Material, Sheet, Options, Operations, uid, number, integer
 from modules.nesting.geometry import polygons
 from modules.nesting.accounting import mass, calculate
 from .workspace_models import PartTreeModel, PartTree, PartQuantityDelegate, SheetTreeModel, configure_sheet_tree
@@ -60,6 +60,7 @@ class NestingPage(BasePage):
         self.preview_target = None; self._refreshing = False; self._syncing_sheet = False
         self.imports = []; self.sheet_totals = []; self.totals = None; self.preferred_sheet = None
         self.price_candidate = None
+        self.pending_cut = None
         self.price_timer = QTimer(self); self.price_timer.setSingleShot(True); self.price_timer.setInterval(220)
         self.price_timer.timeout.connect(self.reprice)
         self.jobs.finished.connect(lambda:self.price_timer.start() if self.price_candidate is not None else None)
@@ -258,6 +259,7 @@ class NestingPage(BasePage):
         detail_menu = QMenu(self)
         self.detail_button = detail_menu.addAction('Hesap ve maliyet ayrıntıları',self.show_calculations)
         self.verify_button = detail_menu.addAction('Yerleşimi yeniden doğrula',self.verify)
+        self.cut_stock_action = detail_menu.addAction('Kesimi stoğa işle…',self.prepare_cut_stock)
         self.details_button = button('Ayrıntılar'); self.details_button.setMenu(detail_menu); footer.addWidget(self.details_button)
         export_menu = QMenu(self)
         self.dxf_button = export_menu.addAction('Plakaları DXF olarak kaydet…',self.export_dxf)
@@ -269,7 +271,8 @@ class NestingPage(BasePage):
         self.results_toggle.setToolTip('Plaka ve parça sonuç tablolarını göster / gizle'); footer.addWidget(self.results_toggle)
         strip.addWidget(self.result_actions); layout.addWidget(self.results_strip)
         self.build_result_tables(layout)
-        self.result_controls = [self.verify_button,self.detail_button,self.dxf_button,self.excel_button,self.pdf_button]
+        self.result_controls = [self.verify_button,self.detail_button,self.cut_stock_action,self.dxf_button,
+                                self.excel_button,self.pdf_button]
         self.controls.extend(self.result_controls)
         self.bind_commands()
         self.module_status = QStatusBar(); self.module_status.setSizeGripEnabled(False)
@@ -310,6 +313,7 @@ class NestingPage(BasePage):
         self.controls.append(folder_action)
         edit = self.command_menus['DÜZENLE']
         self.edit_action = action(edit,'Seçili parçayı düzenle…',self.edit_part)
+        self.marking_action = action(edit,'Seçili parçalara markalama…',self.edit_marking)
         self.remove_action = action(edit,'Seçili parçaları kaldır',self.remove_part)
         action(edit,'Tüm parçaları seç',self.part_table.selectAll)
         edit.addSeparator(); action(edit,'Sac ekle…',lambda:self.edit_sheet(new=True))
@@ -348,6 +352,7 @@ class NestingPage(BasePage):
         self.results_toggle.toggled.connect(self.results_action.setChecked)
         report.addAction(self.detail_button); report.addSeparator()
         for item in (self.dxf_button,self.excel_button,self.pdf_button): report.addAction(item)
+        placement.addSeparator(); placement.addAction(self.cut_stock_action)
 
     def build_result_tables(self, layout):
         self.result_tabs = QTabWidget(); self.result_tabs.setMaximumHeight(172); self.result_tabs.setMinimumHeight(90)
@@ -539,6 +544,7 @@ class NestingPage(BasePage):
         self.remove_part_button.setText(f'Kaldır ({count})' if count > 1 else 'Kaldır')
         if hasattr(self,'edit_action'):
             self.edit_action.setEnabled(not self.busy and count==1)
+            self.marking_action.setEnabled(not self.busy and bool(self.selected_part_ids()))
             self.remove_action.setEnabled(not self.busy and count>0)
 
     def selected(self, table):
@@ -607,6 +613,8 @@ class NestingPage(BasePage):
             if signature != self.project.placement_fingerprint(): return self.invalidate()
             snapshot = deepcopy(self.project); candidate = deepcopy(candidate); candidate.digest = snapshot.fingerprint()
             from datetime import datetime,timezone
+            from .remnants import cut_key
+            candidate.production_id = cut_key(candidate)
             candidate.timestamp = datetime.now(timezone.utc).isoformat()
             self.project.validate()
         except ValueError as error: return self.set_status(error,True)
@@ -623,6 +631,12 @@ class NestingPage(BasePage):
         for control in (self.detail_button,self.details_button,self.results_toggle): control.setEnabled(ready)
         for control in (self.verify_button,self.export_button,self.dxf_button,self.excel_button,self.pdf_button):
             control.setEnabled(complete)
+        recorded = False
+        if complete:
+            from .remnants import cut_key
+            try: recorded = self.stock_library.has_cut(cut_key(self.result))
+            except ValueError: pass  # The action can show the actionable library error.
+        self.cut_stock_action.setEnabled(complete and not recorded)
         self.export_button.setToolTip('Tüm parçalar yerleştiğinde DXF, Excel veya PDF kaydedebilirsiniz.'
                                      if not complete else 'DXF, Excel veya PDF kaydet')
         self.nest_button.setEnabled(not self.busy and bool(self.project.parts))
@@ -651,7 +665,7 @@ class NestingPage(BasePage):
     def fresh_stock_project(self):
         self.stock_load_error=''
         try:project = self.stock_library.new_project()
-        except ValueError as error:
+        except (ValueError,OSError) as error:
             self.stock_load_error=str(error)+' Kayıt korundu; geçici varsayılan stok gösteriliyor.'
             project = new_project()
         # A new GUI job explicitly starts in continuous mode. Opening a saved
@@ -673,7 +687,7 @@ class NestingPage(BasePage):
         kept = self.project.options, self.project.operations
         try:
             self.read_parameters()
-            project = asdict(self.project)
+            project = self.project.to_data()
         finally:
             self.project.options, self.project.operations = kept
         # Sheet definitions live in the stock library: saved automatically and kept by
@@ -844,7 +858,8 @@ class NestingPage(BasePage):
         for p in self.project.parts:
             g = p.polygon; m = self.project.material(p.material)
             rows.append(dict(id=p.id,code=p.code,display_code=p.code,quantity=p.quantity,thickness=p.thickness,weight=mass(g.area,p.thickness,m.density),
-                             material=m.name,status='success',source=p.source,detail='Kesim konturu hazır.',kind='part'))
+                             material=m.name,status='success',source=p.source,
+                             detail='Markalama etkin.' if p.has_marking else 'Kesim konturu hazır.',kind='part'))
         rows.extend(dict(id=e['id'],code=Path(e['source']).name,display_code=Path(e['source']).name+' · '+IMPORT_LABELS[e['status']],
                          quantity=None,thickness=e['options'].get('thickness',2),weight=None,
                          material=next((m.name for m in self.project.materials if m.id == e['options'].get('material','S235JR')),'—'),
@@ -907,9 +922,23 @@ class NestingPage(BasePage):
         row = self.selected(self.sheet_table)
         if not new and not row: return self.set_status('Düzenlemek için bir sac seçin.')
         item = Sheet(uid(),'Yeni sac') if new else self.project.sheet(row['id'])
+        remnant_mode = 'DXF/DWG konturu'
+        units = {'Dosyadan':None,'mm':'mm','cm':'cm','inç':'inch'}
         def build(f):
+            mode = f.combo('shape','Sac biçimi',('Dikdörtgen',remnant_mode),
+                           remnant_mode if item.geometry is not None else 'Dikdörtgen')
             preset = f.combo('preset','Ölçü şablonu',['Özel',*[f'{w} × {h}' for w,h in SIZES]],'Özel')
             f.text('name','Sac adı',item.name); f.text('width','En · mm',item.width); f.text('height','Boy · mm',item.height)
+            path = f.text('outline','Artık sac dosyası')
+            if item.geometry is not None:
+                path.setPlaceholderText('Boş bırakılırsa mevcut kontur kullanılır')
+            def browse():
+                selected,_ = QFileDialog.getOpenFileName(f,'Artık sac konturunu seç',path.text(),
+                                                         'DXF/DWG (*.dxf *.DXF *.dwg *.DWG)')
+                if selected: path.setText(selected)
+            browse_button = button('DXF/DWG seç…',browse)
+            f.form.addRow(browse_button)
+            f.combo('outline_unit','Birim · dosyada eksikse',units)
             f.text('thickness','Kalınlık · mm',item.thickness); self.material_field(f,item.material)
             f.text('stock','Stok adedi',item.stock); f.combo('pricing','Fiyat modeli',('TL/kg','TL/levha'),'TL/kg' if item.pricing == 'kg' else 'TL/levha')
             f.text('price_kg','TL/kg',item.price_kg); f.text('price_sheet','TL/levha',item.price_sheet)
@@ -917,21 +946,57 @@ class NestingPage(BasePage):
                 if preset.currentIndex():
                     w,h = SIZES[preset.currentIndex()-1]; f.set_value('width',w); f.set_value('height',h)
             preset.currentIndexChanged.connect(change)
+            def sync_shape():
+                remnant = mode.currentText()==remnant_mode
+                for key in ('outline','outline_unit'): f.show_field(key,remnant)
+                for key in ('preset','width','height'): f.show_field(key,not remnant)
+                browse_button.setVisible(remnant)
+                if new and remnant and f.value('stock')==str(item.stock):
+                    f.set_value('stock',1)
+            mode.currentTextChanged.connect(sync_shape)
+            sync_shape()
         def parse(f):
-            return replace(item,name=f.value('name').strip() or 'Sac',width=number(f.value('width'),'En',positive=True),
-                           height=number(f.value('height'),'Boy',positive=True),thickness=number(f.value('thickness'),'Kalınlık',positive=True),
+            remnant = f.value('shape')==remnant_mode
+            path = f.value('outline').strip() if remnant else ''
+            if remnant and not path and item.geometry is None:
+                raise ValueError('Artık sacın DXF veya DWG konturunu seçin.')
+            if path and Path(path).suffix.lower() not in ('.dxf','.dwg'):
+                raise ValueError('Artık sac için bir DXF veya DWG dosyası seçin.')
+            values = replace(item,name=f.value('name').strip() or 'Sac',
+                           width=item.width if remnant else number(f.value('width'),'En',positive=True),
+                           height=item.height if remnant else number(f.value('height'),'Boy',positive=True),
+                           geometry=item.geometry if remnant else None,geometry_error=item.geometry_error if remnant else 0.,
+                           thickness=number(f.value('thickness'),'Kalınlık',positive=True),
                            material=self.material_value(f),stock=integer(f.value('stock'),'Stok',minimum=0),
                            pricing='kg' if f.value('pricing') == 'TL/kg' else 'sheet',
                            price_kg=number(f.value('price_kg'),'TL/kg'),price_sheet=number(f.value('price_sheet'),'TL/levha'))
+            return values,path,units[f.value('outline_unit')]
         dialog = Editor(self,'Sac ve fiyat tanımı',build,parse)
         try:
             if dialog.exec() == QDialog.Accepted:
-                self.cost_changed()
-                if new: self.project.sheets.append(dialog.value)
-                else: self.project.sheets[self.project.sheets.index(item)] = dialog.value
-                self.refresh()
-                self.persist_stock(sheet=dialog.value)
+                draft,path,unit = dialog.value
+                if path:
+                    def operation(sink,stop):
+                        from .dxf_import import read_stock_dxf, check_cancel
+                        sheet = read_stock_dxf(path,draft,unit=unit,stop=stop)
+                        check_cancel(stop)
+                        sink.put(('nest_stock_outline',sheet))
+                    self.jobs.start(self,operation)
+                    self.set_status('Artık sac konturu okunuyor…')
+                else: self.commit_sheet(draft)
         finally: dialog.deleteLater()
+
+    def commit_sheet(self,sheet):
+        self.cost_changed()
+        previous = None
+        for index,current in enumerate(self.project.sheets):
+            if current.id==sheet.id:
+                previous = current
+                self.project.sheets[index] = sheet
+                break
+        else: self.project.sheets.append(sheet)
+        self.refresh()
+        self.persist_stock(sheet=sheet,previous=previous)
 
     def remove_sheet(self):
         if not self.can_start(): return
@@ -990,6 +1055,91 @@ class NestingPage(BasePage):
             if dialog.exec() == QDialog.Accepted:
                 self.project.parts[self.project.parts.index(item)] = dialog.value; self.invalidate(); self.refresh()
         finally: dialog.deleteLater()
+
+    def edit_marking(self, *args):
+        if not self.can_start():
+            return
+        from modules.nesting.marking import part_mark, validate_settings
+
+        selected = self.selected_part_ids()
+        parts = [part for part in self.project.parts if part.id in selected]
+        if not parts:
+            return self.set_status('Markalama için en az bir parça seçin.')
+        existing = next((part.marking for part in parts if part.marking is not None),None)
+        defaults = existing or Marking()
+
+        def settings(form):
+            if not form.value('enabled'):
+                return None
+            x,y = form.value('x').strip(),form.value('y').strip()
+            record = Marking(text=form.value('text').strip(),
+                             height=number(form.value('height'),'Harf yüksekliği',positive=True),
+                             clearance=number(form.value('clearance'),'Kontur payı'),
+                             angle=number(form.value('angle'),'Dönüş',minimum=-360),
+                             x=number(x,'X') if x else None, y=number(y,'Y') if y else None)
+            validate_settings(record)
+            return record
+
+        def build(form):
+            subject = parts[0].code if len(parts)==1 else f'{len(parts)} seçili parçaya aynı şablonu uygula'
+            form.form.addRow(label(subject,'section'))
+            form.check('enabled','Üretim yazısı ekle',existing is not None)
+            form.text('text','Metin',defaults.text)
+            form.form.addRow(label('{parca} parça kodu · {sira} örnek sırası · {adet} toplam adet · {proje} proje adı','muted'))
+            form.text('height','Harf yüksekliği · mm',defaults.height)
+            form.text('clearance','Kontur payı · mm',defaults.clearance)
+            form.text('angle','Parçaya göre dönüş · °',defaults.angle)
+            form.text('x','Merkez X · mm',defaults.x if defaults.x is not None else '')
+            form.text('y','Merkez Y · mm',defaults.y if defaults.y is not None else '')
+            form.form.addRow(label('X ve Y boşken konum otomatik seçilir. Manuel merkez, parçanın sınırlayıcı kutusunun sol altından ölçülür.','muted'))
+            preview = NestingCanvas(); preview.theme = self.context.appearance
+            preview.setMinimumHeight(170); preview.setAccessibleName('Markalama önizlemesi')
+            preview_status = label('','muted')
+            form.form.addRow(preview); form.form.addRow(preview_status)
+
+            def update_preview(*_):
+                enabled = form.value('enabled')
+                for key in ('text','height','clearance','angle','x','y'):
+                    form.fields[key].setEnabled(enabled)
+                draft = replace(parts[0],marking=None)
+                try:
+                    draft.marking = settings(form)
+                    mark = part_mark(self.project,draft,1)
+                except ValueError as error:
+                    draft.marking = None
+                    preview_status.setText(str(error))
+                else:
+                    preview_status.setText(mark.text if mark else '')
+                preview.render_part(replace(self.project,parts=[draft]),draft)
+
+            form.changed.connect(update_preview)
+            update_preview()
+
+        def parse(form):
+            record = settings(form)
+            for part in parts:
+                draft = replace(part,marking=record)
+                # Validate both the first and last serial before storing the draft.
+                for instance in {1,part.quantity}:
+                    part_mark(self.project,draft,instance)
+            return record
+
+        dialog = Editor(self,'Üretim markalaması',build,parse)
+        try:
+            if dialog.exec() != QDialog.Accepted:
+                return
+            previous = self.project.fingerprint()
+            self.project.parts = [replace(part,marking=dialog.value) if part.id in selected else part
+                                  for part in self.project.parts]
+            if self.result is not None:
+                if self.result.digest == previous:
+                    self.result = replace(self.result,digest=self.project.fingerprint())
+                else:
+                    self.invalidate()
+            self.refresh(); self.render_sheet()
+            self.set_status(f'{len(parts)} parça için markalama yazısı '+('güncellendi.' if dialog.value else 'kaldırıldı.'))
+        finally:
+            dialog.deleteLater()
 
     def remove_part(self):
         if not self.can_start(): return
@@ -1061,6 +1211,7 @@ class NestingPage(BasePage):
             f.text('tolerance','Eğri kiriş toleransı · mm',values['tolerance'])
             f.text('join_tolerance','Uç birleştirme toleransı · mm',values['join_tolerance'])
             f.text('excluded_layers','Dışlanacak katmanlar · ; ile ayırın',';'.join(values['excluded_layers']))
+            f.text('marking_layers','Markalama katmanları · ; ile ayırın',';'.join(values['marking_layers']))
             f.check('drawing_layout','Çerçeveli toplu çizim · her parçanın adedini çizimden oku',values['drawing_layout'])
             f.check('grouped','Her dosyadaki bağımsız konturları tek grup olarak tut',values['grouped'])
         def parse(f):
@@ -1068,6 +1219,7 @@ class NestingPage(BasePage):
                         quantity=f.value('quantity'),unit=None if f.value('unit') == 'Birim seçilmedi' else f.value('unit'),
                         tolerance=f.value('tolerance'),join_tolerance=f.value('join_tolerance'),
                         excluded_layers=[s.strip() for s in f.value('excluded_layers').split(';') if s.strip()],
+                        marking_layers=[s.strip() for s in f.value('marking_layers').split(';') if s.strip()],
                         grouped=f.value('grouped'),drawing_layout=f.value('drawing_layout')))
         retained = {k:defaults[k] for k in ('thickness','quantity')} if entry else None
         dialog = ImportDialog(self,files,defaults,build,parse,retained=retained,
@@ -1309,6 +1461,68 @@ class NestingPage(BasePage):
             sink.put(('nest_message',f'{len(paths)} levha DXF olarak kaydedildi: {target}'))
         self.jobs.start(self,operation)
 
+    def prepare_cut_stock(self):
+        if not self.can_start() or self.result is None: return
+        if self.result.unplaced:
+            return self.set_status('Kesimi stoğa işlemek için tüm parçalar yerleşmeli.',True)
+        from .remnants import cut_key, recover_stock
+        try:
+            if self.stock_library.has_cut(cut_key(self.result),refresh=True):
+                self.update_buttons()
+                return self.set_status('Bu yerleşim stoğa işlendi.')
+        except (ValueError,OSError) as error:
+            return self.set_status(error,True)
+        def build(form):
+            form.text('minimum_area','Asgari artık alanı · mm²',5000)
+            form.text('minimum_width','Asgari kullanılabilir açıklık · mm',40)
+            form.text('extra_clearance','Ek kesim rezervi · mm',1)
+        def parse(form):
+            return {key:number(form.value(key),title) for key,title in (
+                ('minimum_area','Asgari artık alanı'),('minimum_width','Asgari kullanılabilir açıklık'),
+                ('extra_clearance','Ek kesim rezervi'))}
+        dialog = Editor(self,'Artık sacları hesapla',build,parse)
+        try:
+            if dialog.exec()!=QDialog.Accepted: return
+            settings = dialog.value
+        finally:
+            dialog.deleteLater()
+        project,result = deepcopy(self.project),deepcopy(self.result)
+        def operation(sink,stop):
+            from .dxf_import import check_cancel
+            plan = recover_stock(project,result,stop=stop,**settings)
+            check_cancel(stop)
+            sink.put(('nest_cut_stock',(plan,stop)))
+        self.jobs.start(self,operation)
+        self.set_status('Kesimden kalan sac konturları hesaplanıyor…')
+
+    def job_finished(self):
+        super().job_finished()
+        pending,self.pending_cut = self.pending_cut,None
+        if pending is not None and not pending[1].is_set():
+            QTimer.singleShot(0,lambda:self.review_cut_stock(pending[0]))
+
+    def review_cut_stock(self,plan):
+        from .remnants import cut_key
+        from .remnant_dialog import RemnantDialog
+        if (self.result is None or self.busy or self.jobs.busy
+                or plan.key!=cut_key(self.result) or plan.digest!=self.project.fingerprint()):
+            return self.set_status('Yerleşim değişti. Kesim kaydını yeniden hazırlayın.',True)
+        dialog = RemnantDialog(self,self.project,plan,self.context.appearance)
+        try:
+            if dialog.exec()!=QDialog.Accepted: return self.set_status('Kesim kaydı iptal edildi.')
+            selected = dialog.selected()
+        finally:
+            dialog.deleteLater()
+        try:
+            if self.result is None or plan.key!=cut_key(self.result):
+                raise ValueError('Yerleşim değişti. Kesim kaydını yeniden hazırlayın.')
+            self.stock_library.confirm_cut(self.project,plan,selected)
+        except (ValueError,OSError,StopIteration) as error:
+            return self.set_status(str(error),True)
+        self.update_buttons()
+        count = sum(quantity for _,quantity in plan.consumed)
+        self.set_status(f'Kesim stoğa işlendi · {count} levha kullanıldı · {len(selected)} artık sac eklendi.')
+
     def save_project(self):
         if not self.can_start(): return
         if hasattr(self,'inspector') and not self.inspector.apply_sheet(): return
@@ -1366,6 +1580,15 @@ class NestingPage(BasePage):
                                 bool(value['errors'] or value['cancelled'] or value.get('reviews')))
             elif kind == 'nest_result':
                 self.progress_timer.stop(); self.pending_progress = None; self.show_result(*value)
+            elif kind == 'nest_cut_stock':
+                self.pending_cut = value
+            elif kind == 'nest_stock_outline':
+                self.set_status(f'{value.name} · {fmt(value.area/1_000_000,4)} m² artık sac eklendi.')
+                self.commit_sheet(value)
+                item = self.sheet_tree_model.by_stock[value.id]
+                with QSignalBlocker(self.sheet_tree.selectionModel()):
+                    self.sheet_tree.setCurrentIndex(item.index())
+                self.select_browser_sheet(item.index())
             elif kind == 'nest_project':
                 self.price_candidate = None; self.price_timer.stop()
                 self.project,result,self.imports,totals = value

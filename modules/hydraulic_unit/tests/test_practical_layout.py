@@ -8,7 +8,7 @@ from gui_qt.app import create_application
 from gui_qt.settings import SettingsStore
 from gui_qt.workers import JobManager
 from modules.hydraulic_unit.presentation import result_rows
-from modules.hydraulic_unit.beginner_view import show
+from modules.hydraulic_unit.view_parts import show
 from modules.hydraulic_unit.ui import HydraulicPage
 
 
@@ -53,7 +53,7 @@ def test_four_metrics_show_core_values_and_states_side_by_side_with_the_form(pag
     assert q.cards['pressure'].value.text() == rows['Maksimum gerekli basınç']
     assert q.cards['tank'].value.text() == rows['Gerekli kullanılabilir tank']
     assert all(card.isVisible() and card.property('state') in ('success', 'warning', 'error') for card in q.cards.values())
-    assert q.chip.text() in ('Uygun',) or q.chip.text().endswith(('kritik', 'kontrol'))
+    assert q.chip.text() in ('Hesap hazır',) or q.chip.text().endswith(('kritik', 'kontrol'))
     # A 1366 px window (page ~1130 px): form and results side by side, metrics in 2 x 2, titles not cut.
     assert q.form.mapTo(q, QPoint()).y() == q.output_panel.mapTo(q, QPoint()).y()
     assert q.metrics.columns == 2

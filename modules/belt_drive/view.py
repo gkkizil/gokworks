@@ -77,6 +77,10 @@ class BeltCanvas(QWidget):
         if self.animating and not self.timer.isActive():
             self.timer.start()
 
+    def hideEvent(self, event):
+        self.timer.stop()
+        super().hideEvent(event)
+
     def elapsed(self):
         return time.monotonic() - self._started if self.animating else 0.
 

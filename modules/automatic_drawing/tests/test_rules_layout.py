@@ -7,7 +7,7 @@ from modules.automatic_drawing.models import (Box, FaceEvidence, ModelInfo, Node
                                              to_m, to_mm, degrees)
 from modules.automatic_drawing.rules import (DimensionCandidate, classify, plan_views,
     quantities, score_views, unique_dimensions, unique_sources)
-from modules.automatic_drawing.layout import arrange, plan_sheet, plan_sheets, place_texts, text_box
+from modules.automatic_drawing.layout import arrange, format_bounds, plan_sheet, plan_sheets, place_texts, text_box
 from modules.automatic_drawing.validation import validate_annotations, validate_views
 
 
@@ -41,6 +41,25 @@ def test_plate_uses_face_and_feature_evidence_not_just_bbox():
     assert classify(info)[0] != 'sheet'
     info.feature_types['SheetMetal'] = 1
     assert classify(info)[0] == 'sheet'
+
+
+@pytest.mark.parametrize(('width', 'height', 'left'), [(420., 297., 20.), (297., 210., 10.)])
+def test_sheet_format_uses_inner_frame_and_measured_title_top(width, height, left):
+    def rectangle(x, y, w, h):
+        return [((x, y), (x+w, y)), ((x+w, y), (x+w, y+h)),
+                ((x+w, y+h), (x, y+h)), ((x, y+h), (x, y))]
+    lines = rectangle(left-5., 5., width-left, height-10.)
+    lines += rectangle(left, 10., width-left-10., height-20.)
+    lines += rectangle(width-190., 10., 180., 55.25)
+    frame, title_top = format_bounds(lines, width, height)
+    assert frame == Box(left, 10., width-left-10., height-20.)
+    assert title_top == pytest.approx(65.25)
+    clipped = Box(10., 65., width-20., height-75.).intersection(frame)
+    assert clipped.x == left and clipped.right == width-10.
+
+
+def test_partial_lines_do_not_invent_a_sheet_format_frame():
+    assert format_bounds([((20., 10.), (20., 287.)), ((20., 287.), (410., 287.))], 420., 297.) == (None, None)
 
 
 def test_turning_feature_and_axis_choose_longitudinal_main_view():
@@ -152,6 +171,43 @@ def test_validator_catches_wrong_model_configuration_and_broken_projection():
         'source_link', 'configuration', 'projection_link'}
     actual[1]['outline'] = Box(105, 105, 10, 10)
     assert 'view_collision' in {f.code for f in validate_views(sheet, actual, source)}
+
+
+def test_text_placement_avoids_other_dimensions_visible_lines_but_allows_its_own():
+    area, view = Box(0., 0., 200., 150.), Box(60., 40., 40., 30.)
+    current = Box(110., 50., 20., 4.)
+    records = [('diameter', 'main', current)]
+    line = ((115., 10.), (115., 140.))
+    own, _ = place_texts(records, {'main': view}, area, annotation_lines={'diameter': [line]})
+    moved, unresolved = place_texts(records, {'main': view}, area, annotation_lines={'other': [line]})
+    assert not own and not unresolved
+    assert 'diameter' in moved
+    from modules.automatic_drawing.layout import crosses_box
+    assert not crosses_box(*line, current.shifted(*moved['diameter']))
+
+
+@pytest.mark.parametrize('projection', ['first', 'third'])
+def test_projection_symbol_has_the_correct_end_view_side_and_concentric_diameters(projection):
+    from modules.automatic_drawing.layout import projection_symbol
+    lines, circles = projection_symbol(projection, 20., 35.)
+    cone = lines[:4]
+    assert len(lines) == 6 and len(circles) == 2
+    assert circles[0][:2] == circles[1][:2] and circles[0][2] == 2*circles[1][2]
+    cone_min = min(point[0] for line in cone for point in line[:2])
+    cone_max = max(point[0] for line in cone for point in line[:2])
+    assert (circles[0][0] > cone_max) if projection == 'first' else (circles[0][0] < cone_min)
+    assert all(start[1] == end[1] == 35. or start[0] == end[0] == circles[0][0]
+               for start, end, center in lines if center)
+
+
+def test_radial_dimension_stays_on_the_side_nearest_its_geometry_attachment():
+    view, area = Box(50., 50., 100., 40.), Box(0., 0., 250., 200.)
+    original = Box(10., 100., 20., 4.)
+    moves, unresolved = place_texts([('diameter', 'main', original)], {'main': view}, area,
+                                    anchors={'diameter': (145., 65.)})
+    placed = original.shifted(*moves['diameter'])
+    assert not unresolved and placed.x > view.right
+    assert placed.center[1] == pytest.approx(65.)
 
 
 def test_missing_bounds_and_dangling_or_zero_dimensions_cannot_pass_silently():

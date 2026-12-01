@@ -1,19 +1,72 @@
-"""Sparrow constructs the seed; GOKWORKS refines that same verified plan."""
+"""Compare verified finite-stock and strip-based plans under one job budget."""
+from dataclasses import replace
 from datetime import datetime, timezone
 import time
 
 from . import ENGINE_VERSION
 from .layout_score import layout_score
-from .models import Result
-from .search_budget import for_project
+from .models import Result, uid
+from .search_budget import for_project, reaches_stock_floor, stock_floor
 from .validation import validate_result
 
 ENGINE = 'Sparrow + GOKWORKS'
 
 
+class _EarlyNative:
+    """Check completed native results while Sparrow is still searching."""
+
+    def __init__(self,project,finite,floor,stop):
+        self.project, self.finite, self.floor, self.stop = project,finite,floor,stop
+        missing = [p.id for p in project.parts for _ in range(p.quantity)]
+        self.best = Result(project.fingerprint(),[],missing,ENGINE,'',0.,0,'')
+        self.score = (len(missing),0,0.,0.)
+        self.seen = set()
+        self.completed = []
+        self.next_poll = 0.
+
+    def poll(self, *, force=False):
+        now = time.monotonic()
+        if not force and now<self.next_poll:
+            return
+        self.next_poll = now+.2
+        for worker in self.finite.completed_workers():
+            key = id(worker)
+            if key in self.seen:
+                continue
+            self.seen.add(key)
+            self.completed.append(worker)
+            candidate = worker.contender(self.best,self.stop)
+            if candidate is not None:
+                score = layout_score(self.project,candidate)
+                if score<self.score:
+                    self.best,self.score = candidate,score
+
+    def is_set(self):
+        if self.stop is not None and self.stop.is_set():
+            return True
+        self.poll()
+        return reaches_stock_floor(self.score,self.floor)
+
+    def improve(self,incumbent):
+        self.poll(force=True)
+        winner,score = incumbent,layout_score(self.project,incumbent)
+        # Apply each completed stock group to the incoming plan before comparing
+        # the native-only winner. It can use more stock in an already good group.
+        if incumbent.placements:
+            for worker in self.completed:
+                candidate = worker.contender(winner,self.stop)
+                if candidate is not None:
+                    rank = layout_score(self.project,candidate)
+                    if rank<score:
+                        winner,score = candidate,rank
+        if self.score<score:
+            return replace(incumbent,placements=self.best.placements,unplaced=self.best.unplaced)
+        return winner
+
+
 def nest(project, *, stop=None, progress=None):
     project.validate()
-    from . import sparrow, engine, constructive
+    from . import sparrow, engine, constructive, packing_solver
     started = time.monotonic(); budget = for_project(project,started)
     seed = None; iterations = 0
 
@@ -26,34 +79,84 @@ def nest(project, *, stop=None, progress=None):
         final = Result(project.fingerprint(),[],[p.id for p in project.parts for _ in range(p.quantity)],
                        ENGINE,'İptal · native arama başlatılmadı',0.,0,datetime.now(timezone.utc).isoformat(),True)
     else:
-        # Both stages share the original project/hash and one project-wide budget.
+        fallback = None
+        if (budget.automatic and project.options.quality=='Hızlı'
+                and len({(p.material,p.thickness) for p in project.parts})>1):
+            # Establish a finite stock layout before native processes compete
+            # for CPU. Missing demand has priority over yield improvements.
+            limit = started+min(2.5,(budget.deadline-started)*.3)
+            fallback = constructive.nest(project,deadline=limit,stop=stop,cardinal_only=True,
+                                         progress=report('Stok başlangıcı',0,8))
+            iterations = fallback.iterations
         # Reserve contour refinement time even when strip optimization is difficult.
         cap = {'Hızlı':3.,'Dengeli':12.,'Yüksek':30.}[project.options.quality]
-        first_deadline = min(budget.hard_deadline,started+min(cap,.7*(budget.deadline-started)))
-        seed = sparrow.nest(project,stop=stop,progress=report('İlk yerleşim',0,40),
-                            deadline=first_deadline,allow_disconnected=True)
-        validate_result(project,seed,complete=False)
-        iterations = seed.iterations
-        if stop is not None and stop.is_set():
-            final = seed
-        else:
-            # A short independent constructive portfolio can repair a fragmented
-            # finite prefix without spending another native strip-search budget.
-            now = time.monotonic()
-            allowance = min({'Hızlı':.25,'Dengeli':.6,'Yüksek':1.2}[project.options.quality],
-                            max(0.,budget.deadline-now)*.25)
-            incumbent = constructive.nest(project,initial=seed,stop=stop,deadline=now+allowance,
-                                           progress=report('Başlangıç yerleşimleri',40,8))
-            iterations += incumbent.iterations
-            final = engine.nest(project,stop=stop,initial=incumbent,budget=budget,
-                                progress=report('Kontur ve levha iyileştirme',48,51))
-            validate_result(project,final,complete=False)
-            iterations += final.iterations
-            if layout_score(project,final) > layout_score(project,incumbent): final = incumbent
+        now = time.monotonic() if fallback is not None else started
+        first_deadline = now+min(cap,.7*max(0.,budget.deadline-now))
+        native_won = False
+        with packing_solver.search(project,budget.deadline,stop) as finite:
+            floor = None
+            if budget.automatic and project.options.quality!='Yüksek':
+                def check_bound():
+                    if time.monotonic()>=first_deadline or (stop is not None and stop.is_set()):
+                        raise InterruptedError()
+                try:
+                    floor = stock_floor(project,checkpoint=check_bound)
+                except InterruptedError:
+                    pass
+            early = _EarlyNative(project,finite,floor,stop) if finite is not None and floor else None
+            seed = sparrow.nest(project,stop=early if early is not None else stop,
+                                progress=report('İlk yerleşim',8 if fallback is not None else 0,
+                                                32 if fallback is not None else 40),
+                                deadline=first_deadline,allow_disconnected=True)
+            validate_result(project,seed,complete=False)
+            iterations += seed.iterations
+            initial = (fallback if fallback is not None and layout_score(project,fallback)<layout_score(project,seed)
+                       else seed)
+            if stop is not None and stop.is_set():
+                final = initial
+            else:
+                if early is not None:
+                    improved = early.improve(initial)
+                    native_won = improved is not initial
+                    initial = improved
+                # Repair a fragmented finite prefix before detailed contour work.
+                now = time.monotonic()
+                cap = {'Hızlı':.25,'Dengeli':.6,'Yüksek':1.2}[project.options.quality]
+                if fallback is not None and initial.unplaced:
+                    # Native workers may complete only one stock group under
+                    # load. Reserve time to open stock for the missing copies.
+                    cap = 2.
+                allowance = min(cap,max(0.,budget.deadline-now)*.25)
+                incumbent = constructive.nest(project,initial=initial,stop=stop,deadline=now+allowance,
+                                               progress=report('Başlangıç yerleşimleri',40,8))
+                iterations += incumbent.iterations
+                if early is not None:
+                    improved = early.improve(incumbent)
+                    native_won = native_won or improved is not incumbent
+                    incumbent = improved
+                if floor is not None:
+                    budget.arm_polish(layout_score(project,incumbent),floor,time.monotonic(),project.options.quality)
+                    if budget.polish_until is not None and progress:
+                        progress(48,'En az levha sayısı doğrulandı · artık alan iyileştiriliyor')
+                final = engine.nest(project,stop=stop,initial=incumbent,budget=budget,
+                                    progress=report('Kontur ve levha iyileştirme',48,51))
+                validate_result(project,final,complete=False)
+                iterations += final.iterations
+                if layout_score(project,final) > layout_score(project,incumbent): final = incumbent
+            if finite is not None:
+                iterations += 1
+                candidate = finite.contender(final,stop)
+                if candidate is not None and layout_score(project,candidate) < layout_score(project,final):
+                    final = candidate
+                    native_won = True
+                    if progress: progress(99,'Sonlu stok yerleşimi doğrulandı')
         final.engine = ENGINE
         final.engine_version = (f'{sparrow.VERSION}; GOKWORKS NFP {ENGINE_VERSION}; '
                                 f'Sparrow denemeleri {seed.iterations}')
+        if native_won:
+            final.engine_version += f'; PackingSolver {packing_solver.REVISION[:7]}'
     final.iterations = iterations
+    final.production_id = uid()
     final.elapsed = time.monotonic()-started
     final.stopped = stop is not None and stop.is_set()
     if final.stopped: final.timed_out = False

@@ -2,11 +2,12 @@
 
 from collections import Counter, defaultdict
 import math
+import re
 
+from shapely import affinity
 from shapely.geometry import box
 from shapely.strtree import STRtree
 
-from modules.nesting.geometry import placed
 from modules.nesting.rotations import angle_allowed
 
 EPS = 1e-6
@@ -16,6 +17,9 @@ def validate_result(project, result, *, complete=True, stop=None):
     project.validate()
     if any(type(getattr(result,key)) is not bool for key in ('stopped','timed_out')):
         raise ValueError('Yerleşim durdurma ve süre bilgisi doğru/yanlış olmalı.')
+    if result.production_id is not None and (not isinstance(result.production_id,str)
+            or not re.fullmatch('[0-9a-f]{32}',result.production_id)):
+        raise ValueError('Kesim fişi kimliği geçersiz.')
     if result.digest != project.fingerprint():
         raise ValueError('Ayarlar veya parçalar değişti. Yeniden otomatik yerleşim yapın.')
     if complete and result.unplaced:
@@ -24,6 +28,9 @@ def validate_result(project, result, *, complete=True, stop=None):
     parts = {part.id:part for part in project.parts}
     sheets = {sheet.id:sheet for sheet in project.sheets}
     groups = defaultdict(list); counts = Counter(); instances = set(); stocks = defaultdict(set)
+    contours = {}; orientations = {}
+    remnants = {s.id:s.polygon for s in project.sheets if s.geometry is not None}
+    stock_edges = {key:outline.boundary for key,outline in remnants.items()}
     for p in result.placements:
         check_cancel(stop)
         if p.part_id not in parts or p.sheet_id not in sheets:
@@ -41,14 +48,24 @@ def validate_result(project, result, *, complete=True, stop=None):
             raise ValueError('Yinelenmiş veya geçersiz parça örneği.')
         instances.add((part.id, p.instance)); counts[part.id] += 1
         stocks[sheet.id].add(p.sheet_number)
-        geometry = placed(part, p)
-        margin = project.options.margin+part.geometry_error+project.options.kerf/2
-        left, bottom = margin-EPS, margin-EPS
-        right, top = sheet.width-margin+EPS, sheet.height-margin+EPS
-        # GEOS box() normalizes reversed endpoints. An impossible edge allowance
-        # must remain empty instead of turning into a false pocket at the centre.
-        if right<left or top<bottom or not box(left,bottom,right,top).covers(geometry):
-            raise ValueError(part.code + ': sac kenar payı aşıldı.')
+        # Reuse nominal rotations within this independent validation only.
+        # Each placement is still translated and checked at full precision.
+        key = (part.id, p.angle)
+        if key not in orientations:
+            if part.id not in contours:
+                contours[part.id] = part.polygon
+            orientations[key] = affinity.rotate(contours[part.id],p.angle,origin=(0,0))
+        geometry = affinity.translate(orientations[key],p.x,p.y)
+        margin = project.options.margin+part.geometry_error+project.options.kerf/2+sheet.geometry_error
+        if sheet.id in remnants:
+            if not remnants[sheet.id].covers(geometry) or geometry.distance(stock_edges[sheet.id])+EPS<margin:
+                raise ValueError(part.code + ': artık sac sınırı veya boşluğu için kenar payı aşıldı.')
+        else:
+            left, bottom = margin-EPS, margin-EPS
+            right, top = sheet.width-margin+EPS, sheet.height-margin+EPS
+            # GEOS normalizes reversed endpoints, which would invent a pocket.
+            if right<left or top<bottom or not box(left,bottom,right,top).covers(geometry):
+                raise ValueError(part.code + ': sac kenar payı aşıldı.')
         collision = geometry
         groups[(sheet.id, p.sheet_number)].append((collision, part))
     for rows in groups.values():

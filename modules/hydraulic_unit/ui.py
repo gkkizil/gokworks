@@ -1,4 +1,4 @@
-"""Hidrolik Ünite Hesaplayıcı: seven input/result tabs over the Qt-free hydraulic core.
+"""Hidrolik ünite hesabı ve isteğe bağlı proje ayrıntıları.
 
 All engineering values come from ``modules.hydraulic_unit.core`` (SI). This page
 only converts display units, shows the core's issues/rows and starts the existing
@@ -8,11 +8,11 @@ save / Excel / JSON / PDF functions. Nothing is recalculated here.
 from dataclasses import replace
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QTimer, QRect, QSize, QCoreApplication
+from PySide6.QtCore import Qt, QTimer, QRect, QSize, QCoreApplication, QSignalBlocker
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (QAbstractItemView, QBoxLayout, QCheckBox, QComboBox, QFileDialog, QFormLayout, QHBoxLayout,
                                QLineEdit, QSplitter, QTableWidget, QTableWidgetItem, QTabWidget, QVBoxLayout,
-                               QWidget, QListWidget, QListWidgetItem, QStackedWidget)
+                               QWidget, QListWidget, QListWidgetItem)
 
 from gui_qt.components import BasePage, Disclosure, button, fit_columns, label, scroll, section_header
 from gui_qt.theme import COLORS, ROW_HEIGHT
@@ -27,11 +27,10 @@ from .core.units import convert
 from .core.validation import InputError
 from .presentation import result_rows
 from . import serialization
-from .guidance import STEPS, ADVANCED, SECTION_HELP, ACTIONS
-from .beginner import basic_cycle, simple_supported
-from .beginner_view import BeginnerView
+from .guidance import ADVANCED, SECTION_HELP, ACTIONS
+from .practical import PracticalInputs, practical_project
 from .practical_view import PracticalView
-from .charts import StepChart
+from .charts import MotionStrip, StepChart
 
 # ---------------------------------------------------------------------------------------------
 # Display units (inputs follow the metric workshop units; the result table follows display_units)
@@ -106,8 +105,8 @@ SI = {'displacement': 'm3/rev', 'angular_speed': 'rad/s', 'max_pressure': 'Pa', 
 FORMS = {
     'pump': [('kind', 'Pompa tipi', PUMP_LABELS, 'Tip değişince tipik verimleri "Tipik değerleri uygula" ile alabilirsiniz.'),
              ('control', 'Kontrol', CONTROL, ''),
-             ('displacement', 'Deplasman', 'cm3/rev', 'Vg: pompanın bir devirde bastığı geometrik hacim.'),
-             ('angular_speed', 'Devir', 'rpm', '50 Hz: 2 kutup ≈ 2900, 4 kutup ≈ 1450, 6 kutup ≈ 960 dev/dak.'),
+             ('displacement', 'Bir devirde basılan yağ', 'cm3/rev', 'Pompa kataloğunda deplasman olarak geçer.'),
+             ('angular_speed', 'Pompa devri', 'rpm', '50 Hz: 2 kutup ≈ 2900, 4 kutup ≈ 1450, 6 kutup ≈ 960 dev/dak.'),
              ('volumetric_efficiency', 'Hacimsel verim ηv', '1', '0–1'),
              ('mechanical_efficiency', 'Hidromekanik verim ηhm', '1', '0–1'),
              ('max_pressure', 'Pompa azami basıncı', 'bar', ''),
@@ -190,14 +189,19 @@ class HydraulicPage(BasePage):
     recovery_suffix = '.gwhyd'
 
     def project_snapshot(self):
-        return serialization.dumps(self.project)
+        return serialization.dumps(self.project_with_edits())
+
+    def project_with_edits(self):
+        if self.edited or self.quick.pending:
+            return self.build_project()
+        return self.project
 
     def write_recovery(self, path):
-        serialization.save(self.project, path)
+        serialization.save(self.project_with_edits(), path)
 
     def restore_recovery(self, path):
-        self.load_path(path)
-        self.path = None
+        project = serialization.load(path)
+        self._apply_loaded_project(project, None)
         from gui_qt.projects import mark_recovered; mark_recovered(self)
         self.set_status('Önceki oturumdan kurtarılan hidrolik proje açıldı; henüz kaydedilmedi.', tone='warning')
     quiet_cancel_on_close = True
@@ -205,9 +209,11 @@ class HydraulicPage(BasePage):
     def __init__(self, context):
         super().__init__(context, 'Hidrolik ünite hesaplayıcı',
                          'Silindir ölçülerini ve yapılacak hareketleri girin; motor, pompa ve soğutma ihtiyacını öğrenin.')
-        self.project = self.restore_project()
+        self.project, example_inputs = self.restore_project()
         self.result = None; self.pdf_job = None; self.loading = False; self.path = None
-        self.fields = {}; self.invalid_widgets = []; self.advanced_sections = {}
+        self.edited = False
+        self._result_appearance = None
+        self.fields = {}; self.invalid_widgets = []; self.advanced_sections = {}; self.optional_rows = {}
         self.problem_field = None
         self.open_button = self.action('Proje aç…', self.open_project)
         self.save_button = self.action('Proje kaydet…', self.save_project)
@@ -219,111 +225,70 @@ class HydraulicPage(BasePage):
         self.name = QLineEdit(); self.name.setAccessibleName('Proje adı'); self.name.setMaximumWidth(320)
         self.name.textEdited.connect(self.changed)
         self.units = QComboBox(); self.units.addItem('Metrik (bar · L/min)', 'metric'); self.units.addItem('ABD (psi · gpm)', 'us')
-        self.units.setToolTip('Yalnız sonuç tablosunun birimleri; girdiler ve SI hesap değişmez.')
+        self.units.setToolTip('Sonuçların gösterim birimi. Girdiğiniz ölçüler ve hesap değişmez.')
         self.units.currentIndexChanged.connect(self.changed)
         top.addWidget(label('Proje', 'muted')); top.addWidget(self.name, 1); top.addStretch(1)
-        self.view_mode=QComboBox();self.view_mode.addItem('Hareket planı (3 adım)',0);self.view_mode.addItem('Ayrıntılı ayarlar',1)
-        self.view_mode.addItem('Pratik hesap',2)
-        self.view_mode.setAccessibleName('Hidrolik giriş görünümü')
-        self.view_mode.setToolTip('Pratik hesap: tek ekranda ölçü, kuvvet ve ileri–geri süreleri. Hareket planı: özel hareket sırası. '
-                                  'Ayrıntılı ayarlar: pompa, hat, yağ, tank ve çok silindirli projeler. '
-                                  'Görünüm değişince girilen bilgiler korunur.')
-        top.addWidget(label('Görünüm', 'muted')); top.addWidget(self.view_mode)
         top.addWidget(label('Sonuç birimi', 'muted')); top.addWidget(self.units)
         self.layout.addLayout(top)
 
-        # Containers are placed before they are filled: moving a filled widget tree makes
-        # Qt restyle all of it again, which was most of this page's opening time.
-        guide = QHBoxLayout()
-        captions = QVBoxLayout(); captions.setSpacing(2)
-        self.step_title = label('', 'section'); self.step_help = label('', 'muted')
-        captions.addWidget(self.step_title); captions.addWidget(self.step_help)
-        guide.addLayout(captions, 1)
-        self.previous_button = button('← Önceki', lambda: self.tabs.setCurrentIndex(self.tabs.currentIndex()-1))
-        self.next_button = button('Sonraki →', lambda: self.tabs.setCurrentIndex(self.tabs.currentIndex()+1))
-        guide.addWidget(self.previous_button); guide.addWidget(self.next_button)
-        self.guide_widget=QWidget(self);self.guide_widget.setLayout(guide);self.layout.addWidget(self.guide_widget)
-        self.splitter = QSplitter(Qt.Horizontal, self); self.splitter.setChildrenCollapsible(False)
-        self.layout.addWidget(self.splitter, 1)
-        self.input_stack=QStackedWidget(self.splitter); self.splitter.addWidget(self.input_stack)
-        self.simple=BeginnerView(self); self.input_stack.addWidget(self.simple)
-        self.tabs = QTabWidget(self.input_stack); self.tabs.setDocumentMode(True); self.input_stack.addWidget(self.tabs)
+        self.quick = PracticalView(self, self)
+        self.quick.fresh = example_inputs
+        self.layout.addWidget(self.quick, 1)
+        details = QWidget(self.quick)
+        detail_layout = QVBoxLayout(details)
+        detail_layout.setContentsMargins(0, 4, 0, 0)
+        self.detail_notice = label('', 'muted')
+        detail_layout.addWidget(self.detail_notice)
+        self.splitter = QSplitter(Qt.Horizontal, details)
+        self.splitter.setChildrenCollapsible(False)
+        self.splitter.setMinimumHeight(450)
+        detail_layout.addWidget(self.splitter)
+        self.tabs = QTabWidget(self.splitter)
+        self.tabs.setDocumentMode(True)
+        self.tabs.setAccessibleName('Hidrolik proje ayrıntıları')
+        self.splitter.addWidget(self.tabs)
         self.tabs.addTab(self.build_cylinders(), 'Silindirler')
-        self.tabs.addTab(self.build_phases(), 'Çevrim')
+        self.tabs.addTab(self.build_phases(), 'Hareket sırası')
         self.tabs.addTab(self.form_tab(('pump', 'Pompa'), ('project', 'Emniyet valfi ve motor'), extra=self.pump_tools()), 'Pompa / motor')
         self.tabs.addTab(self.form_tab(('pipe', 'Hat'), ('oil', 'Yağ'), extra=self.pipe_tools()), 'Hat / yağ')
         self.tabs.addTab(self.form_tab(('thermal', 'Tank ve ısı dengesi'), result_key='thermal'), 'Tank / ısı')
         self.tabs.addTab(self.form_tab(('accumulator', 'Akümülatör'), result_key='accumulator'), 'Akümülatör')
-        self.tabs.addTab(self.build_results(), 'Rapor')
-        self.tabs.currentChanged.connect(self.update_step)
-        self.quick=PracticalView(self);self.input_stack.addWidget(self.quick)
-        self.summary_panel=self.build_summary()
+        self.tabs.addTab(self.build_results(), 'Hesap dökümü')
+        self.summary_panel = self.build_summary()
         self.splitter.addWidget(self.summary_panel)
         self.splitter.setStretchFactor(0, 3); self.splitter.setStretchFactor(1, 1); self.splitter.setSizes([900, 360])
+        self.details = self.quick.attach_details(details)
         self.finish_layout()
-        self.controls += [self.input_stack, self.view_mode, self.open_button, self.save_button, self.example_button]
-        preferred=self.settings.get('hydraulic_view_mode',2)
-        if preferred==0 and not self.settings.get('hydraulic_practical_intro',False):preferred=2
-        self.settings.set('hydraulic_practical_intro',True)
-        if preferred not in (0,1,2):preferred=2
-        self.view_mode.setCurrentIndex(1 if not simple_supported(self.project) else preferred)
-        self.input_stack.setCurrentIndex(self.view_mode.currentIndex())
-        self.settings.set('hydraulic_view_mode',self.view_mode.currentIndex())
-        self.view_mode.currentIndexChanged.connect(self.switch_view)
-        self.statusChanged.connect(self.simple.on_status)
-        self.statusChanged.connect(lambda text,*_:self.quick.status.setText(text))
-        self.populate(); self.recalculate()
-        self.update_step()
-        self.apply_view_layout()
+        self.controls += [self.quick, self.name, self.units, self.open_button, self.save_button, self.example_button]
+        self.statusChanged.connect(lambda text, *_: self.quick.status.setText(text))
+        self.populate()
+        if example_inputs:
+            self.update_cylinder_check()
+            self.refresh_actions()
+        else:
+            self.recalculate()
         app = QCoreApplication.instance()
         if app is not None:
             app.aboutToQuit.connect(self.cancel_pdf)
 
     # ----------------------------------------------------------------- building
-    def apply_view_layout(self):
-        detailed=self.input_stack.currentIndex()==1
-        self.guide_widget.setVisible(detailed);self.summary_panel.setVisible(detailed)
-
-    def switch_view(self,index):
-        if self.loading:return
-        previous=self.input_stack.currentIndex()
-        try:project=self.build_project()
-        except InputError as error:
-            self.view_mode.blockSignals(True);self.view_mode.setCurrentIndex(previous);self.view_mode.blockSignals(False)
-            self.show_invalid(error);return
-        self.project=project;self.populate(reset_point=False);self.input_stack.setCurrentIndex(index)
-        self.apply_view_layout();self.settings.set('hydraulic_view_mode',index);self.recalculate()
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        if hasattr(self, 'summary_panel'):
+            self.summary_panel.setVisible(event.size().width() >= 950)
 
     def open_detailed(self,tab=0):
-        self.view_mode.setCurrentIndex(1)
-        if self.input_stack.currentIndex()==1:self.tabs.setCurrentIndex(tab)
-
-    def use_basic_cycle(self):
-        try:
-            project=self.build_project();new=basic_cycle(project)
-        except InputError as error:self.show_invalid(error);return
-        self.simple.previous_cycle=project
-        self.project=new;self.populate();self.recalculate()
-
-    def undo_basic_cycle(self):
-        if self.simple.previous_cycle is None:return
-        try:self.project=replace(self.build_project(),phases=self.simple.previous_cycle.phases)
-        except InputError as error:self.show_invalid(error);return
-        self.simple.previous_cycle=None
-        self.populate();self.recalculate()
+        self.details.set_expanded(True)
+        self.tabs.setCurrentIndex(tab)
+        self.quick.reveal_details()
 
     def use_pump_recommendation(self):
         if self.result is None:return
         value=self.result.cycle['displacement']['nominal']
         if value is None:return
         self.project=replace(self.project,pump=replace(self.project.pump,displacement=value))
-        self.populate();self.recalculate()
+        self.populate(reset_pump=False); self.recalculate()
         self.set_status('Önerilen pompa hacmi uygulandı; basınç, motor ve soğutma kontrollerini yeniden inceleyin.')
-
-    def update_step(self, *args):
-        index = self.tabs.currentIndex(); title, help_ = STEPS[index]
-        self.step_title.setText(f'{index+1}/7 · {title}'); self.step_help.setText(help_)
-        self.previous_button.setEnabled(index > 0); self.next_button.setEnabled(index < 6)
 
     def field(self, key, title, unit, tip):
         if isinstance(unit, dict):
@@ -361,8 +326,11 @@ class HydraulicPage(BasePage):
                 if unit == 'bool':
                     target.addRow(widget)
                 else:
-                    shown = '' if isinstance(unit, dict) or unit in ('1', 'text', 'list') else f' · {unit.replace("3", "³").replace("m2", "m²")}'
+                    display_unit = {'cm3/rev': 'cm³/dev', 'rpm': 'dev/dak', 'L/min': 'L/dak'}.get(unit, unit) if isinstance(unit, str) else ''
+                    shown = '' if display_unit in ('', '1', 'text', 'list') else f' · {display_unit.replace("3", "³").replace("m2", "m²")}'
                     target.addRow(title_ + shown, widget)
+                    if (section, name) in (('pump', 'compensator_pressure'), ('pump', 'power_limit')):
+                        self.optional_rows[name] = target, widget
             column.addLayout(form)
             disclosure = Disclosure('Gelişmiş ayarlar', advanced)
             self.advanced_sections[section] = disclosure
@@ -381,7 +349,9 @@ class HydraulicPage(BasePage):
         row = QWidget(); box = QHBoxLayout(row); box.setContentsMargins(0, 0, 0, 0)
         self.pump_defaults_button = button('Tipik değerleri uygula', self.apply_pump_defaults)
         self.pump_defaults_button.setToolTip('Seçili pompa tipinin örnek verimlerini ve azami basıncını yazar (üretici verisi değildir).')
-        box.addWidget(self.pump_defaults_button); box.addStretch(1)
+        self.recommended_pump = button('Önerilen pompa hacmini uygula', self.use_pump_recommendation)
+        self.recommended_pump.setToolTip('Hesaplanan aday hacmi yazar. Azami basınç ve verimler aynı kalır.')
+        box.addWidget(self.pump_defaults_button); box.addWidget(self.recommended_pump); box.addStretch(1)
         return row
 
     def pipe_tools(self):
@@ -435,9 +405,9 @@ class HydraulicPage(BasePage):
 
     def build_phases(self):
         page = QWidget(); box = QVBoxLayout(page); box.setContentsMargins(8, 8, 8, 8); box.setSpacing(8)
-        box.addWidget(label('Fazlar sırayla çalışır. Harekette hız veya süreden yalnız birini girin; bekleme ve boşta yalnız süre.', 'muted'))
+        box.addWidget(label('Her satır sıradaki bir işlemdir. Hareket için hız veya süre girin. Bekleme için yalnız süre girin.', 'muted'))
         commands = QHBoxLayout()
-        for text, callback in (('+ Faz', self.add_phase), ('Kopyala', lambda: self.add_phase(copy=True)), ('Sil', self.remove_phase),
+        for text, callback in (('Hareket ekle', self.add_phase), ('Kopyala', lambda: self.add_phase(copy=True)), ('Sil', self.remove_phase),
                                ('↑', lambda: self.move_phase(-1)), ('↓', lambda: self.move_phase(1))):
             control = button(text, callback)
             if text in ('↑', '↓'):
@@ -482,6 +452,9 @@ class HydraulicPage(BasePage):
             chart.appearance = self.context.appearance
             charts.addWidget(chart, 1)
         box.addLayout(charts)
+        self.motion_chart = MotionStrip()
+        self.motion_chart.appearance = self.context.appearance
+        box.addWidget(self.motion_chart)
         box.addWidget(label('Mil gücü elektrik şebekesinden çekilen güç değildir. Basınç/debi eğrileri ihtiyaçtır, pompa beslemesi değildir.', 'muted'))
         self.rows_table = _table(['Sonuç', 'Değer', 'Birim']); self.rows_table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.rows_table.setMinimumHeight(220)
@@ -515,10 +488,10 @@ class HydraulicPage(BasePage):
         text = self.settings.get('hydraulic_unit_project')
         if isinstance(text, str):
             try:
-                return serialization.loads(text)
+                return serialization.loads(text), False
             except Exception:
                 pass
-        return M.Project()
+        return practical_project(M.Project(), PracticalInputs()), True
 
     def set_widget(self, key, value):
         widget, unit, _ = self.fields[key]
@@ -528,6 +501,7 @@ class HydraulicPage(BasePage):
             widget.setChecked(bool(value))
         elif unit == 'list':
             widget.setText('; '.join(fmt(v) for v in value))
+            widget._shown = (widget.text(), value)
         elif unit == 'text':
             widget.setText(str(value))
         else:
@@ -535,7 +509,7 @@ class HydraulicPage(BasePage):
             widget.setText('' if value is None else fmt(from_si(value, unit, SI.get(name, unit)), 6))
             widget._shown = (widget.text(), value)     # untouched text reads back the exact stored SI value
 
-    def populate(self, *, reset_point=True):
+    def populate(self, *, reset_point=True, reset_pump=True):
         self.loading = True
         try:
             p = self.project
@@ -551,8 +525,7 @@ class HydraulicPage(BasePage):
                     self.set_widget('point.' + name, getattr(point, name))
             self.fill_table(self.cylinder_table, CYL_COLUMNS, p.cylinders)
             self.fill_table(self.phase_table, PHASE_COLUMNS, p.phases)
-            if hasattr(self,'simple'):self.simple.populate(p)
-            if hasattr(self,'quick'):self.quick.populate(p)
+            self.quick.populate(p, reset_pump=reset_pump)
         finally:
             self.loading = False
         self.sync_optional_controls()
@@ -646,15 +619,15 @@ class HydraulicPage(BasePage):
             return widget.isChecked()
         if unit == 'text':
             return widget.text()
+        shown = getattr(widget, '_shown', None)
+        if shown is not None and shown[0] == widget.text():
+            return shown[1]
         if unit == 'list':
             parts = [part for part in widget.text().replace(',', '.').split(';') if part.strip()]
             try:
                 return tuple(float(part) for part in parts)
             except ValueError:
                 raise InputError(key, 'ζ değerlerini noktalı virgülle ayırın (ör. 1; 0,5).') from None
-        shown = getattr(widget, '_shown', None)
-        if shown is not None and shown[0] == widget.text():
-            return shown[1]
         try:
             value = parse(widget.text())
         except ValueError:
@@ -697,10 +670,6 @@ class HydraulicPage(BasePage):
         return tuple(items)
 
     def build_project(self):
-        if hasattr(self,'quick') and self.input_stack.currentIndex()==2:
-            return replace(self.quick.read_project(self.project),name=self.name.text(),display_units=self.units.currentData())
-        if hasattr(self,'simple') and self.input_stack.currentIndex()==0:
-            return replace(self.simple.read_project(self.project),name=self.name.text(),display_units=self.units.currentData())
         sections = {}
         for section, cls in (('pump', M.Pump), ('pipe', M.Pipe), ('oil', M.Oil), ('thermal', M.Thermal), ('accumulator', M.Accumulator)):
             if section == 'accumulator' and not self.fields['accumulator.enabled'][0].isChecked():
@@ -728,29 +697,33 @@ class HydraulicPage(BasePage):
             except InputError as error:
                 raise InputError(f'cylinders.{index}.{error.field}', str(error)) from None
         phases = self.read_table(self.phase_table, PHASE_COLUMNS, M.Phase, 'phases')
-        return M.Project(name=self.name.text(), cylinders=cylinders, phases=phases, display_units=self.units.currentData(),
-                         **sections, **extra)
+        project = M.Project(name=self.name.text(), cylinders=cylinders, phases=phases,
+                            display_units=self.units.currentData(), **sections, **extra)
+        return self.quick.read_project(project)
 
     # ----------------------------------------------------------------- calculation
     def changed(self, *args):
         if self.loading:
             return
-        if hasattr(self,'quick') and self.input_stack.currentIndex()==2:
-            self.quick.mark_pending()
-            return
+        if self.sender() is self.fields['pump.displacement'][0]:
+            with QSignalBlocker(self.quick.auto_pump):
+                self.quick.auto_pump.setChecked(False)
+        self.edited = True
         self.sync_optional_controls()
         self.result = None
         self.headline.setText('Hesap güncelleniyor…')
-        if hasattr(self,'simple'):
-            self.simple.mark_pending()
+        self.quick.invalidate_result()
         self.status_note.setText('Girdiler değişti. Sonuçlar yeniden hesaplanıyor; rapor almak için tamamlanmasını bekleyin.')
         self.refresh_actions()
-        self.timer.start()
+        if not self.quick.pending:
+            self.timer.start()
 
     def sync_optional_controls(self):
         control = self.fields['pump.control'][0].currentData()
         for field, mode in (('compensator_pressure','pressure'),('power_limit','power')):
-            self.fields['pump.'+field][0].setEnabled(control == mode)
+            form, widget = self.optional_rows[field]
+            widget.setEnabled(control == mode)
+            form.setRowVisible(widget, control == mode)
         enabled = self.fields['accumulator.enabled'][0].isChecked()
         for name, *_ in FORMS['accumulator']:
             if name != 'enabled': self.fields['accumulator.'+name][0].setEnabled(enabled)
@@ -814,21 +787,31 @@ class HydraulicPage(BasePage):
 
     def recalculate(self):
         self.timer.stop(); self.clear_invalid()
+        was_pending = self.quick.pending
+        was_edited = self.edited
         try:
             project = self.build_project()
             result = calculate_project(project)
-            if (self.input_stack.currentIndex()==2 and self.quick.pending and self.quick.allowed
-                    and self.quick.auto_pump.isChecked()):
+            if was_pending and self.quick.auto_pump.isChecked():
                 nominal=result.cycle['displacement']['nominal']
                 if nominal is not None and project.pump.displacement!=nominal:
                     project=replace(project,pump=replace(project.pump,displacement=nominal))
                     result=calculate_project(project)
         except InputError as error:
             self.show_invalid(error); return
+        previous = self.project
         self.project, self.result = project, result
+        self.edited = False
+        if was_pending:
+            self.quick.fresh = False
+            self.populate(reset_point=False, reset_pump=False)
+        elif (previous.cylinders, previous.phases) != (project.cylinders, project.phases):
+            self.quick.fresh = False
+            self.quick.populate(project, reset_pump=False)
+        elif was_edited:
+            self.quick.fresh = False
         try:
-            # An untouched quick-start example is a draft, not a saved user plan.
-            if self.input_stack.currentIndex()!=2 or not self.quick.fresh or self.quick.pending:
+            if not self.quick.fresh:
                 self.settings.set('hydraulic_unit_project', serialization.dumps(project))
         except Exception:
             pass
@@ -837,10 +820,9 @@ class HydraulicPage(BasePage):
 
     def show_invalid(self, error):
         self.result = None
-        if hasattr(self,'quick') and self.input_stack.currentIndex()==2:self.quick.show_error(error)
-        if hasattr(self,'simple'):self.simple.show_error(error)
         self.problem_field = error.field
         tab = self.mark_invalid(error.field, str(error))
+        self.quick.show_error(error, can_open_settings=tab is not None)
         self.headline.setText('Girdileri kontrol edin')
         self.status_note.setText(f'{error}\nDüzeltilecek alanı açmak için aşağıdaki düğmeyi kullanın.'); self.status_note.setProperty('role', 'error')
         self.fix_button.setVisible(tab is not None)
@@ -850,6 +832,7 @@ class HydraulicPage(BasePage):
         self.issue_list.clear()
         for chart in self.charts.values():
             chart.set_values([], [])
+        self.motion_chart.set_segments([])
         self.assumptions.setText('')
         self.refresh_actions()
         self.set_status(str(error), True)
@@ -857,7 +840,7 @@ class HydraulicPage(BasePage):
             self.tabs.tabBar().setTabTextColor(tab, QColor(COLORS[self.context.appearance]['danger']))
 
     def current_result_ready(self):
-        return self.result is not None and (self.input_stack.currentIndex()!=2 or self.quick.ready)
+        return self.result is not None and self.quick.ready
 
     def refresh_actions(self):
         ready = self.current_result_ready() and self.pdf_job is None and not self.busy
@@ -865,9 +848,13 @@ class HydraulicPage(BasePage):
             widget.setEnabled(ready)
             widget.setToolTip('' if ready else 'Geçerli bir sonuç gerekli.')
         self.save_button.setEnabled(self.current_result_ready() and not self.busy)
-        if hasattr(self,'simple'):self.simple.update_actions(self.result,self.busy,self.pdf_job is not None)
-        if hasattr(self,'quick'):
-            self.quick.update_actions(self.result,self.busy,self.pdf_job is not None)
+        self.recommended_pump.setEnabled(ready and self.result.cycle['displacement']['nominal'] is not None)
+        for index in (0, 1):
+            self.tabs.setTabEnabled(index, not self.quick.motion_pending)
+        self.detail_notice.setText('Hareket satırlarını düzenlemek için temel ölçü ve süreleri önce hesaplayın.'
+                                   if self.quick.motion_pending else '')
+        self.detail_notice.setVisible(self.quick.motion_pending)
+        self.quick.update_actions(self.result, self.busy, self.pdf_job is not None)
 
     def _rows(self, table, rows, tips=None):
         table.setRowCount(len(rows))
@@ -882,8 +869,8 @@ class HydraulicPage(BasePage):
 
     def show_result(self):
         r, p = self.result, self.project
-        if hasattr(self,'simple'):self.simple.show_result(p,r)
-        if hasattr(self,'quick'):self.quick.show_result(p,r)
+        rows = result_rows(p, r)
+        self.quick.show_result(p, r, rows)
         for index in range(self.tabs.count()):
             self.tabs.tabBar().setTabTextColor(index, QColor())
         cycle = r.cycle
@@ -903,7 +890,6 @@ class HydraulicPage(BasePage):
         self.fix_button.setVisible(first is not None)
         self.status_note.setProperty('role', 'warning' if not cycle['demand_met'] or not r.feasible else 'muted')
         self.status_note.style().unpolish(self.status_note); self.status_note.style().polish(self.status_note)
-        rows = result_rows(p, r)
         lookup = {label_: (value, unit) for label_, value, unit, _ in rows}
         short = {'Maksimum gerekli basınç':'Basınç ihtiyacı','Maksimum gerekli debi':'Debi ihtiyacı',
                  'Emniyet valfi ayarı':'Valf ayarı','Seçilen motor':'Motor seçimi',
@@ -943,9 +929,17 @@ class HydraulicPage(BasePage):
                                convert(f.supply_pressure, 'Pa', 'bar'), f.shaft_power / 1000, 'evet' if f.feasible else 'hayır'))
         self._rows(self.phase_results, phase_rows)
         durations = [f.duration for f in cycle['phases']]
-        self.charts['pressure'].set_values(durations, [convert(f.pressure, 'Pa', 'bar') for f in cycle['phases']])
-        self.charts['flow'].set_values(durations, [convert(f.flow, 'm3/s', 'L/min') for f in cycle['phases']])
+        pressure_unit, flow_unit = ('psi', 'gpm') if p.display_units == 'us' else ('bar', 'L/min')
+        self.charts['pressure'].unit = pressure_unit
+        self.charts['flow'].unit = flow_unit
+        self.charts['pressure'].set_values(durations, [convert(f.pressure, 'Pa', pressure_unit) for f in cycle['phases']])
+        self.charts['flow'].set_values(durations, [convert(f.flow, 'm3/s', flow_unit) for f in cycle['phases']])
         self.charts['shaft_power'].set_values(durations, [f.shaft_power / 1000 for f in cycle['phases']])
+        single_cylinder = len(p.cylinders) == 1
+        self.motion_chart.setVisible(single_cylinder)
+        self.motion_chart.set_segments(
+            [(f.name, f.duration, f.start_position * 1000, f.end_position * 1000, f.feasible)
+             for f in cycle['phases']] if single_cylinder else [])
         t = r.thermal
         self._rows(self.thermal_table, [
             ('Durum', 'yalnız senaryo' if t.get('status') == 'scenario_only' else 'hesaplandı'),
@@ -960,6 +954,7 @@ class HydraulicPage(BasePage):
             ('En düşük basınç · bar (gösterge)', convert(a['minimum_absolute']-p.accumulator.atmospheric_pressure,'Pa','bar')),
             ('En yüksek basınç · bar (gösterge)', convert(a['maximum_absolute']-p.accumulator.atmospheric_pressure,'Pa','bar'))])
         self.assumptions.setText('\n'.join('• ' + text for text in r.assumptions))
+        self._result_appearance = self.context.appearance
         self.refresh_actions()
         self.set_status('Hesap güncel · ' + ('kritik kontrol yok' if r.feasible else 'kritik uyarılar var'),
                         tone='success' if r.feasible else 'warning')
@@ -1084,8 +1079,6 @@ class HydraulicPage(BasePage):
 
     def navigate_to_field(self, field):
         """Uyarıdaki ayarı açar; geçerli girdiyi kırmızı hata olarak işaretlemez."""
-        self.open_detailed()
-        if self.input_stack.currentIndex()!=1:return
         field = field.removeprefix('project.') if field not in self.fields else field
         parts = field.split('.')
         tab = {'cylinders':0,'phases':1,'pump':2,'project':2,'pipe':3,'oil':3,'thermal':4,'accumulator':5,'point':0}.get(parts[0])
@@ -1093,21 +1086,20 @@ class HydraulicPage(BasePage):
         if key:
             section,name = key.split('.',1)
             tab = {'pump':2,'project':2,'pipe':3,'oil':3,'thermal':4,'accumulator':5,'point':0}[section]
-            if name in ADVANCED.get(section,set()): self.advanced_sections[section].set_expanded(True)
-            if section == 'point': self.cylinder_check_section.set_expanded(True)
-            self.fields[key][0].setFocus()
+        self.open_detailed(6 if tab is None else tab)
+        if key:
+            if name in ADVANCED.get(section,set()):
+                self.advanced_sections[section].set_expanded(True)
+            if section == 'point':
+                self.cylinder_check_section.set_expanded(True)
+            widget = self.fields[key][0]
+            self.tabs.widget(tab).ensureWidgetVisible(widget)
+            widget.setFocus()
         elif parts[0] in ('cylinders','phases') and len(parts)>1 and parts[1].isdigit():
             table = self.cylinder_table if parts[0] == 'cylinders' else self.phase_table
             row = min(int(parts[1]),table.rowCount()-1)
             if parts[0] == 'cylinders': self.cylinder_advanced.setChecked(True)
             if row >= 0: table.selectRow(row); table.setFocus()
-        if tab is not None:
-            self.tabs.setCurrentIndex(tab)
-            if key:
-                widget = self.fields[key][0]
-                container = self.tabs.widget(tab)
-                if hasattr(container,'ensureWidgetVisible'): container.ensureWidgetVisible(widget)
-                widget.setFocus()
 
     # ----------------------------------------------------------------- files
     def open_project(self):
@@ -1129,16 +1121,18 @@ class HydraulicPage(BasePage):
             project = serialization.load(path)
         except (OSError, ValueError) as error:
             self.set_status(f'Proje açılamadı: {error}', True); return
-        self.project, self.path = project, Path(path)
-        self.simple.previous_cycle=None
-        self.quick.fresh=False
-        if not simple_supported(project):
-            self.view_mode.blockSignals(True);self.view_mode.setCurrentIndex(1);self.view_mode.blockSignals(False)
-            self.input_stack.setCurrentIndex(1);self.apply_view_layout()
-        self.populate(); self.recalculate(); self.mark_project_saved()
-        self.set_status(f'Proje açıldı: {Path(path).name}')
+        self._apply_loaded_project(project, Path(path))
+        self.mark_project_saved()
+        self.set_status(f'Proje açıldı: {self.path.name}')
+
+    def _apply_loaded_project(self, project, path):
+        self.project, self.path = project, path
+        self.quick.fresh = False
+        self.populate(); self.recalculate()
 
     def save_project(self):
+        if self.edited or self.quick.pending:
+            self.recalculate()
         if not self.current_result_ready():
             return
         name = str(self.path or (self.project.name + '.gwhyd'))
@@ -1184,7 +1178,6 @@ class HydraulicPage(BasePage):
         from .report.export import create_pdf_job
         job = create_pdf_job(self.project, self.result, path, parent=self)
         job.progress.connect(lambda page, total: self.report_status.setText(f'PDF: sayfa {page}/{total}'))
-        job.progress.connect(lambda page,total:self.simple.status.setText(f'PDF raporu hazırlanıyor: {page}/{total} sayfa'))
         job.progress.connect(lambda page,total:self.quick.status.setText(f'PDF raporu hazırlanıyor: {page}/{total} sayfa'))
         job.finished.connect(self.pdf_finished); job.failed.connect(self.pdf_failed)
         self.pdf_job = job; self.cancel_pdf_button.show(); self.refresh_actions()
@@ -1213,9 +1206,9 @@ class HydraulicPage(BasePage):
 
     def theme_changed(self):
         if hasattr(self,'quick'):self.quick.apply_theme()
-        if hasattr(self, 'simple'):
-            self.simple.apply_theme()
         for chart in getattr(self, 'charts', {}).values():
             chart.appearance = self.context.appearance; chart.update()
-        if self.result is not None:
+        if hasattr(self, 'motion_chart'):
+            self.motion_chart.appearance = self.context.appearance; self.motion_chart.update()
+        if self.result is not None and self._result_appearance != self.context.appearance:
             self.show_result()

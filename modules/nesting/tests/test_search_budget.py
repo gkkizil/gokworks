@@ -12,7 +12,7 @@ from shapely.geometry import Point,box,Polygon,MultiPolygon
 from modules.nesting import engine
 from modules.nesting.materials import new_project
 from modules.nesting.models import Part,Sheet,uid
-from modules.nesting.search_budget import for_project,meaningful_improvement,uniform_stock_floor
+from modules.nesting.search_budget import for_project,meaningful_improvement,stock_floor,uniform_stock_floor
 from modules.nesting.storage import save_project,load_project
 from modules.nesting.validation import validate_result
 
@@ -120,8 +120,44 @@ def test_stock_bound_does_not_certify_mixed_size_or_ambiguous_groups():
     p=project();assert uniform_stock_floor(p)==(1,10000.)
     p.sheets.append(Sheet(uid(),'Smaller',50,100))
     assert uniform_stock_floor(p) is None
+    assert stock_floor(p)==(1,5000)
     p.sheets.pop();p.parts.append(Part.create('Nearly equal',box(0,0,10,10),thickness=2+1e-8))
     assert uniform_stock_floor(p) is None
+    assert stock_floor(p) is None
+
+
+def test_mixed_rectangular_stock_floor_respects_copy_limits_and_other_materials():
+    p=project()
+    p.parts[0]=Part.create('Square',box(0,0,98,98),quantity=196)
+    p.sheets=[Sheet('small','Small',830,1035,stock=2),
+              Sheet('medium','Medium',1035,1035,stock=2),
+              Sheet('large','Large',1285,1035,stock=2)]
+    p.parts.append(Part.create('Stainless',box(0,0,20,20),material='AISI 304'))
+    p.sheets.append(Sheet('stainless','Stainless',100,100,material='AISI 304',stock=1))
+    assert stock_floor(p)==(3,2152450)
+    p.sheets[1].stock=1
+    assert stock_floor(p)==(3,2199025)
+    p.sheets[2]=p.sheets[2].with_outline(box(0,0,1285,1035).difference(box(300,300,400,400)))
+    assert stock_floor(p) is None
+
+
+def test_proven_stock_polish_expires_without_a_timeout_and_extends_on_real_strip_gains():
+    p = project()
+    budget = for_project(p,0)
+    floor = uniform_stock_floor(p)
+    budget.arm_polish((1,1,10000.,6000.),floor,1,'Dengeli')
+    assert budget.polish_until is None
+    budget.arm_polish((0,1,10000.,6000.),floor,1,'Dengeli')
+    assert budget.polish_until==4
+    budget.note_polish_score((0,1,10000.,5999.99),2)
+    assert budget.polish_until==4
+    budget.note_polish_score((0,1,10000.,5800.),2)
+    assert budget.polish_until==5 and budget.allow_work(4)
+    assert not budget.allow_work(5) and budget.hard_deadline==45
+    p.options.seconds=6.
+    fixed = for_project(p,0)
+    fixed.arm_polish((0,1,10000.,5800.),floor,1,'Dengeli')
+    assert fixed.polish_until is None and fixed.deadline==6
 
 
 def test_large_material_areas_require_distinct_usable_plates_without_rectangle_assumptions():

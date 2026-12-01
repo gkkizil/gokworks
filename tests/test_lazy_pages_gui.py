@@ -43,6 +43,31 @@ w.close();app.processEvents();assert w.stack.count()==1
                    env={**os.environ,'QT_QPA_PLATFORM':os.environ.get('QT_QPA_PLATFORM','offscreen')},check=True,timeout=30)
 
 
+def test_opening_transfer_pages_keeps_the_cad_readers_unloaded(tmp_path):
+    script = '''
+import sys
+from pathlib import Path
+from gui_qt.app import create_application, MainWindow
+app = create_application([])
+w = MainWindow(Path(sys.argv[1]))
+w.show()
+for mode in ('dxf_dwg', 'bom', 'naming', 'k_factor'):
+    w.navigate(mode)
+    app.processEvents()
+    assert w.stack.currentWidget() is w.pages[mode]
+    loaded = [name for name in (
+        'pythoncom', 'modules.dxf_dwg.exporter', 'modules.dxf_dwg.preview.solidworks',
+        'modules.bom.exporter', 'modules.naming.exporter', 'modules.naming.hierarchy',
+        'modules.k_factor.apply') if name in sys.modules]
+    assert not loaded, (mode, loaded)
+w.close()
+app.processEvents()
+'''
+    subprocess.run([sys.executable, '-c', script, str(tmp_path/'settings.json')], cwd=ROOT,
+                   env={**os.environ, 'QT_QPA_PLATFORM': 'offscreen'},
+                   check=True, timeout=30)
+
+
 def test_mapping_membership_and_iteration_do_not_construct_but_explicit_values_keep_compatibility():
     calls=[]
     registry=PageRegistry({'a':1,'b':2},lambda key,factory:(calls.append(key),object())[1])
@@ -81,6 +106,20 @@ def test_page_created_after_theme_change_keeps_parameters_and_widget_identity(wi
     assert w.pages['weight'] is p and p.form.value('length')=='2350' and w.stack.count()==2
     w.navigate('nesting');assert w.pages['nesting'].canvas.theme=='dark'
     assert w.pages['nesting'].inspector is w.inspectors['nesting']
+
+
+def test_hidden_pages_keep_updates_disabled_until_selected(window):
+    pdf = window.pages['pdf']
+    weight = window.pages['weight']
+    bolt = window.pages['bolt']
+    assert pdf.updatesEnabled()
+    assert not weight.updatesEnabled() and not bolt.updatesEnabled()
+
+    window.navigate('weight')
+    assert weight.updatesEnabled() and weight.form.updatesEnabled()
+    assert not pdf.updatesEnabled() and not bolt.updatesEnabled()
+    window.navigate('pdf')
+    assert pdf.updatesEnabled() and not weight.form.updatesEnabled()
 
 
 def test_new_inspector_respects_existing_background_job_without_changing_owner(window,qtbot):

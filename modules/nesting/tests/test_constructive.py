@@ -59,11 +59,12 @@ def test_maxrects_slots_cover_free_cells_without_occupying_either_used_rectangle
 
 
 @pytest.mark.parametrize('locked', [False,True])
-def test_only_real_allowed_angles_can_fit_a_narrow_stock(locked):
-    p = job(((60,20),)); p.options.rotation = True
+@pytest.mark.parametrize('cardinal_only', [False,True])
+def test_only_real_allowed_angles_can_fit_a_narrow_stock(locked,cardinal_only):
+    p = job(((60,20),)); p.options.rotation = True; p.options.angles = None
     p.parts[0].grain_locked = locked
     p.sheets[0].width,p.sheets[0].height = 30,70
-    result = constructive.nest(p,deadline=time.monotonic()+1)
+    result = constructive.nest(p,deadline=time.monotonic()+1,cardinal_only=cardinal_only)
     assert validate_result(p,result,complete=False)
     assert len(result.placements) == (0 if locked else 1)
     if not locked: assert result.placements[0].angle in (90.,270.)
@@ -111,6 +112,26 @@ def test_conservative_boxes_cannot_replace_a_better_hole_nested_incumbent():
     before = deepcopy(asdict(initial))
     result = constructive.nest(p,initial=initial,deadline=time.monotonic()+1)
     assert validate_result(p,result) and result.placements == initial.placements
+    assert asdict(initial) == before
+
+
+def test_partial_seed_keeps_its_hole_nesting_and_completes_on_unused_stock():
+    p = job()
+    p.sheets[0].width = p.sheets[0].height = 100
+    p.sheets[0].stock = 2
+    frame = Polygon(box(0,0,100,100).exterior,[box(10,10,90,90).exterior])
+    p.parts = [Part.create('Frame',frame), Part.create('Insert',box(0,0,35,35)),
+               Part.create('Tail',box(0,0,90,80))]
+    poses = [Placement(p.parts[0].id,1,'s',3,0,0,0), Placement(p.parts[1].id,1,'s',3,15,15,0)]
+    initial = Result(p.fingerprint(),poses,[p.parts[2].id],'fixture','1',0,1,'')
+    before = deepcopy(asdict(initial))
+    assert validate_result(p,initial,complete=False)
+
+    result = constructive.nest(p,initial=initial,deadline=time.monotonic()+2)
+
+    assert validate_result(p,result)
+    assert {(r.part_id,r.sheet_number,r.x,r.y) for r in result.placements} == {
+        (p.parts[0].id,1,0,0), (p.parts[1].id,1,15,15), (p.parts[2].id,2,0,0)}
     assert asdict(initial) == before
 
 

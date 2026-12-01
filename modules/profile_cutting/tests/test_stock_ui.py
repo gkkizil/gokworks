@@ -179,6 +179,7 @@ def test_closing_the_window_closes_the_stock_database(qtbot, tmp_path):
     create_application([])
     w = MainWindow(tmp_path/'settings.json'); qtbot.addWidget(w); w.navigate('profile_cutting')
     p = w.pages['profile_cutting']
+    assert not (tmp_path/'profile_stock.db').exists()
     inventory = p.inventory
     inventory.purchase('40x40x2', 'S235JR', '6000', 1)
     w.close()

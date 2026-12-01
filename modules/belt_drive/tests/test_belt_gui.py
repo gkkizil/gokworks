@@ -56,6 +56,14 @@ def test_menu_entry_and_reference_v_design(page):
     assert 'Değerlendirilmedi' in page.check_table.toPlainText() and 'Başarılı' not in page.check_table.toPlainText()
 
 
+def test_default_catalog_loads_only_when_opened_without_changing_calculation_method(page):
+    assert page.catalog is None and page.products.rowCount() == 0
+    assert page.manual_result is not None and page.nominal_mode()
+    page.tabs.setCurrentWidget(page.catalog_tab)
+    assert page.catalog.identifier == 'tosyali-user-pdf'
+    assert page.products.rowCount() == 342 and page.nominal_mode()
+
+
 def test_timing_torque_length_mode_and_optional_factors(page, qtbot):
     page.family.setCurrentIndex(page.family.findData('timing'))
     page.profile.setCurrentIndex(page.profile.findData('HTD_5M'))

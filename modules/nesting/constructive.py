@@ -6,6 +6,7 @@ pass the independent contour validator before becoming an incumbent.
 """
 from collections import Counter
 from copy import deepcopy
+from dataclasses import replace
 from datetime import datetime, timezone
 import random
 import time
@@ -15,7 +16,7 @@ from shapely import affinity
 from . import ENGINE, ENGINE_VERSION
 from .layout_score import layout_score
 from .models import Placement, Result
-from .rotations import search_angles
+from .rotations import allowed_angles, search_angles
 from .validation import validate_result
 
 
@@ -48,28 +49,35 @@ def _split(free, used, checkpoint):
     return result
 
 
-def nest(project, *, deadline, initial=None, stop=None, progress=None):
+def nest(project, *, deadline, initial=None, stop=None, progress=None, cardinal_only=False):
     """Use only the caller's remaining budget; retain the best partial on cancel."""
     project.validate()
     started = time.monotonic(); digest = project.fingerprint(); o = project.options
     best = deepcopy(initial) if initial is not None else Result(
         digest,[],[p.id for p in project.parts for _ in range(p.quantity)],
         ENGINE,ENGINE_VERSION,0.,0,datetime.now(timezone.utc).isoformat())
-    validate_result(project,best,complete=False)
+    if initial is not None:
+        validate_result(project,best,complete=False)
     best_score = layout_score(project,best); attempts = 0; shapes = {}; orientations = {}
     gap = max(o.gap,o.kerf); edge = o.margin+o.kerf/2
     instances = [(p,i) for p in project.parts for i in range(1,p.quantity+1)]
     rng = random.Random(o.seed)
+    plan_deadline = deadline
 
     def checkpoint():
-        if (stop is not None and stop.is_set()) or time.monotonic() >= deadline:
+        if (stop is not None and stop.is_set()) or time.monotonic() >= plan_deadline:
             raise _Ended()
+
+    def contour(part):
+        if part.id not in shapes:
+            shapes[part.id] = part.polygon
+        return shapes[part.id]
 
     def variants(part):
         if part.id not in orientations:
             checkpoint()
-            shape = part.polygon; shapes[part.id] = shape
-            angles = search_angles(part,o)
+            shape = contour(part)
+            angles = (0.,90.) if cardinal_only and allowed_angles(part,o) is None else search_angles(part,o)
             # Proposals only: leave exhaustive/free-angle work to Sparrow/NFP.
             if len(angles) > 16 and o.angles is not None:
                 selected = {min(angles,key=lambda a:abs((a-360*i/16+180)%360-180)) for i in range(16)}
@@ -77,9 +85,15 @@ def nest(project, *, deadline, initial=None, stop=None, progress=None):
             angles = angles[:16]
             padding = gap/2+part.geometry_error
             rows = []; seen = set()
+            left,bottom,right,top = shape.bounds
             for angle in angles:
                 checkpoint()
-                a,b,c,d = affinity.rotate(shape,angle,origin=(0,0)).bounds
+                if angle==0.:
+                    a,b,c,d = left,bottom,right,top
+                elif angle==90.:
+                    a,b,c,d = -top,left,-bottom,right
+                else:
+                    a,b,c,d = affinity.rotate(shape,angle,origin=(0,0)).bounds
                 key = (round(c-a,9),round(d-b,9))
                 if key in seen: continue
                 seen.add(key)
@@ -111,25 +125,42 @@ def nest(project, *, deadline, initial=None, stop=None, progress=None):
              ('long','bottom',False,False),('area','area',True,True),
              ('noise','short',False,True),('noise','area',True,False)]
     plans = plans[:{'Hızlı':4,'Dengeli':6,'Yüksek':8}[o.quality]]
-    for ordering,rule,small_first,along_y in plans:
+    plan_choices = [(False, plan) for plan in plans]
+    if initial is not None and initial.placements and initial.unplaced:
+        plan_choices.insert(0, (True, plans[0]))
+    for extend, (ordering, rule, small_first, along_y) in plan_choices:
+        plan_deadline = min(deadline, started + .4 * (deadline-started)) if extend else deadline
         rows = []; counts = Counter(); stopped = False
         try:
             checkpoint()
+            if extend:
+                # Finish unplaced copies on unused stock while keeping the dense
+                # seed poses. Renumber occupied sheets before reserving new ones.
+                numbers = {}
+                for row in initial.placements:
+                    checkpoint()
+                    key = (row.sheet_id, row.sheet_number)
+                    if key not in numbers:
+                        counts[row.sheet_id] += 1
+                        numbers[key] = counts[row.sheet_id]
+                    rows.append(replace(row, sheet_number=numbers[key]))
+            kept = {(row.part_id, row.instance) for row in rows}
             metrics = {}
-            for part in project.parts:
+            waiting = [item for item in instances if (item[0].id,item[1]) not in kept]
+            for part,_ in waiting:
+                if part.id in metrics: continue
                 checkpoint()
-                if part.id not in shapes: variants(part)
-                a,b,c,d = shapes[part.id].bounds
-                metrics[part.id] = ((c-a)*(d-b),max(c-a,d-b),min(c-a,d-b),rng.random())
+                a,b,c,d = contour(part).bounds
+                metrics[part.id] = ((c-a)*(d-b),max(c-a,d-b),min(c-a,d-b),0. if extend else rng.random())
             def rank(item):
                 area,long,short,noise = metrics[item[0].id]
                 return ((long,area) if ordering == 'long' else (short,area) if ordering == 'short'
                         else (area*(.75+.5*noise),long) if ordering == 'noise' else (area,long))
-            pending = sorted(instances,key=rank,reverse=True)
+            pending = sorted(waiting,key=rank,reverse=True)
             while pending:
                 checkpoint()
                 part,instance = pending.pop(0)
-                choices = sorted((s for s in project.sheets if s.material == part.material
+                choices = sorted((s for s in project.sheets if s.geometry is None and s.material == part.material
                     and abs(s.thickness-part.thickness) <= 1e-7 and counts[s.id] < s.stock),
                     key=lambda s:s.width*s.height,reverse=not small_first)
                 opening = None
@@ -171,8 +202,9 @@ def nest(project, *, deadline, initial=None, stop=None, progress=None):
         if score < best_score:
             validate_result(project,draft,complete=False)
             best,best_score = draft,score
-            if progress: progress(min(99,100*attempts/len(plans)),f'MaxRects · {len(rows)} parça · {score[1]} plaka')
-        if stopped: break
+            if progress: progress(min(99,100*attempts/len(plan_choices)),f'MaxRects · {len(rows)} parça · {score[1]} plaka')
+        if stopped and (not extend or (stop is not None and stop.is_set()) or time.monotonic() >= deadline):
+            break
     best.iterations = attempts
     best.elapsed = time.monotonic()-started
     best.stopped = stop is not None and stop.is_set()

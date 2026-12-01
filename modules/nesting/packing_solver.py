@@ -1,0 +1,759 @@
+"""Independently verified finite-stock contender from a pinned native release."""
+
+from collections import Counter, defaultdict, deque
+from concurrent.futures import Future, ThreadPoolExecutor
+from contextlib import ExitStack, contextmanager
+from dataclasses import dataclass, field, replace
+from functools import lru_cache
+from hashlib import file_digest, sha256
+from itertools import repeat
+import json
+import logging
+import math
+import os
+from pathlib import Path
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+from threading import Event
+import time
+
+from shapely.errors import GEOSException
+from shapely.geometry import Polygon
+from shapely.geometry.polygon import orient
+
+from .geometry import polygons
+from .layout_score import layout_score
+from .models import Placement, Project, Result
+from .rotations import allowed_angles
+from .sparrow_files import filesystem_call
+from .stock_selection import minimum_stock_plan
+from .validation import validate_result
+
+
+REVISION = '51ea17c173b9fe9e4ba810ede538c7cc885d05f2'
+EXECUTABLE = 'packingsolver_irregular.exe'
+EXECUTABLE_SHA256 = 'a2b3813e4a86f2ece95760a6be680c0233ec1e8486e7941421fda4a6b7239d22'
+CERTIFICATE_LIMIT = 64 * 1024 * 1024
+STOCK_PROBE_EXIT_GRACE = .9
+CONTINUOUS_ROTATION = [dict(start=0,end=360)]
+CARDINAL_ROTATIONS = [dict(start=angle,end=angle) for angle in (0,90,180,270)]
+LOGGER = logging.getLogger(__name__)
+
+
+@lru_cache(maxsize=8)
+def _verified(path, _file_identity):
+    with path.open('rb') as stream:
+        return file_digest(stream, sha256).hexdigest() == EXECUTABLE_SHA256
+
+
+def executable_path():
+    if sys.platform != 'win32':
+        return None
+    override = os.environ.get('GOKWORKS_PACKINGSOLVER') if not getattr(sys,'frozen',False) else None
+    if override:
+        path = Path(override).resolve()
+    elif getattr(sys,'frozen',False):
+        path = Path(sys._MEIPASS)/'tools'/'packingsolver'/EXECUTABLE
+    else:
+        path = Path(__file__).resolve().parents[2]/'packaging'/'vendor'/'packingsolver'/EXECUTABLE
+    try:
+        stat = path.stat()
+        if _verified(path, (stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns)):
+            return path
+        LOGGER.warning('PackingSolver executable digest mismatch: %s', path)
+    except FileNotFoundError:
+        pass
+    except OSError as error:
+        LOGGER.warning('PackingSolver executable is unreadable: %s', error)
+    return None
+
+
+def _groups(project, checkpoint=lambda:None):
+    """Rank independent material groups by load against available plate size."""
+    groups = defaultdict(list)
+    for part in project.parts:
+        checkpoint()
+        groups[part.material,part.thickness].append(part)
+    stocks = defaultdict(list)
+    for sheet in project.sheets:
+        checkpoint()
+        if sheet.stock <= 0:
+            continue
+        compatible = [key for key in groups if key[0]==sheet.material and abs(key[1]-sheet.thickness)<=1e-7]
+        # Thickness groups sharing a stock row cannot be replaced independently.
+        for key in compatible:
+            stocks[key].append((sheet,len(compatible)==1))
+    candidates = []
+    for key,parts in groups.items():
+        choices = stocks[key]
+        if not choices or not all(exclusive for _,exclusive in choices):
+            continue
+        sheets = [sheet for sheet,_ in choices]
+        load = 0.
+        for part in parts:
+            checkpoint()
+            load += part.area*part.quantity
+        candidates.append((load/max(sheet.area for sheet in sheets),parts,sheets))
+    candidates.sort(key=lambda row:row[0],reverse=True)
+    return [(parts,sheets) for _,parts,sheets in candidates]
+
+
+def _outline(polygon, origin):
+    ring = orient(polygon,sign=1).exterior
+    return dict(type='polygon', vertices=[dict(x=x-origin[0],y=y-origin[1]) for x,y in list(ring.coords)[:-1]])
+
+
+def _request(project, parts, sheets, checkpoint=lambda:None):
+    options = project.options
+    guard = max(.0001,2e-6*max(max(sheet.width,sheet.height) for sheet in sheets))
+    edge = options.margin+options.kerf/2+guard
+    by_shape = defaultdict(list)
+    for sheet in sheets:
+        checkpoint()
+        outline = sheet.polygon.wkb if sheet.geometry is not None else None
+        by_shape[sheet.width,sheet.height,outline,sheet.geometry_error].append(sheet)
+    bins = []
+    variable_stock = len(by_shape)>1 or any(sheet.geometry is not None for sheet in sheets)
+    demand = sum(part.quantity for part in parts)
+    largest = max(sheet.area for sheet in sheets)
+    for stock in by_shape.values():
+        checkpoint()
+        sheet = stock[0]
+        spacing = edge+sheet.geometry_error
+        if sheet.geometry is None:
+            spec = dict(type='rectangle',width=sheet.width,height=sheet.height)
+        else:
+            geometry = sheet.polygon
+            spec = _outline(geometry,(0,0))
+            if geometry.interiors:
+                spec['defects'] = [dict(_outline(Polygon(hole),(0,0)),item_defect_minimum_spacing=spacing)
+                                   for hole in geometry.interiors]
+        spec.update(copies=min(demand,sum(sheet.stock for sheet in stock)),item_bin_minimum_spacing=spacing)
+        if variable_stock:
+            # A single extra sheet outweighs every possible area difference.
+            spec['cost'] = demand+1+sheet.area/largest
+        bins.append(spec)
+    items = []; origins = []
+    for part in parts:
+        checkpoint()
+        geometry = part.polygon
+        origin = geometry.bounds[:2]
+        if part.geometry_error:
+            geometry = geometry.buffer(part.geometry_error,join_style=2)
+        shapes = []
+        for component in polygons(geometry):
+            spec = _outline(component,origin)
+            if component.interiors:
+                spec['holes'] = [_outline(Polygon(hole),origin) for hole in component.interiors]
+            shapes.append(spec)
+        if not shapes:
+            raise ValueError('Part tolerance could not be represented as a polygon.')
+        angles = allowed_angles(part,options)
+        if angles == []:
+            raise ValueError('No rotation satisfies the grain lock.')
+        allowed = (CONTINUOUS_ROTATION if angles is None else
+                   [dict(start=angle,end=angle) for angle in dict.fromkeys(a%360 for a in angles)])
+        shape = shapes[0] if len(shapes)==1 else dict(shapes=shapes)
+        items.append(dict(shape,copies=part.quantity,allowed_rotations=allowed))
+        origins.append(origin)
+    # A strip refund only represents reusable area for equal rectangular stock.
+    payload = dict(objective='variable-sized-bin-packing' if variable_stock else 'bin-packing-with-leftovers',
+                   parameters=dict(item_item_minimum_spacing=max(options.gap,options.kerf)+2*guard),
+                   bin_types=bins,item_types=items)
+    return payload, list(by_shape.values()), origins
+
+
+def _stock_request(payload, stocks, copies_by_type):
+    if copies_by_type == tuple(spec['copies'] for spec in payload['bin_types']):
+        return None
+    bins, selected = [], []
+    for spec, group, copies in zip(payload['bin_types'], stocks, copies_by_type):
+        if not copies:
+            continue
+        bins.append(dict(spec, copies=copies))
+        rows = []
+        remaining = copies
+        for sheet in group:
+            take = min(sheet.stock, remaining)
+            rows.append(replace(sheet, stock=take))
+            remaining -= take
+            if not remaining:
+                break
+        selected.append(rows)
+    if len(bins) == 1:
+        bins[0].pop('cost', None)
+        objective = 'bin-packing-with-leftovers'
+    else:
+        objective = payload['objective']
+    return dict(payload, objective=objective, bin_types=bins), selected
+
+
+def _cardinal_request(payload, parts, checkpoint):
+    """Build a short second search for loaded, uniform stock with free angles."""
+    bins = payload['bin_types']
+    if len(bins)!=1 or bins[0]['type']!='rectangle' or bins[0]['copies']<2:
+        return None
+    plate, = bins
+    edge = plate['item_bin_minimum_spacing']
+    width, height = plate['width']-2*edge, plate['height']-2*edge
+    if min(width,height)<=0 or sum(part.area*part.quantity for part in parts)<=width*height:
+        return None
+
+    items = []
+    has_free_angles = False
+    for item in payload['item_types']:
+        checkpoint()
+        if item['allowed_rotations']==CONTINUOUS_ROTATION:
+            # Use the same tolerance-buffered shell that the solver sees.
+            xs,ys = zip(*((vertex['x'],vertex['y']) for shape in item.get('shapes',(item,))
+                         for vertex in shape['vertices']))
+            dx,dy = max(xs)-min(xs),max(ys)-min(ys)
+            if max(dx,dy)>max(width,height) or min(dx,dy)>min(width,height):
+                return None
+            item = dict(item,allowed_rotations=CARDINAL_ROTATIONS)
+            has_free_angles = True
+        items.append(item)
+    return dict(payload,item_types=items) if has_free_angles else None
+
+
+def _index(value, size):
+    if type(value) is not int or not 0 <= value < size:
+        raise ValueError('Invalid PackingSolver identifier.')
+    return value
+
+
+def _number(value):
+    if type(value) not in (int,float) or not math.isfinite(value):
+        raise ValueError('Invalid PackingSolver coordinate.')
+    return value
+
+
+def _sheet_slots(sheets):
+    for sheet in sheets:
+        yield from repeat(sheet,sheet.stock)
+
+
+def _placements(certificate, parts, stocks, origins):
+    """Rebuild physical sheet and copy identities from the native certificate."""
+    stock_counts = Counter()
+    copied = Counter()
+    slots = [_sheet_slots(group) for group in stocks]
+    placements = []
+    for row in certificate['bins']:
+        bin_id = _index(row['id'],len(stocks))
+        copies = row['copies']
+        items = row['items']
+        if type(copies) is not int or copies < 1 or not isinstance(items,list) or not items:
+            raise ValueError('Invalid PackingSolver bin contents.')
+        prepared = []
+        for pose in items:
+            index = _index(pose['id'],len(parts))
+            if pose['mirror'] is not False:
+                raise ValueError('Reflected PackingSolver placement.')
+            angle = _number(pose['angle'])%360
+            x,y = _number(pose['x']),_number(pose['y'])
+            dx,dy = origins[index]
+            cosine,sine = math.cos(math.radians(angle)),math.sin(math.radians(angle))
+            prepared.append((parts[index], x-(dx*cosine-dy*sine), y-(dx*sine+dy*cosine), angle))
+        quantities = Counter(part.id for part,_,_,_ in prepared)
+        if any(copied[part.id]+copies*quantities[part.id] > part.quantity for part,_,_,_ in prepared):
+            raise ValueError('PackingSolver quantity exceeds the requested stock.')
+        for _ in range(copies):
+            sheet = next(slots[bin_id],None)
+            if sheet is None:
+                raise ValueError('PackingSolver sheet stock exceeded.')
+            stock_counts[sheet.id] += 1
+            for part,x,y,angle in prepared:
+                copied[part.id] += 1
+                placements.append(Placement(part.id,copied[part.id],sheet.id,stock_counts[sheet.id],x,y,angle))
+    return placements, copied
+
+
+def _reap(process):
+    if process.poll() is None:
+        process.kill()
+    process.wait()
+
+
+def _single_logical_cpu():
+    if getattr(os,'process_cpu_count',os.cpu_count)()==1:
+        return True
+    if sys.platform!='win32':
+        return False
+    # Python on Windows can return the machine CPU count even for a process
+    # restricted by affinity. Only use the mask on a single processor group.
+    from ctypes import WinDLL, byref, c_size_t, POINTER
+    from ctypes.wintypes import BOOL, HANDLE, WORD
+    kernel = WinDLL('kernel32')
+    kernel.GetActiveProcessorGroupCount.restype = WORD
+    if kernel.GetActiveProcessorGroupCount()!=1:
+        return False
+    kernel.GetCurrentProcess.restype = HANDLE
+    kernel.GetProcessAffinityMask.argtypes = (HANDLE, POINTER(c_size_t), POINTER(c_size_t))
+    kernel.GetProcessAffinityMask.restype = BOOL
+    process_mask, system_mask = c_size_t(), c_size_t()
+    return (bool(kernel.GetProcessAffinityMask(kernel.GetCurrentProcess(),byref(process_mask),byref(system_mask)))
+            and process_mask.value.bit_count()==1)
+
+
+@dataclass
+class _Search:
+    project: Project
+    parts: list
+    stocks: list
+    origins: list
+    certificate: Path
+    process: subprocess.Popen
+    stage_expired: bool = False
+
+    def completed_workers(self):
+        return () if self.process.poll() is None else (self,)
+
+    def _certificate_result(self, *, stopping=False):
+        try:
+            def read():
+                with self.certificate.open('rb') as stream:
+                    return stream.read(CERTIFICATE_LIMIT+1)
+            data = filesystem_call(read)
+            if len(data)>CERTIFICATE_LIMIT:
+                raise ValueError('PackingSolver certificate exceeds the size limit.')
+            certificate = json.loads(data)
+            if certificate is not None:
+                return _placements(certificate,self.parts,self.stocks,self.origins)
+        except FileNotFoundError:
+            pass
+        except (OSError,ValueError,KeyError,IndexError,TypeError,OverflowError,GEOSException) as error:
+            log = LOGGER.debug if stopping else LOGGER.warning
+            log('PackingSolver certificate could not be read: %s',error)
+        return None
+
+    def meets_group_area_bound(self):
+        """Use certificate counts only to schedule a possible retry."""
+        certificate = self._certificate_result() if self.process.returncode==0 else None
+        if certificate is None:
+            return False
+        rows,counts = certificate
+        if any(counts[part.id]!=part.quantity for part in self.parts):
+            return False
+        load = sum(part.area*part.quantity for part in self.parts)
+        sheets = { (row.sheet_id,row.sheet_number) for row in rows }
+        return len(sheets)<=math.ceil(load/self.stocks[0][0].area)
+
+    def contender(self, incumbent, stop):
+        if stop is not None and stop.is_set():
+            return None
+        # At the deadline the native solver may have published an earlier
+        # certificate. Reap the writer before opening its last snapshot.
+        stopping = self.process.poll() is None
+        if stopping:
+            _reap(self.process)
+        elif self.process.returncode and not self.stage_expired:
+            LOGGER.warning('PackingSolver exited with code %s', self.process.returncode)
+            return None
+        certificate = self._certificate_result(stopping=stopping or self.stage_expired)
+        if certificate is None:
+            return None
+        try:
+            placements, counts = certificate
+            if not placements:
+                return None
+            part_ids = {part.id for part in self.parts}
+            previous = [p for p in incumbent.placements if p.part_id in part_ids]
+            if len(placements)<len(previous) or placements==previous:
+                return None
+            unplaced = [key for key in incumbent.unplaced if key not in part_ids]
+            unplaced.extend(part.id for part in self.parts for _ in range(part.quantity-counts[part.id]))
+            combined = replace(incumbent,placements=[p for p in incumbent.placements if p.part_id not in part_ids]+placements,
+                               unplaced=unplaced)
+            validate_result(self.project,combined,complete=False,stop=stop)
+            return combined
+        except InterruptedError:
+            return None
+        except (OSError,ValueError,KeyError,IndexError,TypeError,OverflowError,GEOSException) as error:
+            LOGGER.warning('PackingSolver certificate rejected: %s', error)
+            return None
+
+
+@dataclass
+class _Portfolio:
+    first: _Search
+    followup: Future
+    finished: Event
+
+    def _finish(self):
+        self.finished.set()
+        return self.followup.result()
+
+    def completed_workers(self):
+        workers = self.first.completed_workers()
+        if self.followup.done():
+            second = self.followup.result()
+            if second is not None:
+                workers += second.completed_workers()
+        return workers
+
+    def contender(self, incumbent, stop):
+        second = self._finish()
+        candidate = self.first.contender(incumbent,stop)
+        if second is None:
+            return candidate
+        other = second.contender(incumbent,stop)
+        if candidate is None or (other is not None and
+                layout_score(self.first.project,other)<layout_score(self.first.project,candidate)):
+            return other
+        return candidate
+
+    def close(self):
+        second = self._finish()
+        if second is not None:
+            _reap(second.process)
+
+
+@dataclass
+class _GroupPortfolio:
+    future: Future | None
+    finished: Event
+    workers: list[_Search]
+    probe_tasks: list[Future] = field(default_factory=list)
+
+    def _finish(self):
+        self.finished.set()
+        if self.future is not None:
+            self.future.result()
+        for task in self.probe_tasks:
+            task.result()
+
+    def completed_workers(self):
+        return tuple(worker for worker in tuple(self.workers) if worker.process.poll() is not None)
+
+    def contender(self, incumbent, stop):
+        self._finish()
+        if not self.workers or (stop is not None and stop.is_set()):
+            return None
+        project = self.workers[0].project
+        winner, score = incumbent, layout_score(project,incumbent)
+        for worker in self.workers:
+            proposal = worker.contender(winner,stop)
+            if proposal is None:
+                continue
+            rank = layout_score(project,proposal)
+            if rank<score:
+                winner,score = proposal,rank
+        return winner if winner is not incumbent else None
+
+    def close(self):
+        try:
+            self._finish()
+        finally:
+            for worker in self.workers:
+                _reap(worker.process)
+
+
+def _cleanup(temporary):
+    try:
+        filesystem_call(temporary.cleanup,retry_not_empty=True)
+    except OSError as error:
+        LOGGER.warning('PackingSolver temporary files could not be removed: %s', error)
+
+
+@contextmanager
+def search(project, deadline, stop=None):
+    """Run independent native searches within the absolute job deadline."""
+    job = None
+
+    def checkpoint(minimum=2.5):
+        if deadline-time.monotonic()<minimum or (stop is not None and stop.is_set()):
+            raise InterruptedError()
+
+    def launch(payload, name, parts, stocks, origins, cap, *, minimum=2.5, deadline_fraction=.75):
+        request = folder/f'{name}-input.json'
+        certificate = folder/f'{name}-solution.json'
+        request.write_text(json.dumps(payload,allow_nan=False),encoding='utf-8')
+        checkpoint(minimum)
+        seconds = min(cap,deadline_fraction*(deadline-time.monotonic()))
+        process = subprocess.Popen([str(executable),'--input',request.name,
+            '--certificate',certificate.name,'--time-limit',f'{seconds:.6f}',
+            '--seed',str(project.options.seed),
+            '--verbosity-level','0'],cwd=folder,stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,
+            creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
+        return _Search(project,parts,stocks,origins,certificate,process)
+
+    def await_exit(worker, finished, until=deadline):
+        while worker.process.poll() is None:
+            if finished.wait(.04) or time.monotonic()>=until or (stop is not None and stop.is_set()):
+                return False
+        return True
+
+    def follow(first, finished, native_deadline, payload):
+        if not await_exit(first,finished):
+            return None
+        # Keep both certificates and use the remainder for the full request.
+        remaining = native_deadline-time.monotonic()
+        if not finished.is_set() and remaining>=.8:
+            try:
+                checkpoint(1.)
+                return launch(payload,'full',first.parts,first.stocks,first.origins,remaining,minimum=1.)
+            except InterruptedError:
+                pass
+            except OSError as error:
+                LOGGER.warning('PackingSolver full search could not start: %s', error)
+        return None
+
+    def launch_stock(name, parts, target, origins, seconds):
+        restricted, selected = target
+        try:
+            return launch(name=name,payload=restricted,parts=parts,stocks=selected,origins=origins,
+                          cap=seconds,minimum=.8,deadline_fraction=1.)
+        except OSError as error:
+            LOGGER.warning('PackingSolver limited stock search could not start: %s',error)
+            return None
+
+    def finish_stock_probe(worker, finished, limit):
+        if await_exit(worker,finished,limit):
+            return True
+        if finished.is_set() or time.monotonic()>=deadline or (stop is not None and stop.is_set()):
+            return False
+        # PackingSolver can finish an internal operation beyond its search time
+        # allowance. Reclaim this optional slot and retain any complete file.
+        worker.stage_expired = True
+        _reap(worker.process)
+        return True
+
+    def widen_stock(first, primary, target, name, finished, workers, cap, until, first_limit, bounded):
+        def check(limit=until):
+            checkpoint(.8)
+            if finished.is_set() or limit-time.monotonic()<.8:
+                raise InterruptedError()
+
+        def complete(worker, max_sheets):
+            if worker.process.poll()!=0 and not worker.stage_expired:
+                return False
+            candidate = worker.contender(empty,finished)
+            return (candidate is not None and part_ids.isdisjoint(candidate.unplaced)
+                    and len({(p.sheet_id,p.sheet_number) for p in candidate.placements})<=max_sheets)
+
+        try:
+            if not finish_stock_probe(first,finished,first_limit) or target is None:
+                return
+            check()
+            # Confirm the cheaper plan before omitting the larger plates.
+            missing = [p.id for p in project.parts for _ in range(p.quantity)]
+            empty = Result(project.fingerprint(),[],missing,'PackingSolver','',0.,0,'')
+            part_ids = {p.id for p in first.parts}
+            restricted, selected = target
+            max_sheets = sum(spec['copies'] for spec in restricted['bin_types'])
+            if complete(first,max_sheets):
+                return
+            check()
+            cardinal = _cardinal_request(restricted,first.parts,check) if free_angles else None
+            seconds = min(3.25, cap * .4, until-time.monotonic())
+            wider = None
+            if seconds >= 1.:
+                wider = launch_stock(name,first.parts,(cardinal or restricted,selected),first.origins,seconds)
+                if wider is not None:
+                    workers.append(wider)
+                    limit = min(until,time.monotonic()+seconds+STOCK_PROBE_EXIT_GRACE) if bounded else deadline
+                    if not finish_stock_probe(wider,finished,limit):
+                        return
+
+            # Saving a plate outranks improving the edge strip. The alternate
+            # objective is safe for one stock format because order is immaterial.
+            if options.quality!='Hızlı' or len(restricted['bin_types'])!=1:
+                return
+            retry_until = deadline if options.seconds is None and len(groups)==1 else until
+            check(retry_until)
+            if (wider is not None and complete(wider,max_sheets)) or complete(primary,max_sheets):
+                return
+            seconds = min(3.25,retry_until-time.monotonic())
+            if seconds >= 1.:
+                count_request = dict(cardinal or restricted,objective='bin-packing')
+                worker = launch_stock(name+'-count',first.parts,(count_request,selected),first.origins,seconds)
+                if worker is not None:
+                    workers.append(worker)
+                    limit = min(retry_until,time.monotonic()+seconds+STOCK_PROBE_EXIT_GRACE) if bounded else deadline
+                    finish_stock_probe(worker,finished,limit)
+        except InterruptedError:
+            pass
+        except (OSError,ValueError,GEOSException) as error:
+            LOGGER.warning('PackingSolver larger stock search could not start: %s',error)
+
+    def launch_stock_probe(name, parts, payload, stocks, origins, cap, check, job, primary, *, bounded=False):
+        seconds = min(1.8, cap * .24)
+        if seconds < .9:
+            return None
+        started = time.monotonic()
+        plan = minimum_stock_plan(project.options,parts,stocks,check)
+        if plan is None:
+            return None
+        target = _stock_request(payload,stocks,plan.copies)
+        if target is None:
+            return None
+        probe = launch_stock(name,parts,target,origins,seconds)
+        if probe is not None:
+            job.workers.append(probe)
+            wider = (_stock_request(payload,stocks,plan.largest_first)
+                     if plan.largest_first!=plan.copies else None)
+            if wider is not None or bounded:
+                until = min(deadline,started+cap)
+                first_limit = min(until,time.monotonic()+seconds+STOCK_PROBE_EXIT_GRACE) if bounded else deadline
+                task = probe_executor.submit(widen_stock,probe,primary,wider,name+'-larger',
+                                             job.finished,job.workers,cap,until,first_limit,bounded)
+                job.probe_tasks.append(task)
+        return probe
+
+    def portfolio(groups, job, allowance, probe_budget):
+        # Complete a first pass over independent stocks before spending
+        # time on additional rotation searches for any one group.
+        def probe_check():
+            checkpoint(.8)
+            if job.finished.is_set():
+                raise InterruptedError()
+
+        def check():
+            probe_check()
+            if allowance<.8:
+                raise InterruptedError()
+
+        fast_probes = options.quality=='Hızlı' and options.seconds is None
+        serial_probes = fast_probes and _single_logical_cpu()
+        active_probe = None
+        queued_probes = deque()
+
+        def probe_slot_free():
+            return ((active_probe is None or active_probe.process.poll() is not None)
+                    and (not job.probe_tasks or job.probe_tasks[-1].done()))
+
+        def start_fast_probe(args):
+            nonlocal active_probe
+            name,parts,payload,stocks,origins,worker = args
+            probe_check()
+            seconds = min(probe_budget,deadline-time.monotonic())
+            active_probe = launch_stock_probe(name,parts,payload,stocks,origins,seconds,probe_check,job,worker,
+                                              bounded=True)
+
+        def run(name,payload,parts,stocks,origins,seconds,*,probe_name=None):
+            nonlocal active_probe
+            check()
+            started = time.monotonic()
+            worker = launch(payload,name,parts,stocks,origins,seconds,minimum=.8,deadline_fraction=1.)
+            job.workers.append(worker)
+            if probe_name is not None and len(stocks)>1:
+                if fast_probes:
+                    queued_probes.append((probe_name,parts,payload,stocks,origins,worker))
+                    if not serial_probes and probe_slot_free():
+                        start_fast_probe(queued_probes.popleft())
+                elif probe_slot_free():
+                    active_probe = launch_stock_probe(probe_name,parts,payload,stocks,origins,seconds,check,job,worker)
+            if not await_exit(worker,job.finished):
+                raise InterruptedError()
+            return worker,min(seconds,time.monotonic()-started)
+
+        retry = []; rescue = []
+        try:
+            for index,(parts,sheets) in enumerate(groups):
+                check()
+                cap = min(allowance,max(1.25,allowance/(len(groups)-index)))
+                try:
+                    payload,stocks,origins = _request(project,parts,sheets,check)
+                    cardinal = _cardinal_request(payload,parts,check) if free_angles else None
+                    if cardinal is not None:
+                        worker,spent = run(f'g{index}-cardinal',cardinal,parts,stocks,origins,min(2.25,cap))
+                        if project.options.seconds is None and not worker.meets_group_area_bound():
+                            rescue.append((index,cardinal,parts,stocks,origins))
+                        retry.append((index,payload,parts,stocks,origins))
+                    else:
+                        _,spent = run(f'g{index}-full',payload,parts,stocks,origins,cap,probe_name=f'g{index}-stock')
+                    allowance -= spent
+                except InterruptedError:
+                    raise
+                except (OSError,ValueError,GEOSException) as error:
+                    LOGGER.warning('PackingSolver group search could not start: %s',error)
+            for group,payload,parts,stocks,origins in rescue:
+                check()
+                cap = min(4.5,allowance*.55)
+                if cap<1.5:
+                    break
+                try:
+                    _,spent = run(f'g{group}-cardinal-retry',payload,parts,stocks,origins,cap)
+                    allowance -= spent
+                except InterruptedError:
+                    raise
+                except OSError as error:
+                    LOGGER.warning('PackingSolver group retry could not start: %s',error)
+            for index,(group,payload,parts,stocks,origins) in enumerate(retry):
+                check()
+                cap = min(allowance,max(.8,allowance/(len(retry)-index)))
+                try:
+                    _,spent = run(f'g{group}-full',payload,parts,stocks,origins,cap)
+                    allowance -= spent
+                except InterruptedError:
+                    raise
+                except OSError as error:
+                    LOGGER.warning('PackingSolver continuous group search could not start: %s',error)
+        except InterruptedError:
+            pass
+        for args in queued_probes:
+            try:
+                while not probe_slot_free():
+                    if job.finished.wait(.04):
+                        return
+                    probe_check()
+                start_fast_probe(args)
+            except InterruptedError:
+                break
+            except (OSError,ValueError,GEOSException) as error:
+                LOGGER.warning('PackingSolver queued stock search could not start: %s',error)
+
+    with ExitStack() as resources:
+        try:
+            if deadline-time.monotonic() >= 3 and (stop is None or not stop.is_set()):
+                executable = executable_path()
+                if executable is not None:
+                    groups = _groups(project,checkpoint)
+                    if groups:
+                        checkpoint()
+                        temporary = TemporaryDirectory(prefix='gokworks-packingsolver-')
+                        resources.callback(_cleanup,temporary)
+                        folder = Path(temporary.name)
+                        cap = {'Hızlı':5.,'Dengeli':15.,'Yüksek':30.}[project.options.quality]
+                        options = project.options
+                        free_angles = options.rotation and options.angles is None and not options.grain_locked
+                        probe_executor = resources.enter_context(ThreadPoolExecutor(max_workers=1))
+                        if len(groups)>1:
+                            executor = resources.enter_context(ThreadPoolExecutor(max_workers=1))
+                            allowance = min(cap,.75*(deadline-time.monotonic()))
+                            job = _GroupPortfolio(None,Event(),[])
+                            job.future = executor.submit(portfolio,groups,job,allowance,cap)
+                            resources.callback(job.close)
+                        else:
+                            (parts,sheets), = groups
+                            payload,stocks,origins = _request(project,parts,sheets,checkpoint)
+                            now = time.monotonic()
+                            allowance = min(cap,.75*(deadline-now))
+                            native_deadline = now+allowance
+                            probe_cap = min(2.25,.55*allowance)
+                            cardinal = _cardinal_request(payload,parts,checkpoint) if probe_cap>=1.5 and free_angles else None
+                            if cardinal is None:
+                                job = launch(payload,'full',parts,stocks,origins,cap)
+                                if len(stocks)>1:
+                                    portfolio_job = _GroupPortfolio(None,Event(),[job])
+                                    resources.callback(portfolio_job.close)
+                                    if launch_stock_probe('stock',parts,payload,stocks,origins,
+                                                          allowance,checkpoint,portfolio_job,job) is not None:
+                                        job = portfolio_job
+                                else:
+                                    resources.callback(_reap,job.process)
+                            else:
+                                first = launch(cardinal,'cardinal',parts,stocks,origins,probe_cap)
+                                resources.callback(_reap,first.process)
+                                finished = Event()
+                                executor = resources.enter_context(ThreadPoolExecutor(max_workers=1))
+                                job = _Portfolio(first,executor.submit(follow,first,finished,native_deadline,payload),finished)
+                                resources.callback(job.close)
+        except InterruptedError:
+            pass
+        except (OSError, ValueError, GEOSException) as error:
+            LOGGER.warning('PackingSolver could not start: %s', error)
+        yield job

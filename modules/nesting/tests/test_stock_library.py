@@ -11,6 +11,7 @@ from modules.nesting.models import Material,Sheet
 class Settings:
     def __init__(self):self.values={};self.last_error='write failed';self.ok=True
     def get(self,key,default=None):return self.values.get(key,default)
+    current = get
     def set(self,key,value):self.values[key]=deepcopy(value)
     def flush(self):return self.ok
 

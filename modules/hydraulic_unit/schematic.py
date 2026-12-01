@@ -1,6 +1,6 @@
 """Ünite şeması: hesap sonucunu devre üzerinde gösterir; elemana tıklanınca ayarı açılır.
 
-Yalnız görünüm. Değerleri ``BeginnerView`` verir (çekirdek sonucundan); burada
+Yalnız görünüm. Değerleri hesaplayıcı verir (çekirdek sonucundan); burada
 hesap yapılmaz. Semboller sadeleştirilmiş hidrolik devre işaretleridir, ölçekli
 veya üretim şeması değildir.
 """

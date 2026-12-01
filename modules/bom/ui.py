@@ -8,11 +8,20 @@ from PySide6.QtCore import Qt, QTimer, QPersistentModelIndex
 from PySide6.QtWidgets import (QVBoxLayout, QWidget, QLineEdit, QTabWidget,
     QTableView, QTreeView, QFileDialog, QApplication, QToolButton, QMenu, QHeaderView)
 
-from modules.bom.exporter import scan_worker, export_worker
 from gui_qt.models import Column, TableModel, TreeModel, FilterProxy
 from gui_qt.components import (BasePage, ValueForm, Disclosure, label, button, configure_view,
                            show_details, separator, section_header, TransferWorkspace, SearchToolbar)
 from gui_qt.theme import SPACING
+
+
+def scan_worker(sink, stop, **options):
+    from .exporter import scan_worker as scan
+    return scan(sink, stop, **options)
+
+
+def export_worker(result, path, sink, stop, **options):
+    from .exporter import export_worker as export
+    return export(result, path, sink, stop, **options)
 
 
 def mass(value):

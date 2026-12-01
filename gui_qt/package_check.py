@@ -60,6 +60,8 @@ def check(output):
         assert torque.section_diagram.vector.tagged['bolt_shank']
         belt = w.pages['belt_drive']
         # Bundled belt catalogues must be inside the package; the page computes the reference V drive.
+        assert belt.catalog is None
+        belt.tabs.setCurrentWidget(belt.catalog_tab)
         assert len(belt.catalog.pulleys) == 342 and belt.quarantine.rowCount() == 146
         assert abs(belt.manual_result.length_exact_mm - 1277.4970744746527) < 1e-9
         belt.catalog_picker.setCurrentIndex(belt.catalog_picker.findData('synthetic'))
@@ -173,6 +175,9 @@ def check(output):
         from modules.nesting.materials import new_project
         from modules.nesting.dxf_import import read_dxf
         from modules.nesting.solver import nest
+        from modules.nesting.models import Marking, Part, Result, Sheet
+        from modules.nesting.marking import LAYER as MARKING_LAYER
+        from modules.nesting.packing_solver import executable_path as packing_executable, search as finite_search
         from modules.nesting.accounting import calculate as nesting_cost, mass as nesting_mass
         from modules.nesting.dxf_export import export_dxf as nesting_dxf
         from modules.nesting.report import export_excel as nesting_excel, export_pdf as nesting_pdf
@@ -182,17 +187,106 @@ def check(output):
         doc.modelspace().add_lwpolyline([(0,0),(100,0),(100,50),(0,50)],close=True)
         doc.modelspace().add_circle((25,25),5); doc.saveas(sample)
         nesting_project = new_project(); nesting_project.parts = read_dxf(sample,quantity=3)
+        nesting_project.parts[0].marking = Marking('İŞ-{sira}',height=3)
         nesting_project.options.quality = 'Hızlı'; nesting_project.options.seconds = 2
         nesting_result = nest(nesting_project)
         assert len(nesting_result.placements) == 3 and not nesting_result.unplaced
         assert abs(nesting_mass(1250*2500,2,7850)-49.0625) < 1e-9
         nesting_totals = nesting_cost(nesting_project,nesting_result)
         assert nesting_totals['net_weight'] <= nesting_totals['gross_weight']
-        nesting_dxf(nesting_project,nesting_result,Path(folder)/'Nesting-DXF')
+        marked_paths = nesting_dxf(nesting_project,nesting_result,Path(folder)/'Nesting-DXF')
+        marked_dxf = ezdxf.readfile(marked_paths[0])
+        assert any(e.dxf.layer == MARKING_LAYER for e in marked_dxf.modelspace().query('LWPOLYLINE'))
+        assert (Path(folder)/'Nesting-DXF/MARKALAMA.csv').is_file()
+        packing_verified = False
+        mixed_packing_verified = False
+        fast_group_stock_verified = False
+        variable_stock_verified = False
+        larger_stock_verified = False
+        automatic_budget_verified = False
+        if packing_executable() is not None:
+            finite_project = new_project()
+            finite_project.parts = nesting_project.parts
+            sheet = finite_project.sheets[0]
+            sheet.width, sheet.height, sheet.stock = 145, 90, 3
+            finite_project.options.angles = None
+            part = finite_project.parts[0]
+            empty = Result(finite_project.fingerprint(),[],[part.id]*part.quantity,'smoke','',0.,0,'')
+            with finite_search(finite_project,time.monotonic()+8) as finite:
+                assert finite is not None
+                continuous = finite.followup.result(timeout=5)
+                assert continuous is not None
+                continuous.process.wait(timeout=6)
+                alternative = finite.contender(empty,None)
+                assert alternative and not alternative.unplaced and len(alternative.placements)==3
+                assert len({row.sheet_number for row in alternative.placements})==3
+                packing_verified = True
         nesting_excel(nesting_project,nesting_result,Path(folder)/'Nesting.xlsx')
         nesting_pdf(nesting_project,nesting_result,Path(folder)/'Nesting.pdf')
         from shapely.geometry import Polygon,box
-        from modules.nesting.models import Part
+        if packing_verified:
+            variable = new_project()
+            variable.parts = [Part.create('Square',box(0,0,98,98),quantity=196)]
+            variable.sheets = [Sheet(key,key,width,1035,stock=2)
+                               for key,width in (('small',830),('medium',1035),('large',1285))]
+            variable.options.rotation = False
+            empty = Result(variable.fingerprint(),[],[variable.parts[0].id]*196,'smoke','',0.,0,'')
+            with finite_search(variable,time.monotonic()+8) as finite:
+                assert finite is not None and len(finite.workers)==2
+                probe = finite.workers[1]
+                probe.process.wait(timeout=6)
+                limited = probe.contender(empty,None)
+                assert limited and not limited.unplaced and len(limited.placements)==196
+                assert {(row.sheet_id,row.sheet_number) for row in limited.placements}=={
+                    ('medium',1),('medium',2)}
+                variable_stock_verified = True
+            wide = new_project()
+            wide.parts = [Part.create('Long',box(0,0,70,15))]
+            wide.sheets = [Sheet('small','Small',55,55,stock=1),Sheet('large','Large',105,65,stock=1)]
+            wide.options.rotation = False
+            empty = Result(wide.fingerprint(),[],[wide.parts[0].id],'smoke','',0.,0,'')
+            with finite_search(wide,time.monotonic()+8) as finite:
+                assert finite is not None and len(finite.probe_tasks)==1
+                finite.probe_tasks[0].result(timeout=8)
+                probe = finite.workers[-1]
+                assert probe.certificate.name=='stock-larger-solution.json'
+                expanded = probe.contender(empty,None)
+                assert expanded and not expanded.unplaced and len(expanded.placements)==1
+                assert expanded.placements[0].sheet_id=='large'
+                larger_stock_verified = True
+            mixed = new_project()
+            mixed.parts = [Part.create('Steel',box(0,0,42,30),quantity=2),
+                           Part.create('Stainless',box(0,0,37,24),'AISI 304',3,quantity=2)]
+            mixed.sheets = [Sheet('steel','Steel',120,80,stock=1),
+                            Sheet('stainless','Stainless',100,70,3,'AISI 304',stock=1)]
+            missing = [part.id for part in mixed.parts for _ in range(part.quantity)]
+            empty = Result(mixed.fingerprint(),[],missing,'smoke','',0.,0,'')
+            with finite_search(mixed,time.monotonic()+8) as finite:
+                finite.future.result(timeout=8)
+                merged = finite.contender(empty,None)
+                assert merged and not merged.unplaced
+                assert {(row.part_id,row.sheet_id) for row in merged.placements}=={
+                    (part.id,sheet.id) for part,sheet in zip(mixed.parts,mixed.sheets)}
+                mixed_packing_verified = True
+            messages = []
+            automatic = nest(mixed,progress=lambda _,message:messages.append(message))
+            assert len(automatic.placements)==4 and not automatic.unplaced
+            assert not automatic.stopped and any(message.startswith('En az levha sayısı doğrulandı') for message in messages)
+            automatic_budget_verified = True
+            mixed.options.quality = 'Hızlı'
+            mixed.sheets.extend([Sheet('steel-wide','Steel wide',150,100,stock=1),
+                                 Sheet('stainless-wide','Stainless wide',140,85,3,'AISI 304',stock=1)])
+            empty = Result(mixed.fingerprint(),[],missing,'smoke','',0.,0,'')
+            with finite_search(mixed,time.monotonic()+12) as finite:
+                finite.future.result(timeout=10)
+                for task in finite.probe_tasks:
+                    task.result(timeout=10)
+                assert {'g0-stock-solution.json','g1-stock-solution.json'}.issubset(
+                    worker.certificate.name for worker in finite.workers)
+                fast_layout = finite.contender(empty,None)
+                assert fast_layout and not fast_layout.unplaced and len(fast_layout.placements)==4
+                assert {row.sheet_id for row in fast_layout.placements}=={'steel','stainless'}
+                fast_group_stock_verified = True
         hole_project=new_project()
         hole_project.sheets[0].width=110;hole_project.sheets[0].height=110;hole_project.sheets[0].stock=1
         hole_project.options.margin=4;hole_project.options.seconds=.7;hole_project.options.quality='Hızlı'
@@ -203,6 +297,39 @@ def check(output):
         assert len({p.sheet_number for p in hole_result.placements})==1
         nesting_dxf(hole_project,hole_result,Path(folder)/'Hole-nesting-DXF')
         assert (Path(folder)/'Hole-nesting-DXF/KESIM-SIRASI.csv').is_file()
+        from modules.nesting.dxf_import import read_stock_dxf
+        from modules.nesting.geometry import rings
+        remnant_path = Path(folder)/'Remnant.dxf'
+        stock_outline = box(0,0,120,80).difference(box(55,45,120,80)).difference(box(10,10,22,22))
+        remnant_dxf = ezdxf.new()
+        remnant_dxf.units = 4
+        for _,coords in rings(stock_outline):
+            remnant_dxf.modelspace().add_lwpolyline(coords[:-1],close=True)
+        remnant_dxf.saveas(remnant_path)
+        remnant_project = new_project()
+        remnant_project.sheets[0].stock = 1
+        remnant_project.sheets[0] = read_stock_dxf(remnant_path,remnant_project.sheets[0])
+        remnant_project.parts = [Part.create('Tile',box(0,0,20,20),quantity=4)]
+        remnant_project.options.margin = 1
+        remnant_project.options.seconds = 2
+        remnant_result = nest(remnant_project)
+        assert len(remnant_result.placements)==4 and not remnant_result.unplaced
+        assert nesting_cost(remnant_project,remnant_result)['gross_area']==stock_outline.area
+        remnant_output, = nesting_dxf(remnant_project,remnant_result,Path(folder)/'Remnant-nesting-DXF')
+        boundaries = ezdxf.readfile(remnant_output).modelspace().query('LWPOLYLINE[layer=="SHEET_BOUNDARY"]')
+        assert len(boundaries)==2
+        from gui_qt.settings import SettingsStore
+        from modules.nesting.remnants import recover_stock
+        from modules.nesting.stock_library import StockLibrary
+        cut_library = StockLibrary(SettingsStore(Path(folder)/'cut-stock-settings.json'))
+        recovered = recover_stock(nesting_project,nesting_result,minimum_area=5000,minimum_width=40,extra_clearance=1.)
+        chosen = [sheet.id for sheet in recovered.remnants]
+        assert chosen
+        cut_library.confirm_cut(nesting_project,recovered,chosen)
+        remaining = cut_library.new_project()
+        source = nesting_project.sheets[0]
+        assert remaining.sheet(source.id).stock==source.stock-1
+        assert all(remaining.sheet(key).stock==1 for key in chosen) and cut_library.has_cut(recovered.key)
         w.pages['nesting'].project = nesting_project
         w.pages['nesting'].refresh(); w.pages['nesting'].show_result(nesting_result,nesting_totals)
         assert w.pages['nesting'].workspace.count() == 2
@@ -271,6 +398,7 @@ def check(output):
         import zipfile
         notices = license_files()
         assert 'THIRD_PARTY_NOTICES.md' in notices and any('LGPL' in key for key in notices)
+        assert 'HERSHEY-NOTICE.txt' in notices
         notice_archive = Path(folder)/'licenses.zip'
         export_licenses(notice_archive, notices)
         with zipfile.ZipFile(notice_archive) as archive:
@@ -339,7 +467,13 @@ def check(output):
         distribution = ('onedir' if Path(sys._MEIPASS).resolve().is_relative_to(Path(sys.executable).resolve().parent)
                         else 'onefile') if frozen else 'source'
         report = dict(status='passed',framework='PySide6 / Qt Widgets',pyside=pyside_version,qt=qVersion(),
-                      distribution=distribution, bundled_dwg_converter=bundled_dwg, external_qt_verified=external_qt,external_cad_verified=external_cad,pdf_exit_observer=observer,
+                      distribution=distribution, bundled_dwg_converter=bundled_dwg, packing_solver_verified=packing_verified,
+                      packing_solver_mixed_verified=mixed_packing_verified,
+                      packing_solver_fast_group_stock_verified=fast_group_stock_verified,
+                      packing_solver_variable_stock_verified=variable_stock_verified,
+                      packing_solver_larger_stock_verified=larger_stock_verified,
+                      packing_solver_automatic_budget_verified=automatic_budget_verified,
+                      external_qt_verified=external_qt,external_cad_verified=external_cad,pdf_exit_observer=observer,
                       python=platform.python_version(),platform=platform.platform(),qt_platform=app.platformName(),
                       dpi_scale=app.primaryScreen().devicePixelRatio(),pages=pages,themes=['dark','light'],
                       resolutions=[[1024,700],[1366,768],[1920,1080],[2560,1440]],
@@ -354,6 +488,9 @@ def check(output):
                         '3D CAD converter / eight formats / queue, options and clear / no live COM',
                       'Sparrow + GOKWORKS true-contour nesting / 49.0625 kg / DXF-XLSX-PDF',
                       'hole nesting / five parts on one plate / contour cut-order CSV',
+                      'nesting production marking / bundled stroke font, DXF layer and marking CSV',
+                      'irregular remnant / DXF intake, void-aware stock, true area and boundary export',
+                      'confirmed cut inventory / atomic stock consumption and recovered material for the next job',
                       'nesting shared parts-and-layout workspace / document plate tabs',
                       'live press-brake tooling profiles and dimensions',
                       'press-brake workbench / native 2 mm holed L / 120 inside to 60 turn / three phases / operator PDF / no live COM',

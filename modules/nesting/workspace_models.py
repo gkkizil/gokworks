@@ -197,6 +197,7 @@ class SheetTreeModel(QStandardItemModel):
         for sheet in project.sheets:
             material = project.material(sheet.material).name
             title = f'{sheet.width:g} × {sheet.height:g} · {sheet.thickness:g} mm'
+            if sheet.geometry is not None: title = f'Artık · {title}'
             item = QStandardItem(title); stock = QStandardItem(str(sheet.stock))
             data = dict(kind='stock', id=sheet.id)
             for cell in (item, stock):

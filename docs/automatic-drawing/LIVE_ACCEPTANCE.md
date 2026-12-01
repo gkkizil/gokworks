@@ -4,6 +4,70 @@ Bu belge, otomatik teknik resim modülünün **gerçek SolidWorks** üzerinde na
 kabul edileceğini tanımlar. Kabul betiği:
 `modules/automatic_drawing/live_acceptance.py`.
 
+## 1 Aralık 2026 standart şablon doğrulaması
+
+Kullanıcı firma şablonu yerine standart SolidWorks şablonlarıyla çalışılmasını
+istedi. Windows 11 ve SolidWorks 2025 SP5 33.5.0 üzerinde kurulumun
+`Teknik Resim.DRWDOT`, `a3 - iso.slddrt` ve yatay A4 biçimi kullanıldı.
+
+- İç çerçeve ve antet sınırları native eskizden ölçüldü. A3 soldan 20 mm,
+  yatay A4 soldan 10 mm; antet üst sınırı 65,25 mm. Başlık, BOM, görünüş
+  ve ölçü alanları bu sınırlara göre yerleştirildi.
+- A4 üçüncü açı ve A3 birinci açı sembolleri PDF'de görüldü. Altı çizgi,
+  iki çember, siyah çizgi biçimi ve açı metni SLDDRW yeniden açılınca
+  korundu. Sembolün boyutu pafta ölçeğinden bağımsızdır.
+- A4 delik çapı metinleri gerçek ölçü/uzatma çizgileri okunarak yerleştirildi.
+  Önceki örnekteki metin/lider çakışması ve antete taşma düzeltildi.
+- BOM balonunda daire sınırı kullanıldı; bağlı numaralar yeniden okundu.
+  Tablo iç çerçeveye alındı. Sac açınımı başlık ve ölçüleri de native
+  sınırlarla yerleştirildi. Büküm notları, metin ve bağlantıları korunarak
+  kendi açınımlarının üzerinde bırakıldı.
+- Ek paftalardaki yinelenen 4×4 bölge etiketleri düzeltildi. A3'ün
+  50 mm merkez dağılımı yeniden açılışta korundu; 8 sütun / 6 satır görüldü.
+
+Teknik resim, Mil, DXF/DWG, CAD dönüştürücü ve kapsam gösterimi grubunda
+1.334 test ve 44 alt test geçti, 58 test atlandı. Mil arayüzündeki
+`test_keyway_plan_has_round_ends_true_width_and_selects_operation`
+Windows %125 ekran ölçeğinde başarısız oldu; değişmemiş `b4f06d7` temel
+sürümünde aynı piksel karşılaştırması aynı şekilde başarısız oldu.
+Paketleme giriş / veri dosyası grubundaki dört test geçti.
+
+Bu resimler eksik model özellikleri, tanınamayan delik tipleri ve imalat
+kontrolü gereksinimleri nedeniyle WARNING olabilir. Bu durum kabul
+betiğinin yapısal kontrollerinin geçmesinden ayrıdır. Hole Wizard fixture'ı
+oluşturulamadı; canlı kabul verilmedi. Firma şablonu bu turda kullanıcı
+talebi doğrultusunda kapsam dışıdır. SolidWorks 2026 canlı kabul edilmedi.
+Tam ISO uygunluğu veya imalata serbest bırakma iddiası yoktur.
+
+## 30 Kasım 2026 doğrulaması
+
+Windows 11 ve Türkçe SolidWorks 2025 SP5 (33.5.0) üzerinde güvenli test
+kopyalarıyla SLDDRW ve PDF doğrulandı. Önceden açık, salt okunur kontrol
+belgesinin etkinliği, kaydetme bayrağı ve dosya özeti korundu.
+
+| Senaryo | Sonuç |
+|---|---|
+| Kademeli mil ve delikli plaka | A3 birinci açı. Yatay A4 üçüncü açı da delikli plakada doğrulandı. Örneklerde PDF sayfaları ve tek paftalı DXF denetlendi. |
+| Basit prizmatik parça | Antetli örnek DRWDOT ile A3 üçüncü açı, 1:1 ve üç görünüş. SLDDRW, PDF ve DXF doğrulandı. |
+| Tek ve çok gövdeli sac | Tek gövde için iki, iki gövdeli parça için üç pafta. Her kayıtlı açınım konfigürasyonuna bağlı görünüş yeniden açılışta bulundu. |
+| Konfigürasyonlu ve bastırılmış bileşenli montaj | BOM paftası ve adetler yeniden okundu. Balon yerleşimi ve ölçü bulunmayan görünüşler için kontrol bulguları kaydedildi. |
+| Eksik referans | İşlem gerekçesiyle reddedildi ve resim yayımlanmadı. |
+| İç kademeli mil kesiti | Ayrı paftada ana görünüşe bağlı A-A kesiti, tarama ve iç kademeler SLDDRW ve PDF'de bulundu. İmalat ölçüleri eksik olduğu için kontrol bulguları var. |
+| Küçük radyüs detayı | B detay görünüşü ve 2:1 ölçeği doğrulandı. Pafta ölçeği değişince detayın mutlak ölçeği yeniden uygulanır. |
+
+A4 PDF’de 297 × 210 mm, gerçek A4 etiketi, 1:2 pafta ölçeği ve 1:5 izometri
+etiketi görsel olarak kontrol edildi. A3 mil PDF’sinde 420 × 297 mm,
+1:1 pafta, 1:2 izometri ve üç model ölçüsü doğrulandı. Şablon
+alanlarının ve büküm notlarının üretim kabulü ayrıca yapılır.
+
+Montaj balonları ve sac ölçülerinde çakışma / görünüş üzerine gelme bulguları
+var. A4 örneğinde çap ölçülerinin liderleri kesişiyor. Bu çizimler işlem
+raporunda WARNING durumundadır. Firma şablonları, Hole Wizard delikleri ve
+SolidWorks 2026 canlı kabul bekliyor. Hole Wizard test parçası bu oturumda
+oluşturulamadığı için bu senaryoya başarı verilmedi.
+
+## 19 Kasım 2026 doğrulaması
+
 Durum (18 Kasım 2026, **gerçek SolidWorks 2025 SP5, revizyon 33.5.0, Türkçe arayüz**,
 Windows 11): 19 Kasım itibarıyla 7 senaryo **geçti**, 1 senaryo **çalıştırılmadı** (firma şablonu).
 (Çok gövdeli sac fixture'ında iki gövde de 3 mm çıktı; SolidWorks istenen 2 mm'yi uygulamadı.)
@@ -88,8 +152,8 @@ onaylamaz.
 | 11 | Küçük radyüs detayı | `GOKWORKS_LIVE_SMALL_RADIUS_DETAIL` | Ana görünüşte okunabilen 0,3–2,9 mm arası modellenmiş radyüs | 1:1 ana paftadan 2:1, 5:1 veya 10:1 ölçekli kayıtlı detay B |
 
 1–7 ve 9–11 numaralı senaryolar `GOKWORKS_DRAWING_LIVE_TEMPLATE` ile verilen DRWDOT'u kullanır.
-9–11 henüz gerçek SolidWorks'te çalıştırılmadı. 3 ve 4 numaralı senaryolar kayıtlı açınım
-konfigürasyonlarını kullanan yeni akışla tekrar çalıştırılmalıdır.
+9–11 için belirtilen geometriyi taşıyan ayrı test parçaları kullanılır.
+3 ve 4 numaralı senaryoların kayıtlı açınım konfigürasyonları önkoşuldur.
 
 ## Elle incelenecekler (rapora eklenmeli)
 

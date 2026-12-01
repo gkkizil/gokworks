@@ -63,6 +63,10 @@ def nest(project, *, stop=None, progress=None, initial=None, budget=None):
     started = time.monotonic(); budget = budget if budget is not None else for_project(project,started)
     o = project.options; rng = random.Random(o.seed)
     cache = {}; rotated_cache = {}; convex_cache = {}; fixed_cache = {}; deferred = set(); best = None; iterations = 0
+    remnants = {s.id:s.polygon for s in project.sheets if s.geometry is not None}
+    stock_edges = {key:outline.boundary for key,outline in remnants.items()}
+    stock_voids = {key:outline.envelope.difference(outline) for key,outline in remnants.items()}
+    stock_vertices = {}; stock_obstacles = {}
     parts = {p.id:p for p in project.parts}
     source_shapes = {p.id:p.polygon for p in project.parts}
     part_angles = {p.id:search_angles(p,o) for p in project.parts}
@@ -116,6 +120,16 @@ def nest(project, *, stop=None, progress=None, initial=None, budget=None):
 
     def candidate(part, sheet, previous, *, detailed, angle_limit=None, detail_slice=None):
         angles = part_angles[part.id]
+        outline = remnants.get(sheet.id)
+        margin = o.margin+part.geometry_error+o.kerf/2+sheet.geometry_error
+        anchors = ()
+        if outline is not None:
+            key = (sheet.id,margin)
+            if key not in stock_vertices:
+                vertices = _vertices(outline.buffer(-margin,join_style=2))
+                stride = max(1,(len(vertices)+47)//48)
+                stock_vertices[key] = vertices[::stride]
+            anchors = stock_vertices[key]
         fixed = []
         for old in previous:
             key = (old.part_id,old.angle,old.x,old.y)
@@ -146,22 +160,25 @@ def nest(project, *, stop=None, progress=None, initial=None, budget=None):
                 raise RefinementYield()
         coarse = _baseline_angles(angles,angle_limit or 16) if not detailed or angle_limit else angles
         phases = [(False,coarse,False)]
-        if detailed and previous: phases.append((True,coarse,False))
+        if detailed and (previous or outline is not None): phases.append((True,coarse,False))
         remaining_angles = [a for a in angles if a not in coarse]
         if remaining_angles:
             phases.append((False,remaining_angles,True))
-            if detailed and previous: phases.append((True,remaining_angles,True))
+            if detailed and (previous or outline is not None): phases.append((True,remaining_angles,True))
         for precise,phase_angles,fallback in phases:
             if fallback and winner is not None: break
             for angle in phase_angles:
                 checkpoint()
                 g = geometry(part, angle); x0, y0, x1, y1 = g.bounds
-                margin = o.margin+part.geometry_error+o.kerf/2
                 left, bottom = margin-x0, margin-y0
                 right, top = sheet.width-margin-x1, sheet.height-margin-y1
                 if right < left-1e-7 or top < bottom-1e-7:
                     continue
                 points = {(left,bottom),(right,bottom),(left,top),(right,top)}
+                if anchors:
+                    points.update((x-a,y-b) for x,y in anchors for a in (x0,x1) for b in (y0,y1))
+                    edge_x = {x-a for x,_ in anchors for a in (x0,x1)}
+                    edge_y = {y-b for _,y in anchors for b in (y0,y1)}
                 usable_holes = []
                 for hole,distance in holes:
                     checkpoint()
@@ -202,6 +219,16 @@ def nest(project, *, stop=None, progress=None, initial=None, budget=None):
                     if detail_slice is not None and detail_deadline is None:
                         detail_deadline = time.monotonic()+detail_slice
                     try:
+                        if outline is not None and not stock_voids[sheet.id].is_empty:
+                            pair = ('stock',sheet.id,part.id,angle)
+                            if pair in deferred:
+                                raise RefinementYield()
+                            if pair not in stock_obstacles:
+                                refinement_checkpoint()
+                                reflected = affinity.scale(g,-1,-1,origin=(0,0))
+                                obstacle = minkowski(stock_voids[sheet.id],reflected,refinement_checkpoint)
+                                stock_obstacles[pair] = set_precision(obstacle,NFP_GRID).buffer(margin+2e-6,join_style=2)
+                            obstacles.append(stock_obstacles[pair])
                         for old,_,_,_,_ in fixed:
                             pair = (old.part_id,old.angle,part.id,angle)
                             if detail_deadline is not None and pair in deferred:
@@ -224,6 +251,9 @@ def nest(project, *, stop=None, progress=None, initial=None, budget=None):
                         after,before = c+clearance-x0,a-clearance-x1
                         points.update((x,y) for x in (left,right,a-x0,c-x1) for y in (above,below))
                         points.update((x,y) for x in (after,before) for y in (bottom,top,b-y0,d-y1))
+                        if anchors:
+                            points.update((x,y) for x in edge_x for y in (above,below))
+                            points.update((x,y) for x in (after,before) for y in edge_y)
                 def compact_key(xy):
                     x,y = xy
                     right_extent,top_extent = max(used_right,x+x1),max(used_top,y+y1)
@@ -238,6 +268,9 @@ def nest(project, *, stop=None, progress=None, initial=None, budget=None):
                         if not (left-1e-7<=x<=right+1e-7 and bottom-1e-7<=y<=top+1e-7):
                             continue
                         translated = affinity.translate(g,x,y)
+                        if outline is not None and (not outline.covers(translated)
+                                or translated.distance(stock_edges[sheet.id])+1e-7<margin):
+                            continue
                         inside = any(hole.covers(translated) for hole in usable_holes)
                         if inside != want_hole:
                             continue
@@ -260,24 +293,51 @@ def nest(project, *, stop=None, progress=None, initial=None, budget=None):
                 break  # If coarse angles cannot fit, the remaining allowed angles are still tried.
         return winner
 
+    def remember(plates, pending):
+        nonlocal best
+        draft = Result(digest,[p for _,_,rows in plates for p in rows],[p.id for p,_ in pending],
+                       ENGINE,ENGINE_VERSION,0.,0,datetime.now(timezone.utc).isoformat())
+        score = layout_score(project,draft,bounds)
+        if best is None or score<best[0]:
+            validate_result(project,draft,complete=False)
+            best = (score,deepcopy(draft))
+            budget.note_polish_score(score,time.monotonic())
+            if progress:
+                progress(budget.percent(time.monotonic()),
+                         f'Stok iyileştirildi · {len(plates)} plaka · {len(draft.placements)} parça')
+
+    def place(part,sheet,rows,precise):
+        point = candidate(part,sheet,rows,detailed=False)
+        if point is None and precise and rows:
+            point = candidate(part,sheet,rows,detailed=True,angle_limit=16,
+                              detail_slice={'Hızlı':.05,'Dengeli':.2,'Yüksek':.6}[o.quality])
+        return point[1:] if point is not None else None
+
     def improve_seed(seed, pending):
         """Compact, fill holes, and evacuate whole plates without discarding the seed."""
         groups = {}
         for p in deepcopy(seed.placements):
             groups.setdefault((p.sheet_id,p.sheet_number),[]).append(p)
         sheets = [(project.sheet(key[0]),key[1],rows) for key,rows in groups.items()]
+        occupied = {(sheet.material,sheet.thickness) for sheet,_,_ in sheets}
+        missing = {(part.material,part.thickness) for part,_ in pending}
+        needs_new_group = any(not any(m==material and abs(t-thickness)<=1e-7 for m,t in occupied)
+                              for material,thickness in missing)
+        # Compact an existing group to open holes. An unserved stock group
+        # needs its own plates first, regardless of the occupied strips.
+        if not needs_new_group:
+            for sheet,_,rows in sheets:
+                for old in sorted(rows,key=lambda p:(p.y,p.x),reverse=True):
+                    checkpoint()
+                    previous = [p for p in rows if p is not old]
+                    point = candidate(parts[old.part_id],sheet,previous,detailed=False)
+                    if point:
+                        _,x,y,angle = point
+                        proposal = replace(old,x=x,y=y,angle=angle)
+                        changed = [proposal if p is old else p for p in rows]
+                        if plate_strip_area(sheet,changed,bounds)+1e-6 < plate_strip_area(sheet,rows,bounds):
+                            rows[rows.index(old)] = proposal
         # Existing placements are real obstacles, including all original holes.
-        for sheet,number,rows in sheets:
-            for old in sorted(rows,key=lambda p:(p.y,p.x),reverse=True):
-                checkpoint()
-                previous = [p for p in rows if p is not old]
-                point = candidate(parts[old.part_id],sheet,previous,detailed=False)
-                if point:
-                    _,x,y,angle = point
-                    proposal = replace(old,x=x,y=y,angle=angle)
-                    changed = [proposal if p is old else p for p in rows]
-                    if plate_strip_area(sheet,changed,bounds)+1e-6 < plate_strip_area(sheet,rows,bounds):
-                        rows[rows.index(old)] = proposal
         for sheet,number,rows in sheets:
             blocked = set(); index = 0
             while index < len(pending):
@@ -290,28 +350,9 @@ def nest(project, *, stop=None, progress=None, initial=None, budget=None):
                     rows.append(Placement(part.id,instance,sheet.id,number,x,y,angle)); pending.pop(index)
                 else:
                     blocked.add(part.id); index += 1
-        def remember(plates):
-            nonlocal best
-            draft = Result(digest,[p for _,_,rows in plates for p in rows],[p.id for p,_ in pending],
-                           ENGINE,ENGINE_VERSION,0.,0,datetime.now(timezone.utc).isoformat())
-            score = layout_score(project,draft,bounds)
-            if score<best[0]:
-                validate_result(project,draft,complete=False)
-                best = (score,deepcopy(draft))
-                if progress:
-                    progress(budget.percent(time.monotonic()),
-                             f'Stok iyileştirildi · {len(plates)} plaka · {len(draft.placements)} parça')
-
-        def place(part,sheet,rows,precise):
-            point = candidate(part,sheet,rows,detailed=False)
-            if point is None and precise and rows:
-                point = candidate(part,sheet,rows,detailed=True,angle_limit=16,
-                                  detail_slice={'Hızlı':.05,'Dengeli':.2,'Yüksek':.6}[o.quality])
-            return point[1:] if point is not None else None
-
         # Retain each complete improvement before starting another repair. A
         # timeout/cancel during the next draft cannot lose an already saved win.
-        remember(sheets)
+        remember(sheets,pending)
         if pending:
             # Completing demand outranks stock/strip improvements. Do not spend
             # the remaining budget rebuilding plates while copies need stock.
@@ -320,7 +361,7 @@ def nest(project, *, stop=None, progress=None, initial=None, budget=None):
                 counts[sheet.id] += 1; number = counts[sheet.id]
                 normalized.append((sheet,number,[replace(p,sheet_number=number) for p in rows]))
             return normalized,counts
-        return refine_stock(project,sheets,place,bounds,checkpoint,remember)
+        return refine_stock(project,sheets,place,bounds,checkpoint,lambda plates: remember(plates,pending))
 
     for trial in range(budget.max_attempts):
         trial_started = time.monotonic()
@@ -361,7 +402,7 @@ def nest(project, *, stop=None, progress=None, initial=None, budget=None):
                 if trial % 3 == 2:
                     rng.shuffle(choices)
                 else:
-                    choices.sort(key=lambda s: s.width*s.height, reverse=trial % 3 == 0)
+                    choices.sort(key=lambda s:s.area, reverse=trial % 3 == 0)
                 opening = None
                 for sheet in choices:
                     point = candidate(part, sheet, [], detailed=trial>0,angle_limit=angle_limit,detail_slice=detail_slice)
@@ -399,6 +440,15 @@ def nest(project, *, stop=None, progress=None, initial=None, budget=None):
                 if progress:
                     progress(budget.percent(time.monotonic()),
                              f'{len(sheets)}. plaka tamamlandı · {len(previous)} parça · {len(pending)} bekliyor')
+            if remaining and len(sheets)>=2 and trial==0:
+                # Revisit assignments when all compatible stock has already
+                # been opened, before spending budget on new whole-job orders.
+                used = {(p.part_id,p.instance) for p in placements}
+                missing = [(p,i) for p,i in order if (p.id,i) not in used]
+                sheets,counts = refine_stock(project,sheets,place,bounds,checkpoint,
+                                             lambda plates: remember(plates,missing),pending=missing)
+                placements = [p for _,_,rows in sheets for p in rows]
+                remaining = [p.id for p,_ in missing]
         except SearchEnded:
             interrupted = True
             budget_exhausted = budget.exhausted(time.monotonic())
@@ -412,6 +462,7 @@ def nest(project, *, stop=None, progress=None, initial=None, budget=None):
         improved = meaningful_improvement(score,best[0] if best else None)
         if best is None or score < best[0]:
             best = (score, result)
+            budget.note_polish_score(score,time.monotonic())
         if interrupted:
             break
         if (initial is None and trial>0 and stock_floor is not None and best[0][0]==0

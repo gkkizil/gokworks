@@ -21,7 +21,7 @@ import os
 import platform
 import sys
 import time
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from queue import SimpleQueue
 from threading import Event
@@ -108,13 +108,15 @@ def check(scenario, result, environ=os.environ):
     """Problems in a REAL result for this scenario (empty list = accepted)."""
     problems = []
     outputs = result.outputs or {}
+
     def published():
+        checks = getattr(result, 'output_checks', {})
         for kind in ('slddrw', 'pdf'):
             path = outputs.get(kind)
             if not path or not Path(path).is_file():
                 problems.append(f'{kind} çıktısı yok')
-        if outputs.get('pdf') and Path(outputs['pdf']).is_file() and not Path(outputs['pdf']).read_bytes().startswith(b'%PDF-'):
-            problems.append('PDF dosyası PDF değil')
+            if not (proof := checks.get(kind)) or proof.status != 'VERIFIED' or not proof.evidence:
+                problems.append(f'{kind} için doğrulama kanıtı yok')
     if scenario.expect_failure:
         if result.status != 'FAIL':
             problems.append(f'eksik referans engellenmedi (durum {result.status})')
@@ -232,6 +234,7 @@ def run_scenario(scenario, output_root, environ=os.environ, *, generate=None):
     return dict(row, status=FAILED if problems else PASSED, problems=problems, elapsed_s=round(time.monotonic()-started, 2),
                 drawing_status=getattr(result, 'status', ''), api_revision=getattr(result, 'api_revision', ''),
                 outputs=getattr(result, 'outputs', {}),
+                output_checks={kind: asdict(check) for kind, check in getattr(result, 'output_checks', {}).items()},
                 findings=[dict(severity=f.severity, code=f.code, text=f.text) for f in getattr(result, 'findings', [])])
 
 

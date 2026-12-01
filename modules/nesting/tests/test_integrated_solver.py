@@ -1,13 +1,14 @@
 """Sparrow is the primary seed; actual NFP refinement improves that same plan."""
 from copy import deepcopy
-from dataclasses import asdict
+from contextlib import contextmanager
+from dataclasses import asdict, replace
 from threading import Event
 import time
 
 import pytest
 from shapely.geometry import box, MultiPolygon, Polygon
 
-from modules.nesting import engine, sparrow, solver
+from modules.nesting import constructive, engine, packing_solver, sparrow, solver
 from modules.nesting import ENGINE_VERSION
 from modules.nesting.layout_score import layout_score
 from modules.nesting.models import Part, Placement, Result
@@ -49,6 +50,85 @@ def test_partial_seed_is_completed_without_opening_another_sheet():
     result=engine.nest(p,initial=seed,budget=one_pass())
     assert validate_result(p,result) and len(result.placements)==5
     assert {(x.sheet_id,x.sheet_number) for x in result.placements}=={(p.sheets[0].id,1)}
+
+
+def test_incomplete_seed_uses_other_stock_before_compacting(monkeypatch):
+    p = setup([Part.create('First',box(0,0,20,20),thickness=2),
+               Part.create('Second',box(0,0,20,20),thickness=3)])
+    p.sheets[0].thickness = 2
+    p.sheets.append(replace(p.sheets[0],id='other',thickness=3))
+    first,second = p.parts
+    seed = Result(p.fingerprint(),[Placement(first.id,1,p.sheets[0].id,1,50,50,0)],
+                  [second.id],'test','',0.,0,'')
+
+    def out_of_time(*args):
+        raise engine.SearchEnded()
+
+    monkeypatch.setattr(engine,'plate_strip_area',out_of_time)
+    result = engine.nest(p,initial=seed,budget=one_pass())
+    assert validate_result(p,result)
+    assert {row.sheet_id for row in result.placements}=={p.sheets[0].id,'other'}
+
+
+def test_fast_mixed_job_retains_early_stock_layout_after_native_time_is_used(monkeypatch):
+    p = setup([Part.create('First',box(0,0,20,20),thickness=2,quantity=3),
+               Part.create('Second',box(0,0,20,20),thickness=3,quantity=4)])
+    p.sheets[0].thickness = 2
+    p.sheets.append(replace(p.sheets[0],id='other',thickness=3))
+    p.options.seconds = None
+    now = time.monotonic()
+    clock = [now]
+    monkeypatch.setattr(time,'monotonic',lambda:clock[0])
+    monkeypatch.setattr(solver,'for_project',lambda project,started:SearchBudget(now,now+8,now+8,4,3,2))
+
+    @contextmanager
+    def finite(*args):
+        yield None
+
+    def strip(*args,**kw):
+        clock[0] = now+8
+        return Result(p.fingerprint(),[],[part.id for part in p.parts for _ in range(part.quantity)],
+                      'test','',0.,0,'',timed_out=True)
+
+    monkeypatch.setattr(packing_solver,'search',finite)
+    monkeypatch.setattr(sparrow,'nest',strip)
+    result = solver.nest(p)
+    assert result.timed_out and validate_result(p,result)
+    assert len(result.placements)==7
+
+
+def test_early_native_keeps_the_better_seed_layout_for_an_already_placed_stock_group():
+    p = setup([Part.create('First',box(0,0,20,20),thickness=2,quantity=2),
+               Part.create('Second',box(0,0,20,20),thickness=3)])
+    p.sheets[0].thickness = 2
+    p.sheets.append(replace(p.sheets[0],id='other',thickness=3))
+    first,second = p.parts
+    one_plate = [Placement(first.id,i,p.sheets[0].id,1,x,5,0) for i,x in ((1,5),(2,35))]
+    seed = Result(p.fingerprint(),one_plate,[second.id],'test','',0.,0,'')
+    split = [one_plate[0],replace(one_plate[1],sheet_number=2,x=5)]
+    new_group = Placement(second.id,1,'other',1,5,5,0)
+
+    class Completed:
+        def __init__(self,part,rows):
+            self.part_id, self.rows = part.id, rows
+
+        def contender(self,incumbent,stop):
+            rows = [row for row in incumbent.placements if row.part_id!=self.part_id]+self.rows
+            missing = [key for key in incumbent.unplaced if key!=self.part_id]
+            result = replace(incumbent,placements=rows,unplaced=missing)
+            validate_result(p,result,complete=False)
+            return result
+
+    class Portfolio:
+        def completed_workers(self):
+            return workers
+
+    workers = (Completed(first,split),Completed(second,[new_group]))
+    early = solver._EarlyNative(p,Portfolio(),None,None)
+    result = early.improve(seed)
+    assert early.score[:2]==(0,3)
+    assert validate_result(p,result)
+    assert result.placements==one_plate+[new_group]
 
 
 @pytest.mark.parametrize('legacy_engine',['GOKWORKS NFP','Sparrow','Sparrow + GOKWORKS'])
@@ -121,6 +201,46 @@ def test_native_failure_is_explicit_and_not_hidden_by_refinement(monkeypatch):
     def forbidden(*args,**kwargs):raise AssertionError('Must not hide native failure')
     monkeypatch.setattr(sparrow,'nest',failed);monkeypatch.setattr(engine,'nest',forbidden)
     with pytest.raises(ValueError,match='native failure'):solver.nest(p)
+
+
+@pytest.mark.parametrize('complete',[False,True])
+def test_automatic_handoff_preserves_verified_native_work_and_requires_full_demand_to_shorten(
+        monkeypatch,complete):
+    p = setup([Part.create('A',box(0,0,24,20),quantity=2)])
+    p.options.seconds = None
+    part = p.parts[0]
+    empty = Result(p.fingerprint(),[],[part.id]*2,'test','',0.,0,'')
+    rows = [Placement(part.id,i,p.sheets[0].id,1,i*30,5,0) for i in range(1,3 if complete else 2)]
+    proposal = replace(empty,placements=rows,unplaced=[] if complete else [part.id])
+    validate_result(p,proposal,complete=False)
+    stop = Event()
+
+    class Completed:
+        def completed_workers(self): return (self,)
+        def contender(self,incumbent,stop): return proposal
+
+    @contextmanager
+    def finite(*args):
+        yield Completed()
+
+    def strip(*args,**kw):
+        assert kw['stop'].is_set() is complete
+        assert not stop.is_set()
+        return replace(empty,stopped=complete,timestamp='2026-11-30T14:00:00+00:00')
+
+    def refine(*args,**kw):
+        assert kw['initial'].placements==proposal.placements and kw['initial'].unplaced==proposal.unplaced
+        assert (kw['budget'].polish_until is not None) is complete
+        return replace(kw['initial'])
+
+    monkeypatch.setattr(packing_solver,'search',finite)
+    monkeypatch.setattr(sparrow,'nest',strip)
+    monkeypatch.setattr(constructive,'nest',lambda *args,**kw:kw['initial'])
+    monkeypatch.setattr(engine,'nest',refine)
+    result = solver.nest(p,stop=stop)
+    assert validate_result(p,result,complete=complete) and not result.stopped
+    assert result.timestamp=='2026-11-30T14:00:00+00:00'
+    assert 'PackingSolver' in result.engine_version
 
 
 def test_integrated_result_saves_and_loads_with_its_provenance(tmp_path):

@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 
 from modules.tolerance_stack.storage import atomic_write
-from modules.nesting.models import Project, Material, Part, Sheet, Options, Operations, Result, Placement, number, integer
+from modules.nesting.models import Project, Material, Part, Sheet, Options, Operations, Result, Placement, Marking, number, integer
 from modules.nesting.validation import validate_result
 
 
@@ -14,8 +14,11 @@ def save_project(project, path, result=None, *, overwrite=False, stop=None, impo
     if result is not None:
         validate_result(project, result, complete=False, stop=stop)
     from modules.nesting.accounting import calculate
-    payload = dict(format='GOKWORKS-NESTING', version=1, unit='mm', project=asdict(project),
-                   result=asdict(result) if result else None,
+    result_data = asdict(result) if result else None
+    if result_data is not None and result.production_id is None:
+        result_data.pop('production_id')
+    payload = dict(format='GOKWORKS-NESTING', version=1, unit='mm', project=project.to_data(),
+                   result=result_data,
                    accounting=calculate(project, result, complete=False, stop=stop) if result else None)
     if imports is not None:
         payload['import_sources'] = validate_imports(imports)
@@ -59,15 +62,15 @@ def validate_imports(entries):
                     integer(part['quantity'],'Çizimdeki adet')
                     for key in ('width','height'): number(part[key],'Çizimdeki ölçü',positive=True)
         options = entry['options']
-        if set(options)-{'material','thickness','quantity','unit','tolerance','join_tolerance','excluded_layers','grouped','drawing_layout'}:
+        if set(options)-{'material','thickness','quantity','unit','tolerance','join_tolerance','excluded_layers','marking_layers','grouped','drawing_layout'}:
             raise ValueError('DXF yükleme seçenekleri desteklenmiyor.')
         for key in ('thickness','tolerance','join_tolerance'):
             if key in options: options[key] = number(options[key],key,positive=True)
         if 'quantity' in options: options['quantity'] = integer(options['quantity'],'Adet')
         if (options.get('unit') not in (None,'mm','cm','inch') or not isinstance(options.get('material','S235JR'),str)
                 or type(options.get('grouped',False)) is not bool or type(options.get('drawing_layout',False)) is not bool
-                or not isinstance(options.get('excluded_layers',[]),list)
-                or not all(isinstance(layer,str) for layer in options.get('excluded_layers',[]))):
+                or any(not isinstance(options.get(key,[]),list) or not all(isinstance(layer,str) for layer in options.get(key,[]))
+                       for key in ('excluded_layers','marking_layers'))):
             raise ValueError('DXF birim, malzeme veya katman seçeneği geçersiz.')
     return entries
 
@@ -86,7 +89,13 @@ def load_project(path, *, with_imports=False):
         options = dict(raw['options'])
         # Missing metadata in old files means the old NFP hash contract.
         options.setdefault('engine','GOKWORKS NFP')
-        project = Project(raw['name'], [Material(**m) for m in raw['materials']], [Part(**p) for p in raw['parts']],
+        parts = []
+        for record in raw['parts']:
+            part = dict(record)
+            if part.get('marking') is not None:
+                part['marking'] = Marking(**part['marking'])
+            parts.append(Part(**part))
+        project = Project(raw['name'], [Material(**m) for m in raw['materials']], parts,
                           [Sheet(**s) for s in raw['sheets']], Options(**options), Operations(**raw['operations']))
         project.validate(require_work=False)
         result = None

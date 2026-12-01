@@ -16,8 +16,18 @@ from modules.nesting.geometry import rings
 from modules.nesting.validation import validate_result
 from modules.nesting.dxf_import import check_cancel, flatten_entity
 from modules.nesting.cutting import contour_plan
+from modules.nesting.marking import LAYER as MARKING_LAYER, placement_mark
 
 LAYERS = {'SHEET_BOUNDARY': 8, 'PART_OUTER': 7, 'PART_INNER': 1, 'PART_LABELS': 3, 'PART_REFERENCE': 4}
+
+
+def _write_csv(path, headers, rows):
+    with path.open('w',encoding='utf-8-sig',newline='') as stream:
+        writer = csv.writer(stream,delimiter=';')
+        writer.writerow(headers)
+        # Labels and templates can contain spreadsheet formula prefixes.
+        writer.writerows([["'"+v if isinstance(v,str) and v.lstrip().startswith(('=', '+', '-', '@')) else v
+                           for v in row] for row in rows])
 
 
 def export_dxf(project, result, directory, *, separate=True, stop=None):
@@ -28,7 +38,8 @@ def export_dxf(project, result, directory, *, separate=True, stop=None):
     directory.parent.mkdir(parents=True, exist_ok=True)
     # Whole export is published only after every sheet has been checked.
     with tempfile.TemporaryDirectory(prefix='.gokworks-nest-', dir=directory.parent) as tmp:
-        tmp = Path(tmp); documents = {}; outputs = []; cut_rows = []
+        tmp = Path(tmp); documents = {}; outputs = []; cut_rows = []; mark_rows = []; marks = {}
+        has_marking = any(part.has_marking for part in project.parts)
         keys = list(dict.fromkeys((p.sheet_id, p.sheet_number) for p in result.placements))
         for index, key in enumerate(keys, 1):
             check_cancel(stop)
@@ -39,11 +50,15 @@ def export_dxf(project, result, directory, *, separate=True, stop=None):
                 doc.appids.new('GOKWORKS_NEST')
                 for name, color in LAYERS.items():
                     doc.layers.new(name, dxfattribs={'color': color, 'plot': int(name in ('PART_OUTER', 'PART_INNER'))})
+                if has_marking:
+                    doc.layers.new(MARKING_LAYER,dxfattribs={'color': 6, 'plot': 1})
+                    doc.appids.new('GOKWORKS_MARK')
                 documents[document_key] = doc
             doc = documents[document_key]; model = doc.modelspace()
-            model.add_lwpolyline([(offset, 0), (offset+sheet.width, 0), (offset+sheet.width, sheet.height), (offset, sheet.height)],
-                                 close=True, dxfattribs={'layer': 'SHEET_BOUNDARY'})
-            entity_groups = {}
+            for _,coords in rings(sheet.polygon):
+                model.add_lwpolyline([(x+offset,y) for x,y in coords[:-1]],
+                                     close=True,dxfattribs={'layer':'SHEET_BOUNDARY'})
+            entity_groups = {}; mark_number = 0
             for placement_index,placement in enumerate(result.placements):
                 if (placement.sheet_id,placement.sheet_number) != key:
                     continue
@@ -79,6 +94,16 @@ def export_dxf(project, result, directory, *, separate=True, stop=None):
                 model.add_text(part.code, dxfattribs={'height': min(8, max(1, sheet.width/200)), 'layer': 'PART_LABELS'}).set_placement(
                     (placement.x+offset, placement.y))
                 model.add_point((placement.x+offset, placement.y), dxfattribs={'layer': 'PART_REFERENCE'})
+                mark = placement_mark(project,part,placement,cache=marks)
+                if mark is not None:
+                    mark_number += 1
+                    for stroke in mark.strokes.geoms:
+                        check_cancel(stop)
+                        entity = model.add_lwpolyline([(x+offset,y) for x,y in stroke.coords],
+                                                      dxfattribs={'layer': MARKING_LAYER})
+                        entity.set_xdata('GOKWORKS_MARK',[(1071,index),(1071,mark_number),(1071,placement.instance)])
+                    mark_rows.append((index,mark_number,part.code,placement.instance,mark.text,
+                                      round(mark.strokes.length,3),MARKING_LAYER))
             for contour in contour_plan(project,result,key,stop=stop):
                 check_cancel(stop)
                 placement=result.placements[contour.placement_index]
@@ -106,16 +131,17 @@ def export_dxf(project, result, directory, *, separate=True, stop=None):
             if check.audit().has_errors:
                 raise ValueError('Dışa aktarılan DXF doğrulaması başarısız.')
             outputs.append(filename)
-        with (tmp/'KESIM-SIRASI.csv').open('w',encoding='utf-8-sig',newline='') as stream:
-            writer=csv.writer(stream,delimiter=';')
-            writer.writerow(('Plaka','Kontur sırası','Parça','Örnek','Kontur türü','DXF katmanı'))
-            # A part label may originate in a filename or imported project.
-            # Quoting CSV alone does not stop spreadsheet formula execution.
-            writer.writerows([["'"+v if isinstance(v, str) and v.lstrip().startswith(('=', '+', '-', '@')) else v
-                               for v in row] for row in cut_rows])
+        _write_csv(tmp/'KESIM-SIRASI.csv',('Plaka','Kontur sırası','Parça','Örnek','Kontur türü','DXF katmanı'),cut_rows)
+        if mark_rows:
+            _write_csv(tmp/'MARKALAMA.csv',('Plaka','Sıra','Parça','Örnek','Metin','İz uzunluğu · mm','DXF katmanı'),mark_rows)
+        marking_notes = (
+            'PART_MARKING tek çizgili markalama geometrisidir. CAM içinde bu katmanı markalama işlemine eşleyin.\n'
+            'MARKALAMA.csv levha ve parça bazında izleri listeler. Markalamayı kesimden önce çalıştırın.\n'
+            if mark_rows else '')
         (tmp/'KESIM-NOTLARI.txt').write_text(
             'GOKWORKS · NOMİNAL BİTMİŞ PARÇA KONTURLARI · birim mm\n'
-            'PART_OUTER/PART_INNER kesim geometrisidir. Diğer katmanlar operatör bilgisidir.\n'
+            'PART_OUTER/PART_INNER kesim geometrisidir. SHEET_BOUNDARY, PART_LABELS ve PART_REFERENCE operatör bilgisidir.\n'
+            + marking_notes +
             f'Kerf {project.options.kerf:g} mm: çizgiye CAM takım telafisi UYGULANMADI; tezgâhta ayarlayın.\n'
             'Çarpışma mesafesi max(parça aralığı, kerf) + eğri hata paylarıdır. Ortak kesim yoktur.\n'+
             ('Sparrow dış konturları kullanır; delik içine başka parça yerleştirilmez.\n' if result.engine=='Sparrow' else

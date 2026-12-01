@@ -1,14 +1,5 @@
 """Hidrolik ekranı için kullanıcı dili ve işlem önerileri; hesap içermez."""
 
-STEPS = (
-    ('Silindirleri tanımlayın', 'Piston ve mil çapını, toplam stroku girin. Başlangıç konumu, milin çevrim başında ne kadar dışarıda olduğunu belirtir.'),
-    ('Hareket sırasını kurun', 'Her satır bir işlemdir. Silindiri ve yönü seçin; hareket için hız veya süre kullanın. Bekleme fazında yalnız süre girilir.'),
-    ('Pompayı ve motoru kontrol edin', 'Pompa debisi çevrimin ihtiyacını karşılamalıdır. Motor ve emniyet valfi alanını boş bırakırsanız öneri otomatik hesaplanır.'),
-    ('Hattı ve yağı tanımlayın', 'Hat türünü ve boyunu girin. İç çapı boş bırakırsanız hesap seçer. Örnek yağ yerine gerçek ürün verilerini kullanabilirsiniz.'),
-    ('Tankı ve soğutucuyu kontrol edin', 'Tankın ölçülerini ve hedef yağ sıcaklığını girin. Isı yükü yüksekse sağdaki özette gereken soğutucu gücünü görebilirsiniz.'),
-    ('Gerekiyorsa akümülatörü ekleyin', 'Bu bölüm isteğe bağlıdır. Akümülatör kullanmıyorsanız kapalı bırakıp rapora geçin.'),
-    ('Sonuçları inceleyip rapor alın', 'Önce kritik uyarıları çözün. PDF paylaşılabilir rapordur; Excel tabloları, JSON ise hesap verilerini içerir.'),
-)
 ADVANCED = {
     'pump': {'volumetric_efficiency','mechanical_efficiency','leakage_flow','idle_pressure'},
     'project': {'relief_factor','overload'},
@@ -19,7 +10,7 @@ ADVANCED = {
 }
 SECTION_HELP = {
     'pump': 'Önce pompa tipini, devir başına hacmi ve devri seçin. Verimler ve kaçak bilgileri gelişmiş ayarlardadır.',
-    'project': 'Otomatik seçim için elle girilen ayarları boş bırakın. Öneriler sağdaki özette görünür.',
+    'project': 'Otomatik seçim için alanları boş bırakın. Önerilen motoru ve valf ayarını Sonuçlar bölümünde görebilirsiniz.',
     'pipe': 'Bu hesap bir hattı inceler. Borunun iç çapını kullanın; dış çap veya diş ölçüsü değildir.',
     'oil': 'Hazır yağ eğrileri örnektir. Yağ sınıfı değişince “Örnek yağ verilerini kullan” düğmesiyle eğriyi de güncelleyin.',
     'thermal': 'Denge sıcaklığı soğutucusuz, basitleştirilmiş tahmindir; sistemin gerçekten o sıcaklıkta çalışacağını göstermez.',

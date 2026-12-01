@@ -2,12 +2,56 @@
 
 ## Gerçek CAD doğrulaması
 
-19 Kasım 2026'da gerçek SolidWorks 2025 SP5 (33.5.0, Türkçe) üzerinde önceki
-akışın sekiz kabul senaryosundan yedisi geçti. Firma şablonları ve SolidWorks
-2026 canlı kabul bekliyor. Yeni delik bilgisi, kesit, detay ve açınım akışları
-da canlı kabul bekliyor. Koşullar [canlı kabul kaydında](LIVE_ACCEPTANCE.md).
+30 Kasım sürümünde her çıktı türü için doğrulama durumu işlem raporunda
+gösterilir. SLDDRW açılır ve yeniden oluşturulur. PDF sayfa sayısı, fiziksel
+boyutları ve görünüş bölgelerindeki çizim izi denetlenir. PDF geometrisinin
+ayrıntılı karşılaştırması, yazı ve sembol okunabilirliği görsel kabul kapsamındadır.
+
+Standart SolidWorks paftalarında kullanıcı ayarındaki antet payı alt sınırdır.
+Pafta biçimindeki kapalı iç çerçeve ve sağ alt antetin üst kenarı native
+eskiz çizgilerinden okunur. Görünüşler bu alanla sınırlandırılır; antetin
+üstüne ayrıca 2 mm boşluk konur. 2025 SP5 standart A3'te sol iç çerçeve
+20 mm, yatay A4'te 10 mm, iki biçimde antetin üst kenarı 65,25 mm okundu.
+Parçalı, eğri veya farklı yerleşimli özel antetlerde bu algılama garanti
+edilmez; okunamayan biçimde kullanıcı kenar ve antet ayarları kullanılır.
+Yatay A4 biçiminin sabit kağıt etiketi pafta boyutuna göre düzeltilir. Resim
+adı önce 3,5 mm yazıyla yerleştirilir. Alanın genişliğine göre gerekirse
+2,5 mm kullanılır ve sınır yine aşılırsa daha kısa bir çıktı adı istenir.
+
+Kurulumun standart pafta biçimi otomatik uygulandığında izdüşüm sembolü
+ve birinci/üçüncü açı metni resmin pafta eskizine eklenir. Sembolün
+geometrisi ve siyah çizgi biçimi yeniden açılışta doğrulanır. Sistemin
+sembol kitabı ve şablon dosyası değiştirilmez. Özel firma şablonunun
+sembolü otomatik değiştirilmez; şablonun doğru yöntem sembolünü
+içermesi ayrıca kontrol edilmelidir.
+
+Tek paftalı DXF, pafta koordinatlarında ve mm cinsindendir. Aktarılan eğri
+sınırları kayıtlı SolidWorks görünüşlerinden ölçülen sınırlarla karşılaştırılır.
+Pafta ölçeğini uygulamak için gerekli SolidWorks ayarı yalnız aktarım boyunca
+kullanılır. Sürüm ve özel layer eşleme ayarları SolidWorks oturumundan gelir.
+DWG, Otomatik Teknik Resim modülünün çıktı seçenekleri arasında yer almaz.
+
+30 Kasım 2026'da SolidWorks 2025 SP5 (33.5.0, Türkçe) üzerinde standart
+parça, kayıtlı sac açınımları ve BOM senaryoları kontrol edildi. Firma
+şablonları, SolidWorks 2026 ve farklı geometrilere özel özellikler için
+kabul koşulları [canlı kabul kaydında](LIVE_ACCEPTANCE.md).
 
 ## Gerçek SolidWorks 2025 SP5'te kaydedilen davranışlar
+
+- Çap ölçülerinde `GetLeaderCount` sıfır dönebilir. Ölçü ve uzatma
+  çizgileri `IDisplayData.GetLineAtIndex3` ile okunur; ölçü metni başka
+  bir ölçünün çizgisine taşınmaz. Çap metni taşındığında açısı değişebildiği
+  için native sınırlar her tur yeniden okunur; en fazla sekiz tur çalışır.
+  Çözülemeyen çakışmalar doğrulama bulgusu olarak kalır.
+- BOM balonlarında yalnız rakamın sınırı yeterli değildir.
+  `INote.GetBalloonInfo` ile dairenin tamamı yerleşimde kullanılır.
+  Kopmuş balon ve büküm notu bağlantısı hata sayılır; içerikleri
+  SLDDRW yeniden açılınca karşılaştırılır. Native büküm notunun kendi
+  açınımı üzerinde olması tek başına çakışma değildir.
+- `NewSheet4` ile sabit 4×4 bölge verilmesi A3'te aynı bölge etiketini
+  tekrarlatır. Ek paftalar ilk paftanın native dağılım, bölge ve kenar
+  ayarlarını korur. İlgili okuma/yazma API'leri SolidWorks 2022 ve
+  sonrasında vardır; daha eski sürümler canlı kabul edilmedi.
 
 - Varsayılan `Teknik Resim.DRWDOT` sayfa biçimi içermez (`GetTemplateName` = `*.drt`);
   bu yer tutucu `SetupSheet6`'ya verilirse çağrı False döner. Şablonda biçim yoksa

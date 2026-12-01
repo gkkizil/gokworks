@@ -1,4 +1,4 @@
-"""Bounded handling of Windows sharing locks on our private worker files only."""
+"""Bounded retries for transient errors on private native worker files."""
 from contextlib import contextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -6,8 +6,8 @@ from sys import platform
 import time
 
 
-def filesystem_call(operation):
-    """Retry sharing/access-denied errors; all other errors remain failures.
+def filesystem_call(operation, *, retry_not_empty=False):
+    """Retry Windows sharing errors and delayed directory removal during cleanup.
 
     A completed child can leave a file briefly locked by Windows file-system
     consumers. This also covers removal of its private TemporaryDirectory.
@@ -20,9 +20,11 @@ def filesystem_call(operation):
         except OSError as error:
             # CPython's CRT-backed open/read may expose only errno=EACCES,
             # without winerror. Path/stat and WinAPI operations carry winerror.
-            sharing_lock = (getattr(error, 'winerror', None) in (5, 32, 33)
+            winerror = getattr(error, 'winerror', None)
+            sharing_lock = (winerror in (5, 32, 33)
                             or (platform == 'win32' and isinstance(error, PermissionError)))
-            if not sharing_lock or attempt == len(delays):
+            pending_removal = retry_not_empty and winerror == 145
+            if not (sharing_lock or pending_removal) or attempt == len(delays):
                 raise
             time.sleep(delays[attempt])
 
@@ -33,4 +35,4 @@ def workspace():
     try:
         yield Path(temporary.name)
     finally:
-        filesystem_call(temporary.cleanup)
+        filesystem_call(temporary.cleanup, retry_not_empty=True)

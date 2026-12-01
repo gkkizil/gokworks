@@ -18,19 +18,11 @@ def read_flat(*args, **kwargs):
     from .flat import read_flat as read
     return read(*args, **kwargs)
 from .geometry import make_mesh, MAX_TRIANGLES
-from .models import Payload
+from .models import Payload, file_stamp
 
 
 class _SavedSourceChanged(ApiError):
     """Save rebuilt the live model; discard the snapshot and read it again."""
-
-
-def file_stamp(path):
-    try:
-        info = Path(path).stat()
-    except OSError as error:
-        raise ApiError('Kaynak parça bulunamadı veya okunamıyor: ' + Path(path).name) from error
-    return info.st_size, info.st_mtime_ns
 
 
 class Session(ReadSession):

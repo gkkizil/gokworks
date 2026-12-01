@@ -140,6 +140,8 @@ class NestingInspector(QWidget):
         sheet=next((s for s in self.page.project.sheets if s.id==key),None)
         self.edit_sheet_button.setEnabled(sheet is not None)
         self.sheet_form.setEnabled(sheet is not None); self.sheet_material.setEnabled(sheet is not None)
+        for name in ('width','height'):
+            self.sheet_form.fields[name].setReadOnly(sheet is not None and sheet.geometry is not None)
         if sheet is None:
             self._active_sheet_id = None; self.sheet_dirty = False
             self.sheet_error.hide(); self.sheet_draft.hide(); self.sheet_actions.hide()
@@ -149,6 +151,8 @@ class NestingInspector(QWidget):
             self.sheet_info.setText('Sac listesinde + ile stok ekleyin.'); return
         price = f'{sheet.price_sheet:g} TL/plaka' if sheet.pricing=='sheet' else f'{sheet.price_kg:g} TL/kg'
         self.sheet_info.setText(f'{sheet.stock} plaka stok · {price}' + ('\nSac fiyatı girilmedi.' if (sheet.price_sheet if sheet.pricing=='sheet' else sheet.price_kg)==0 else ''))
+        if sheet.geometry is not None:
+            self.sheet_info.setText(self.sheet_info.text()+f'\nArtık sac · {sheet.area/1_000_000:.4f} m²')
         if not self.sheet_dirty or key!=self._active_sheet_id:
             self._syncing = True
             try:
@@ -180,7 +184,8 @@ class NestingInspector(QWidget):
             if material not in {m.id for m in self.page.project.materials}: raise ValueError('Geçerli bir sac malzemesi seçin.')
             updated = replace(sheet,material=material,
                 thickness=number(f.value('thickness'),'Sac kalınlığı',positive=True),
-                width=number(f.value('width'),'Sac eni',positive=True),height=number(f.value('height'),'Sac boyu',positive=True),
+                width=sheet.width if sheet.geometry is not None else number(f.value('width'),'Sac eni',positive=True),
+                height=sheet.height if sheet.geometry is not None else number(f.value('height'),'Sac boyu',positive=True),
                 stock=integer(f.value('stock'),'Stok',minimum=0))
         except ValueError as error:
             self.sheet_error.setText(str(error)); self.sheet_error.show()
@@ -188,7 +193,7 @@ class NestingInspector(QWidget):
         self.sheet_dirty = False; self.sheet_draft.hide(); self.sheet_error.hide(); self.sheet_actions.hide()
         self.page.project.sheets[self.page.project.sheets.index(sheet)] = updated
         self.page.invalidate(); self.page.refresh()
-        self.page.persist_stock(sheet=updated)
+        self.page.persist_stock(sheet=updated,previous=sheet)
         return True
 
     def revert_sheet(self):

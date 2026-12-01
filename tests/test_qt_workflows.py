@@ -535,7 +535,7 @@ def test_naming_plan_filesystem_checks_are_off_gui_thread(window, qtbot, tmp_pat
         calls.append(threading.get_ident())
         release.wait(2)
         return validate_destination(*args)
-    with patch('modules.naming.ui.engine.validate_destination',side_effect=delayed):
+    with patch('modules.naming.exporter.validate_destination',side_effect=delayed):
         page.load_snapshot(snapshot)
         qtbot.waitUntil(lambda: bool(calls))
         window.navigate('bolt')
@@ -560,7 +560,7 @@ def test_kr_exact_inputs_preview_labels_and_queued_scope(window, qtbot, outcome)
             release.wait(2)
             sink.put(('result',dict(source='sheet [Default]',status='success',preview=True,detail='ready')))
         sink.put(('done',dict(state=outcome if kwargs['preview'] else 'completed',scope=('assembly','Default','signature'),succeeded=1)))
-    with patch('modules.k_factor.ui.engine.update_assembly',side_effect=update):
+    with patch('modules.k_factor.apply.update_assembly',side_effect=update):
         page.scan_button.click()
         qtbot.waitUntil(lambda: bool(calls))
         assert page.tabs.currentIndex() == 2
@@ -594,7 +594,7 @@ def test_kr_stop_discards_queued_apply_and_helper_never_overwrites(window, qtbot
         calls.append(kwargs)
         stop.wait(2)
         sink.put(('done',dict(state='cancelled')))
-    with patch('modules.k_factor.ui.engine.update_assembly',side_effect=update):
+    with patch('modules.k_factor.apply.update_assembly',side_effect=update):
         page.scan()
         page.apply()
         page.stop_button.click()
@@ -612,7 +612,7 @@ def test_close_at_preview_completion_does_not_start_queued_cad_write(window, qtb
         release.wait(2)
         sink.put(('done',dict(state='completed',scope=('assembly','Default','signature'))))
     window.jobs.finished.connect(window.close)
-    with patch('modules.k_factor.ui.engine.update_assembly',side_effect=update):
+    with patch('modules.k_factor.apply.update_assembly',side_effect=update):
         page.scan()
         page.apply()
         release.set()
@@ -940,6 +940,24 @@ def test_repeated_worker_lifecycle_has_no_running_threads(window, qtbot):
         qtbot.waitUntil(lambda: not window.jobs.busy)
         QApplication.processEvents()
     assert not any(thread.isRunning() for thread in window.findChildren(QThread))
+
+
+def test_bulk_worker_events_are_delivered_in_order_before_the_job_finishes(window, qtbot, monkeypatch):
+    page = window.pages['pdf']
+    received = []
+    finished = []
+    monkeypatch.setattr(page, 'handle_events', received.extend)
+    window.jobs.finished.connect(lambda: finished.append(len(received)))
+    events = [('phase', index) for index in range(512)]
+
+    def operation(sink, stop):
+        for event in events:
+            sink.put(event)
+
+    assert window.jobs.start(page, operation)
+    qtbot.waitUntil(lambda: bool(finished), timeout=10000)
+    assert received == events
+    assert finished == [len(events)] and not window.jobs.busy
 
 
 def test_native_thread_cleanup_keeps_job_locked_without_blocking_gui(window, qtbot, monkeypatch):

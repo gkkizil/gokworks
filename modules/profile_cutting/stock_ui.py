@@ -144,8 +144,13 @@ class QuickEntry(QFrame):
 
     def suggest(self, *args):
         if self.kind.currentText() != BAR: self.length.clear(); return
-        p = self.tab.page.inventory.find_profile(self.section.currentText(), self.material.currentText())
-        lengths = list(p.purchase_lengths) if p and p.purchase_lengths else ['6000', '12000']
+        section = self.section.currentText().strip()
+        material = self.material.currentText().strip()
+        lengths = ['6000', '12000']
+        if section and material:
+            profile = self.tab.page.inventory.find_profile(section, material)
+            if profile and profile.purchase_lengths:
+                lengths = list(profile.purchase_lengths)
         current = self.length.currentText()
         self.length.blockSignals(True); self.length.clear(); self.length.addItems(lengths)
         self.length.setEditText(current if current else lengths[0]); self.length.blockSignals(False)

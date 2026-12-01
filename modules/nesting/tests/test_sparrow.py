@@ -10,11 +10,13 @@ from threading import Event, Timer
 import time
 
 import pytest
+from shapely import affinity
 from shapely.geometry import box, Point, MultiPolygon, Polygon
 
 from modules.nesting import sparrow
 from modules.nesting.accounting import calculate
 from modules.nesting.dxf_export import export_dxf
+from modules.nesting.geometry import placed
 from modules.nesting.materials import new_project
 from modules.nesting.models import Part, Sheet, uid
 from modules.nesting.sparrow import nest
@@ -53,6 +55,57 @@ def test_multiple_finite_plates_and_exhausted_stock_are_explicit():
     with pytest.raises(ValueError,match='yerleşmedi'): validate_result(p,r)
 
 
+@pytest.mark.parametrize('transposed',[False,True])
+def test_native_clearance_combines_only_the_two_involved_part_errors(transposed):
+    plate_size = (29, 104) if transposed else (104, 29)
+    part_size = (20, 45) if transposed else (45, 20)
+    geometry = box(0, 0, *part_size)
+    p = project(geometry, quantity=1, width=plate_size[0], height=plate_size[1])
+    p.parts[0].curve_tolerance = 2.25
+    p.parts[0].endpoint_error = .75
+    p.parts.append(Part.create('Straight', geometry))
+    p.options.rotation = False
+    p.options.margin = 1
+    p.options.seconds = 6
+    p.sheets[0].stock = 1
+    before = deepcopy(asdict(p))
+
+    result = nest(p)
+    assert validate_result(p,result) and len(result.placements) == 2
+    assert {r.sheet_number for r in result.placements} == {1}
+    contours = []
+    for r in result.placements:
+        part = p.part(r.part_id)
+        contour = placed(part, r)
+        edge = p.options.margin + p.options.kerf/2 + part.geometry_error
+        assert box(edge,edge,plate_size[0]-edge,plate_size[1]-edge).covers(contour)
+        contours.append(contour)
+    assert contours[0].distance(contours[1]) >= 6
+    assert asdict(p) == before
+
+
+def test_dense_native_outline_keeps_the_original_padded_contour(monkeypatch):
+    shape = Point(250,100).buffer(70,quad_segs=256).difference(Point(305,99).buffer(38,quad_segs=128))
+    p = project(shape,quantity=1,width=3000,height=1500)
+    p.parts[0].curve_tolerance = .12
+    original = p.parts[0].polygon
+    before = deepcopy(asdict(p))
+    requests = []
+    monkeypatch.setattr(sparrow, '_available', lambda: None)
+    monkeypatch.setattr(sparrow, '_run', lambda request, *_: requests.append(request))
+
+    nest(p)
+
+    clearance = max(p.options.gap,p.options.kerf)/2 + .006 + p.parts[0].geometry_error
+    padded = Polygon(original.exterior).buffer(clearance,join_style=2)
+    left,bottom,*_ = original.bounds
+    expected = affinity.scale(affinity.translate(padded,-left,-bottom),1/3000,1/3000,origin=(0,0))
+    proposed = Polygon(requests[0]['items'][0]['shape'])
+    assert len(proposed.exterior.coords) < .75 * len(padded.exterior.coords)
+    assert proposed.buffer(1e-12).covers(expected)
+    assert asdict(p) == before
+
+
 @pytest.mark.parametrize('quantity',[1,3])
 def test_sparse_small_parts_on_a_large_stock_do_not_collapse_the_native_strip(quantity):
     p=project(Polygon([(0,0),(0,30),(50,30),(50,0)]),quantity=quantity,width=1250,height=2500)
@@ -82,11 +135,19 @@ def test_oversized_or_disconnected_parts_do_not_get_resized_or_hulled():
 def test_old_nfp_hashes_and_sparrow_project_results_round_trip(tmp_path):
     p=project(); p.options.engine='GOKWORKS NFP'
     legacy=asdict(p); legacy['options'].pop('engine')
+    for part in legacy['parts']:
+        part.pop('marking')
+        part.pop('source_marking')
+    for sheet in legacy['sheets']:
+        sheet.pop('geometry')
+        sheet.pop('geometry_error')
     expected=hashlib.sha256(json.dumps(legacy,ensure_ascii=False,sort_keys=True,allow_nan=False).encode()).hexdigest()
     assert p.fingerprint()==expected
     path=tmp_path/'old.goknest.json'
     save_project(p,path)
-    data=json.loads(path.read_text()); data['project']['options'].pop('engine')
+    data=json.loads(path.read_text())
+    assert data['project']['sheets']==legacy['sheets']
+    data['project']=legacy
     path.write_text(json.dumps(data)); old,_=load_project(path)
     assert old.fingerprint()==expected and old.options.engine=='GOKWORKS NFP'
     old.options.engine='Sparrow'; assert old.fingerprint()!=expected
@@ -101,6 +162,32 @@ def test_pre_cancel_returns_a_valid_unplaced_result():
     p=project(); stop=Event(); stop.set(); r=nest(p,stop=stop)
     assert r.stopped and not r.placements and len(r.unplaced)==4
     assert validate_result(p,r,complete=False)
+
+
+@pytest.mark.parametrize('cancel',[False,True])
+def test_missing_short_strip_snapshots_retry_only_with_time_and_no_cancellation(monkeypatch,cancel):
+    p = project(box(-1000,200,-970,220))
+    stop = Event()
+    native = sparrow._run
+    calls = []
+
+    def short_startup(request,deadline,signal):
+        calls.append((request['seed'],deadline-time.monotonic()))
+        if len(calls)<=2:
+            if cancel and len(calls)==2:
+                stop.set()
+            return None
+        return native(request,deadline,signal)
+
+    monkeypatch.setattr(sparrow,'_run',short_startup)
+    result = nest(p,stop=stop)
+    if cancel:
+        assert result.stopped and len(calls)==2 and not result.placements
+        assert validate_result(p,result,complete=False)
+    else:
+        assert validate_result(p,result)
+        assert [seed for seed,_ in calls]==[p.options.seed,p.options.seed+1,p.options.seed]
+        assert calls[2][1]>max(duration for _,duration in calls[:2])
 
 
 @pytest.mark.parametrize('cancel',[False,True])

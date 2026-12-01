@@ -1,0 +1,68 @@
+# Nesting karşılaştırması
+
+`packaging/benchmark_nesting.py` aynı siparişi iki kaynak sürümünde aynı stok, dönüş, aralık ve süre ayarlarıyla çalıştırır. Sürümlerin çalıştırma sırası her ikinci turda ters çevrilir. Her sonuçta eksik parça hesabı, parça aralıkları, sac kenar payı, dönüşler ve stok adedi kontrol edilir.
+
+| Örnek | Ölçülen davranış |
+| --- | --- |
+| `repair` | Üç levhaya dağılmış doğrulanmış bir planın tekrar yerleştirilmesi |
+| `stock-limit` | Yedi parçanın iki levhalık stokla tamamlanması |
+| `variable-stock` | 196 parçanın üç farklı ölçüdeki sınırlı stokla çözülmesi |
+| `native-clearance` | Farklı geometri toleranslarına sahip iki parçanın Sparrow aşamasındaki yerleşimi |
+| `example` | Depodaki örnek siparişin tüm çözüm hattından geçirilmesi |
+| `gardeyn0`, `gardeyn1`, `gardeyn4`, `gardeyn7` | 50–160 parçalık düzensiz işlerin fiziksel levhalarda çözülmesi |
+| `gardeyn4_c`, `gardeyn7_c` | 80 ve 160 parçalı serbest dönüş işlerinin aynı levha düzeninde çözülmesi |
+| `gardeyn_mixed_c` | 240 parçanın S235JR ve AISI 304 stoklarında tek iş süresi içinde çözülmesi |
+| `gardeyn4_variable_stock`, `gardeyn7_variable_stock` | 80 ve 160 düzensiz parçanın üç farklı ölçüdeki sınırlı stokla çözülmesi |
+| `gardeyn4_variable_stock_stainless`, `gardeyn_mixed_variable_stock` | Farklı malzeme ve kalınlıkta 90 ve 240 parçanın sınırlı stokla tek işte çözülmesi |
+| `gardeyn_three_stock_groups` | 320 parçanın 2 ve 4 mm S235JR ile 3 mm AISI 304 stoklarında tek süre içinde çözülmesi |
+| `2d-irregular-remnant-with-void` | Dört parçanın delikli, L biçimli artık levhaya yerleşmesi |
+
+Program konturları orantılı olarak en çok 1.500 mm şerit yüksekliğine ölçekler ve genişliği yüksekliğin iki katı olan levhalar kullanır. Bu fiziksel levha uyarlamasında 10 mm kenar payı, 3 mm parça aralığı ve 0,2 mm kerf kullanılır. Verilerin SHA-256 değerleri çıktı dosyasına yazılır. JSON dosyaları bu revizyondan alınabilir. [ESICUP Gardeyn verileri](https://github.com/ESICUP/datasets/tree/9131270c2ca7db6b40782cd286097c5dddda5d6a/2d_irregular/gardeyn)
+
+```powershell
+python packaging/benchmark_nesting.py --baseline ../gokworks-nesting-baseline --datasets ../gokworks-nesting-public --seconds 6 --repeat 3 --output nesting-benchmark.json
+python packaging/benchmark_nesting.py --baseline ../gokworks-nesting-baseline --datasets ../gokworks-nesting-public --cases gardeyn4_c gardeyn7_c --seconds 6 --repeat 3 --output nesting-continuous.json
+python packaging/benchmark_nesting.py --baseline ../gokworks-nesting-1.14-final --datasets ../gokworks-nesting-public --cases gardeyn_mixed_c --seconds 6 --repeat 3 --output nesting-mixed.json
+python packaging/benchmark_nesting.py --baseline ../gokworks-nesting-1.15-final --datasets ../gokworks-nesting-public --cases gardeyn_mixed_c --seconds auto --repeat 3 --output nesting-mixed-auto.json
+python packaging/benchmark_nesting.py --baseline ../gokworks-nesting-1.16-release --cases variable-stock --seconds 8 --repeat 3 --output nesting-variable-stock.json
+python packaging/benchmark_nesting.py --baseline ../gokworks-nesting-1.17-release --datasets ../gokworks-nesting-public --cases gardeyn4_variable_stock --seconds 12 --repeat 3 --output nesting-gardeyn-stock.json
+python packaging/benchmark_nesting.py --baseline ../gokworks-nesting-1.18-verified --datasets ../gokworks-nesting-public --cases gardeyn4_variable_stock gardeyn7_variable_stock --seconds auto --quality Hızlı --repeat 3 --output nesting-gardeyn-fast.json
+python packaging/benchmark_nesting.py --baseline ../gokworks-nesting-1.19-release --datasets ../gokworks-nesting-public --cases gardeyn4_variable_stock_stainless gardeyn_mixed_variable_stock --seconds auto --quality Hızlı --repeat 3 --output nesting-fast-mixed.json
+python packaging/benchmark_nesting.py --baseline ../gokworks-nesting-1.19-release --datasets ../gokworks-nesting-public --cases gardeyn_three_stock_groups --seconds auto --quality Hızlı --repeat 3 --output nesting-three-stock-groups.json
+```
+
+Çıktıdaki puan sırasıyla yerleşmeyen parça adedini, kullanılan levha adedini, kullanılan levhaların toplam alanını ve kenardan ayrılabilen dikdörtgen şerit hesabında kaplanan alanı verir. Son ölçüt kullanılabilir artık alan için bir tahmindir. Süre sınırı ve ölçülen çalışma süresi ayrı alanlardadır.
+
+`gardeyn_mixed_c` iki serbest dönüş dosyasını tek siparişte kullanır. Her malzeme için 3.000 × 1.500 mm ölçüsünde dört levha tanımlanır. Her iki malzemenin net parça alanı bir levhadan büyük olduğu için tam bir yerleşim en az dört levha gerektirir.
+
+`2d-irregular-remnant-with-void.json` dosyasını veri klasörüne kaydedip aşağıdaki komutu çalıştırın. Örnek 100 × 100 mm zarfa, 6.300 mm² gerçek stok alanına, 1 mm kenar payına ve 2 mm parça aralığına sahiptir. [Technodweep CutNesting v1.1.0 ölçüm verisi](https://github.com/technodweep/cutnesting-benchmarks/blob/v1.1.0/datasets/2d/v1/cases/2d-irregular-remnant-with-void.json)
+
+```powershell
+python packaging/benchmark_nesting.py --datasets ../gokworks-nesting-public --cases 2d-irregular-remnant-with-void --seconds 10 --repeat 3 --output nesting-remnant.json
+```
+
+Levha tekrar yerleştirmesinde birden çok geçerli aday tutma fikri [PackingSolver ağaç aramasından](https://fontanf.github.io/packingsolver/internals/irregular/tree_search.html) alınmıştır. Her aday GOKWORKS konturlarıyla oluşturulur. İlk yerleşim için [Sparrow](https://github.com/JeroenGar/sparrow) ve yerel çakışma denetimi için Sparrow’un [jagua-rs](https://github.com/JeroenGar/jagua-rs) altyapısı kullanılır.
+
+Sparrow’a gönderilen yoğun konturlar, kesim aralığı eklenmiş özgün konturun tamamını kapsayabildiklerinde sadeleştirilir. Doğrulama özgün konturlarla yapılır. Sparrow’un yerleşimi kısmi kaldığında MaxRects, mevcut dizilimi koruyup kalan parçaları kullanılmamış stokta tamamlama seçeneğini de değerlendirir.
+
+Sparrow, levhaya ayırdığı süreyi mevcut stok sayısıyla sınırlar ve bu süre içinde yerel sürecin açılışına pay ayırır. Kısa denemeler hiç yerleşim dosyası üretmezse ve levha süresinde pay kalırsa bir kez daha dener. Kesim koşulları ve işin süre sınırı her denemede uygulanır.
+
+Windows paketinde PackingSolver, Sparrow ve GOKWORKS ile aynı iş süresi içinde sonlu stok yerleşimleri arar. Ayrı stokla çözülebilen malzeme ve kalınlık grupları kendi levhalarıyla sırayla aranır. Süre önce grupların ilk aramalarına ayrılır. Kalınlık toleransı nedeniyle birden çok grup ortak stoğa erişebiliyorsa bu grupları ortak GOKWORKS planı çözer. GOKWORKS her adayı özgün konturlarla doğrular, geçerli grup iyileştirmelerini birleştirir ve daha iyi puan alan sonucu korur. Raporun `engine_version` alanı PackingSolver’ın seçildiği işleri gösterir. [PackingSolver düzensiz yerleşim](https://fontanf.github.io/packingsolver/irregular.html)
+
+Farklı ölçülü dikdörtgen levhalarda motor, eldeki adetler ve kullanılabilir alan üzerinden en düşük levha sayısını ve bu sayıdaki en düşük toplam sac alanını hesaplar. Süre yeterliyse bu stok kombinasyonuyla kısa bir yerleşim denemesi tam stok aramasıyla eş zamanlı yürütülür. İlk deneme tam ve geçerli bir yerleşim üretmezse aynı sayıda, kullanılabilir alanı daha yüksek levhalar denenir. Ölçü, dönüş ve kesim aralıkları özgün konturlarla doğrulanır. Otomatik aramada tüm parçalar hem levha sayısı hem toplam alan alt sınırına ulaştığında kısa iyileştirme penceresi açılır. [PackingSolver alan alt sınırı](https://fontanf.github.io/packingsolver/internals/irregular.html#one-dimensional-bound)
+
+Hızlı modda geniş stok tek ölçüdeyse ve diğer aramalar hedef levha sayısını doğrulayamadıysa, kalan süreyle yalnız levha sayısını hedefleyen bir PackingSolver denemesi çalışır. Diğer aramalardan gelen doğrulanmış sonuçlar da karşılaştırmaya girer. [PackingSolver algoritma seçimi](https://fontanf.github.io/packingsolver/internals/algorithm_selection.html)
+
+Otomatik Hızlı modda bağımsız malzeme ve kalınlık gruplarının kısa stok denemeleri kendi aralarında sırayla yapılır. Tek mantıksal çekirdeğe kısıtlanan işlemlerde önce ana grup aramaları yürütülür. Birden çok çekirdekte kısa denemeler ana aramalarla eş zamanlı yürüyebilir. Bir yardımcı süreç kendi süre sınırını aşarsa sıradaki deneme için yeri açılır. Süre dolmadan dosyaya yazılmış yerleşimler geometri doğrulamasından geçerek karşılaştırmaya katılabilir. [PackingSolver sonuç yazma ve süre ayarları](https://github.com/fontanf/packingsolver/blob/51ea17c173b9fe9e4ba810ede538c7cc885d05f2/src/irregular/main.cpp) · [Windows işlemci maskesi](https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-getprocessaffinitymask)
+
+Otomatik Hızlı moddaki karma malzeme veya kalınlık işlerinde, native aramadan önce sınırlı stoktan doğrulanmış bir başlangıç planı hazırlanır. Serbest dönebilen parçalar bu ilk planda 0° ve 90° yönlerinde denenir. Sonraki aramalar tam dönüş seçeneklerini kullanır. Motor, her bağımsız stok grubunda daha iyi olan yerleşimi korur. Bir grubun henüz açık levhası yoksa, açık levhaları sıkıştırmadan önce eksik parçalar için stok açmayı dener.
+
+Parça alanı bir levhanın kullanılabilir alanını aşıyorsa, seçilen stok tek ölçüdeyse ve serbest dönebilen her parça 90° adımlarıyla levhaya sığıyorsa PackingSolver kısa bir ek arama yapar. Bu arama 0°, 90°, 180° ve 270° yönlerini dener. Ardından ayrılan sürenin kalanı tam açılı aramaya verilir. Her deneme ayrı bir sonuç dosyası üretir. Hadde yönü ve siparişte tanımlanan açılar her denemede uygulanır.
+
+Otomatik **Hızlı** ve **Dengeli** ayarlarında motor, tamamlanan PackingSolver sonuçlarını ilk yerleşim sürerken denetler. Tam bir sonuç levha adedi ve toplam levha alanı için hesaplanabilen alt sınıra ulaştığında, artık alanı iyileştirmek için sırasıyla 1,5 veya 3 saniyelik bir pencere kullanılır. Anlamlı bir iyileşme pencereyi yeniler. Alt sınırın hesaplanamadığı stoklarda, sabit saniyeli işlerde ve **Yüksek** ayarında normal arama bütçesi geçerlidir.
+
+Sac ekleme penceresinde **DXF/DWG konturu** seçilerek tek dış sınır ve iç boşlukları olan bir artık sac tanımlanabilir. Kontur stok kütüphanesine ve projeye gömülür. PackingSolver stok sınırını ve boşluklarını işler. GOKWORKS adayları ayrıca özgün geometri, kerf, çizim toleransı ve kenar mesafesiyle doğrular. Levha ağırlığı, fiyatı ve verimi gerçek malzeme alanından hesaplanır. Nesting DXF çıktısında stok dış sınırı ve boşluklar `SHEET_BOUNDARY` operatör katmanındadır.
+
+**Kesimi stoğa işle** komutu tamamı yerleşmiş bir işi doğrular ve kalabilecek bağlı malzeme parçalarını hesaplar. Parça konturunun çevresindeki tam kerf, çizim hata payı ve girilen ek kesim rezervi stoktan çıkarılır. Alan ve kullanılabilir açıklık eşikleri uygulanır. Operatör konturları önizler, fiziksel olarak kullanılabilir artıkları seçer ve gerçekleşen kesimi onaylar. Onay, kullanılan fiziksel levha adetlerini düşürür ve seçili artıkları malzeme ile kalınlığıyla birlikte sonraki projelerin stoğuna ekler. Kesim fişi iki işlemi birlikte kaydeder ve aynı yerleşimin tekrar kaydedilmesini önler. Kesimden sonra fiziksel konturu ayrıca dijitalleştiren işletmeler DXF/DWG stok girişini kullanabilir. [Lantek Expert Cut artık sac yönetimi](https://www.lantek.com/cad-cam/sheet-metal-cutting-software)
+
+Kaynak checkout’unda `python packaging/fetch_packingsolver.py` doğrulanmış Windows yardımcısını yerel derleme dizinine alır. Windows dağıtımı aynı aracı pakete ekler ve açılış denetiminde gerçek bir çözüm üretip doğrular. Yerel karşılaştırmada yardımcının hazır bulunduğu checkout için yukarıdaki kıyaslama komutu kullanılabilir.

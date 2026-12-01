@@ -620,20 +620,24 @@ class BasePage(QWidget):
               'info' if 'yardım' in key else 'folder' if 'proje' in key else '')
         widget.setProperty('commandIcon',name);widget.setIconSize(QSize(16,16))
         self.command_controls.append(widget)
-        self.refresh_command_icons()
+        self.set_command_icon(widget)
         if title == 'Durdur': widget.hide()
         self.actions.addWidget(widget)
         if locked:
             self.controls.append(widget)
         return widget
 
-    def refresh_command_icons(self):
+    def set_command_icon(self, widget):
         from .icons import icon
         from .theme import COLORS
-        colors=COLORS[self.context.appearance]
+        name = widget.property('commandIcon')
+        if name:
+            color = 'on_accent' if widget.property('primary') else 'muted'
+            widget.setIcon(icon(name, COLORS[self.context.appearance][color]))
+
+    def refresh_command_icons(self):
         for widget in self.command_controls:
-            name=widget.property('commandIcon')
-            if name:widget.setIcon(icon(name,colors['on_accent' if widget.property('primary') else 'muted']))
+            self.set_command_icon(widget)
 
     def finish_layout(self):
         row = QHBoxLayout()
