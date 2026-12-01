@@ -319,18 +319,25 @@ def nest(project, *, stop=None, progress=None, initial=None, budget=None):
         for p in deepcopy(seed.placements):
             groups.setdefault((p.sheet_id,p.sheet_number),[]).append(p)
         sheets = [(project.sheet(key[0]),key[1],rows) for key,rows in groups.items()]
+        occupied = {(sheet.material,sheet.thickness) for sheet,_,_ in sheets}
+        missing = {(part.material,part.thickness) for part,_ in pending}
+        needs_new_group = any(not any(m==material and abs(t-thickness)<=1e-7 for m,t in occupied)
+                              for material,thickness in missing)
+        # Compact an existing group to open holes. An unserved stock group
+        # needs its own plates first, regardless of the occupied strips.
+        if not needs_new_group:
+            for sheet,_,rows in sheets:
+                for old in sorted(rows,key=lambda p:(p.y,p.x),reverse=True):
+                    checkpoint()
+                    previous = [p for p in rows if p is not old]
+                    point = candidate(parts[old.part_id],sheet,previous,detailed=False)
+                    if point:
+                        _,x,y,angle = point
+                        proposal = replace(old,x=x,y=y,angle=angle)
+                        changed = [proposal if p is old else p for p in rows]
+                        if plate_strip_area(sheet,changed,bounds)+1e-6 < plate_strip_area(sheet,rows,bounds):
+                            rows[rows.index(old)] = proposal
         # Existing placements are real obstacles, including all original holes.
-        for sheet,number,rows in sheets:
-            for old in sorted(rows,key=lambda p:(p.y,p.x),reverse=True):
-                checkpoint()
-                previous = [p for p in rows if p is not old]
-                point = candidate(parts[old.part_id],sheet,previous,detailed=False)
-                if point:
-                    _,x,y,angle = point
-                    proposal = replace(old,x=x,y=y,angle=angle)
-                    changed = [proposal if p is old else p for p in rows]
-                    if plate_strip_area(sheet,changed,bounds)+1e-6 < plate_strip_area(sheet,rows,bounds):
-                        rows[rows.index(old)] = proposal
         for sheet,number,rows in sheets:
             blocked = set(); index = 0
             while index < len(pending):

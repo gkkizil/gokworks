@@ -77,9 +77,19 @@ def nest(project, *, stop=None, progress=None):
         final = Result(project.fingerprint(),[],[p.id for p in project.parts for _ in range(p.quantity)],
                        ENGINE,'İptal · native arama başlatılmadı',0.,0,datetime.now(timezone.utc).isoformat(),True)
     else:
+        fallback = None
+        if (budget.automatic and project.options.quality=='Hızlı'
+                and len({(p.material,p.thickness) for p in project.parts})>1):
+            # Establish a finite stock layout before native processes compete
+            # for CPU. Missing demand has priority over yield improvements.
+            limit = started+min(2.5,(budget.deadline-started)*.3)
+            fallback = constructive.nest(project,deadline=limit,stop=stop,
+                                         progress=report('Stok başlangıcı',0,8))
+            iterations = fallback.iterations
         # Reserve contour refinement time even when strip optimization is difficult.
         cap = {'Hızlı':3.,'Dengeli':12.,'Yüksek':30.}[project.options.quality]
-        first_deadline = min(budget.hard_deadline,started+min(cap,.7*(budget.deadline-started)))
+        now = time.monotonic() if fallback is not None else started
+        first_deadline = now+min(cap,.7*max(0.,budget.deadline-now))
         native_won = False
         with packing_solver.search(project,budget.deadline,stop) as finite:
             floor = None
@@ -92,19 +102,29 @@ def nest(project, *, stop=None, progress=None):
                 except InterruptedError:
                     pass
             early = _EarlyNative(project,finite,floor,stop) if finite is not None and floor else None
-            seed = sparrow.nest(project,stop=early if early is not None else stop,progress=report('İlk yerleşim',0,40),
+            seed = sparrow.nest(project,stop=early if early is not None else stop,
+                                progress=report('İlk yerleşim',8 if fallback is not None else 0,
+                                                32 if fallback is not None else 40),
                                 deadline=first_deadline,allow_disconnected=True)
             validate_result(project,seed,complete=False)
-            iterations = seed.iterations
+            iterations += seed.iterations
+            initial = (fallback if fallback is not None and layout_score(project,fallback)<layout_score(project,seed)
+                       else seed)
             if stop is not None and stop.is_set():
-                final = seed
+                final = initial
             else:
-                initial = early.improve(seed) if early is not None else seed
-                native_won = initial is not seed
+                if early is not None:
+                    improved = early.improve(initial)
+                    native_won = improved is not initial
+                    initial = improved
                 # Repair a fragmented finite prefix before detailed contour work.
                 now = time.monotonic()
-                allowance = min({'Hızlı':.25,'Dengeli':.6,'Yüksek':1.2}[project.options.quality],
-                                max(0.,budget.deadline-now)*.25)
+                cap = {'Hızlı':.25,'Dengeli':.6,'Yüksek':1.2}[project.options.quality]
+                if fallback is not None and initial.unplaced:
+                    # Native workers may complete only one stock group under
+                    # load. Reserve time to open stock for the missing copies.
+                    cap = 2.
+                allowance = min(cap,max(0.,budget.deadline-now)*.25)
                 incumbent = constructive.nest(project,initial=initial,stop=stop,deadline=now+allowance,
                                                progress=report('Başlangıç yerleşimleri',40,8))
                 iterations += incumbent.iterations
