@@ -17,6 +17,7 @@ from modules.nesting.validation import validate_result
 from modules.nesting.dxf_import import check_cancel, flatten_entity
 from modules.nesting.cutting import contour_plan
 from modules.nesting.marking import LAYER as MARKING_LAYER, placement_mark
+from modules.nesting.sparrow_files import filesystem_call
 
 LAYERS = {'SHEET_BOUNDARY': 8, 'PART_OUTER': 7, 'PART_INNER': 1, 'PART_LABELS': 3, 'PART_REFERENCE': 4}
 
@@ -152,6 +153,9 @@ def export_dxf(project, result, directory, *, separate=True, stop=None):
             'Özgün DXF eğrileri korunur; özgün geometri yoksa aşağıdaki kiriş toleransları geçerlidir.\n'
             + '\n'.join(f'{p.code}: eğri {p.curve_tolerance:g} mm; uç hareketi {p.endpoint_error:g} mm; kaynak SHA256 {p.source_sha256}' for p in project.parts)
             + '\nMotor: '+result.engine+' '+result.engine_version+' · Matematiksel optimum garantisi yok.\n', encoding='utf-8')
-        check_cancel(stop)
-        os.rename(tmp, directory)
+        def publish():
+            check_cancel(stop)
+            os.rename(tmp,directory)
+
+        filesystem_call(publish)
     return [directory/name for name in outputs]
