@@ -50,15 +50,15 @@ oturumuyla çalışır. Ürünlerin dağıtım ve lisans ayrıntıları için
 ## Başlangıç
 
 <!-- windows-release:start -->
-**Son başarılı Windows EXE:** [GOKWORKS.exe indir](https://github.com/gkkizil/gokworks/releases/download/windows-onefile-46378401713-1/GOKWORKS.exe)
+**Son başarılı Windows EXE:** [GOKWORKS.exe indir](https://github.com/gkkizil/gokworks/releases/download/windows-onefile-46616330010-1/GOKWORKS.exe)
 
 **GOKWORKS.exe** tek başına çalışır; yanında klasör gerekmez. Windows 10/11 x64; Python kurulumu gerekmez.
 
-Uygulama kodu: `ec1c59b` · [Derleme kaydı](https://github.com/gkkizil/gokworks/actions/runs/46378401713) · [Paket bilgisi ve SHA256](packaging/latest-windows.json)
+Uygulama kodu: `ec1c59b` · [Derleme kaydı](https://github.com/gkkizil/gokworks/actions/runs/46616330010) · [Paket bilgisi ve SHA256](packaging/latest-windows.json)
 
-Derleme no: `46378401713` · Derlenen commit: `bfd27fb` (uygulama koduna yalnız derleme isteği eklenmiş hali) · Paketteki araç sayısı: 23 · EXE doğrulaması: yalnız paket açılış kontrolü (regresyon test paketi bu EXE üzerinde çalıştırılmadı)
+Derleme no: `46616330010` · Derlenen commit: `386c670` (uygulama koduna yalnız derleme isteği eklenmiş hali) · Paketteki araç sayısı: 23 · EXE doğrulaması: yalnız paket açılış kontrolü (regresyon test paketi bu EXE üzerinde çalıştırılmadı)
 
-SHA256: `3e6630f2ed25e656331a0bc9ded50c40208d8550dcfb68fc1a63b32615426758`
+SHA256: `9ace1f0a079d5464c55fcd7fcbf85c6f38b35bdcd4562eef39247fdf06235ae8`
 
 EXE, yukarıdaki uygulama kodundan derlenmiştir; kaynak koddaki daha yeni değişiklikleri içermez. Yeni EXE yalnız derlemesi ve açılış kontrolü başarılı olunca bu bağlantının yerini alır.
 <!-- windows-release:end -->
