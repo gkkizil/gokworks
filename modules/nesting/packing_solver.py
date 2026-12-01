@@ -173,6 +173,56 @@ def _request(project, parts, sheets, checkpoint=lambda:None):
     return payload, list(by_shape.values()), origins
 
 
+def _fixed_stock_request(project, demand, sheet, locked, checkpoint):
+    request, stocks, origins = _request(project,demand,[sheet],checkpoint)
+    references = {part.id:(index,origin)
+                  for index,(part,origin) in enumerate(zip(demand,origins))}
+    fixed = []
+    for row in locked:
+        checkpoint()
+        index,(ox,oy) = references[row.part_id]
+        angle = math.radians(row.angle)
+        cosine,sine = math.cos(angle),math.sin(angle)
+        fixed.append(dict(item_type_id=index,angle=row.angle,mirror=False,
+                          bl_corner=dict(x=row.x+ox*cosine-oy*sine,y=row.y+ox*sine+oy*cosine)))
+    request['bin_types'][0]['fixed_items'] = fixed
+    request['objective'] = 'knapsack'
+    for item in request['item_types']:
+        item['profit'] = 1.
+    return request,stocks,origins
+
+
+def _keep_fixed_copies(parts, retained, locked, proposals):
+    def key(row):
+        return row.part_id,round(row.x,6),round(row.y,6),round(row.angle,6)
+
+    by_pose = {key(row):row for row in locked}
+    if len(by_pose)!=len(locked):
+        return None
+    recovered = []
+    free = []
+    for row in proposals:
+        old = by_pose.pop(key(row),None)
+        if old is None:
+            free.append(row)
+        else:
+            recovered.append(old)
+    if by_pose:
+        return None
+    updated = retained+recovered
+    used = defaultdict(set)
+    for row in updated:
+        used[row.part_id].add(row.instance)
+    available = {part.id:iter(range(1,part.quantity+1)) for part in parts}
+    for row in free:
+        reserved = used[row.part_id]
+        instance = next((i for i in available[row.part_id] if i not in reserved),None)
+        if instance is None:
+            return None
+        updated.append(replace(row,instance=instance))
+    return updated
+
+
 def _stock_request(payload, stocks, copies_by_type):
     if copies_by_type == tuple(spec['copies'] for spec in payload['bin_types']):
         return None
@@ -543,6 +593,20 @@ def search(project, deadline, stop=None):
         _reap(worker.process)
         return True
 
+    def run_partition(job, name, request, demand, stock, origins, allocated, until):
+        checkpoint(.8)
+        if job.finished.is_set() or time.monotonic()>=until-.8:
+            raise InterruptedError()
+        duration = min(allocated,until-time.monotonic())
+        worker = launch(request,name,demand,stock,origins,duration,minimum=.8,deadline_fraction=1.)
+        try:
+            limit = min(until,time.monotonic()+duration+PARTITION_EXIT_GRACE)
+            if finish_stock_probe(worker,job.finished,limit) and (worker.process.returncode==0 or worker.stage_expired):
+                return worker._certificate_result(stopping=worker.stage_expired)
+        finally:
+            _reap(worker.process)
+        return None
+
     def split_stock(job, parts, sheets, allowance, prefix='partition', *, first_pass=False, previous=None):
         until = min(deadline,time.monotonic()+allowance)
         seconds = min(2.8,(allowance-.8)/2)
@@ -559,15 +623,7 @@ def search(project, deadline, stop=None):
             request['objective'] = 'knapsack'
             for spec,profit in zip(request['item_types'],profits):
                 spec['profit'] = profit
-            duration = min(allocated,until-time.monotonic())
-            worker = launch(request,name,demand,stock,origins,duration,minimum=.8,deadline_fraction=1.)
-            try:
-                limit = min(until,time.monotonic()+duration+PARTITION_EXIT_GRACE)
-                if finish_stock_probe(worker,job.finished,limit) and (worker.process.returncode==0 or worker.stage_expired):
-                    return worker._certificate_result(stopping=worker.stage_expired)
-            finally:
-                _reap(worker.process)
-            return None
+            return run_partition(job,name,request,demand,stock,origins,allocated,until)
 
         def make_layout(index, first, second, profits, area_value, first_seconds=seconds):
             label = f'{prefix}-{index}'
@@ -663,6 +719,47 @@ def search(project, deadline, stop=None):
         if not offered_repair:
             repair_partition(job,layouts,parts,until)
         return max(layouts,key=lambda layout:len(layout.placements),default=None)
+
+    def repack_plate(job,layout,sheets,prefix,until):
+        def check():
+            checkpoint(.8)
+            if job.finished.is_set() or time.monotonic()>=until-.8:
+                raise InterruptedError()
+
+        grouped = defaultdict(list)
+        for row in layout.placements:
+            grouped[row.sheet_id].append(row)
+        if len(grouped)!=2:
+            return None
+        sheet = min(sheets,key=lambda row:len(grouped[row.id]))
+        existing = grouped[sheet.id]
+        if len(existing)<12:
+            return None
+        counts = Counter(row.part_id for row in existing)
+        demand = [replace(part,quantity=part.quantity-layout.counts[part.id]+counts[part.id])
+                  for part in layout.parts if part.quantity>layout.counts[part.id]-counts[part.id]]
+        centers = {part.id:tuple(part.polygon.centroid.coords[0]) for part in demand}
+
+        def center_x(row):
+            check()
+            angle = math.radians(row.angle)
+            x,y = centers[row.part_id]
+            return row.x+x*math.cos(angle)-y*math.sin(angle)
+
+        locked = sorted(existing,key=center_x)[:int(.72*len(existing))]
+        request,stocks,origins = _fixed_stock_request(project,demand,sheet,locked,check)
+        solved = run_partition(job,prefix+'-fixed',request,demand,stocks,origins,1.8,until)
+        if solved is None or len(solved[0])<=len(existing):
+            return None
+        retained = [row for row in layout.placements if row.sheet_id!=sheet.id]
+        placements = _keep_fixed_copies(layout.parts,retained,locked,solved[0])
+        if placements is None:
+            return None
+        counts = Counter(row.part_id for row in placements)
+        missing = [part.id for part in project.parts for _ in range(part.quantity-counts[part.id])]
+        test = Result(project.fingerprint(),placements,missing,'PackingSolver','',0.,0,'')
+        validate_result(project,test,complete=False,stop=stop)
+        return _NativeLayout(project,layout.parts,placements,counts)
 
     def repair_partition(job,layouts,parts,until):
         now = time.monotonic()
@@ -857,6 +954,7 @@ def search(project, deadline, stop=None):
         retry = []
         rescue = []
         corrections = []
+        served_pairs = []
         try:
             for index,(parts,sheets) in enumerate(groups):
                 check()
@@ -866,6 +964,7 @@ def search(project, deadline, stop=None):
                     if cap>=PARTITION_START_SECONDS and index in pairing:
                         started = time.monotonic()
                         layout = split_stock(job,parts,sheets,cap,f'g{index}-partition',first_pass=True)
+                        served_pairs.append((index,parts,sheets))
                         allowance -= min(cap,time.monotonic()-started)
                         if layout is not None:
                             missing = sum(p.quantity-layout.counts[p.id] for p in parts)
@@ -920,6 +1019,28 @@ def search(project, deadline, stop=None):
                     LOGGER.warning('PackingSolver continuous group search could not start: %s',error)
         except InterruptedError:
             pass
+        # Use the job time left after the main portfolio, keeping its best
+        # layouts available even if a local reflow misses the deadline.
+        choices = []
+        for index,parts,sheets in served_pairs:
+            best = max((layout for layout in reversed(job.layouts) if layout.parts is parts),
+                       key=lambda layout:len(layout.placements),default=None)
+            if best is not None:
+                missing = sum(part.quantity-best.counts[part.id] for part in parts)
+                if missing:
+                    choices.append((missing,index,best,sheets))
+        for _,index,best,sheets in sorted(choices,key=lambda item:item[0],reverse=True):
+            now = time.monotonic()
+            if deadline-now<2.8 or job.finished.is_set():
+                break
+            try:
+                repaired = repack_plate(job,best,sheets,f'g{index}-partition',now+2.8)
+                if repaired is not None:
+                    job.layouts.append(repaired)
+            except InterruptedError:
+                break
+            except (OSError,ValueError,GEOSException) as error:
+                LOGGER.debug('PackingSolver fixed-item repair could not continue: %s',error)
         for args in queued_probes:
             try:
                 while not probe_slot_free():
