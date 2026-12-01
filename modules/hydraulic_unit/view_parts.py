@@ -248,7 +248,7 @@ class IssueRow(QFrame):
     def __init__(self, severity, problem, action, target):
         super().__init__(); self.setProperty('issue', severity)
         box = QHBoxLayout(self); box.setContentsMargins(10, 6, 8, 6); box.setSpacing(10)
-        tag = label('KRİTİK' if severity == 'critical' else 'KONTROL', 'error' if severity == 'critical' else 'warning', wrap=False)
+        tag = label('Kritik' if severity == 'critical' else 'Kontrol', 'error' if severity == 'critical' else 'warning', wrap=False)
         bold = QFont(tag.font()); bold.setBold(True); tag.setFont(bold); tag.setMinimumWidth(64)
         box.addWidget(tag, 0, Qt.AlignTop)
         text = QVBoxLayout(); text.setSpacing(1)

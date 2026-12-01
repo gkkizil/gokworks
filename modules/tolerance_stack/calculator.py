@@ -121,7 +121,7 @@ def calculate(project, *, stop=None, progress=None):
             f'RSS aralığı ortalama ±{project.output_sigma}σ; normallik ve uygunluk garantisi değildir.',
             'Cp/Cpk ve PPM varsayımsal/simülasyon temellidir; ölçülmüş proses kabiliyeti değildir.']
     if project.offline_snapshot and project.sources:
-        assumptions.append('ÇEVRİMDIŞI CAD ANLIK GÖRÜNTÜSÜ: açık SolidWorks oturumundaki değişiklikler doğrulanmadı.')
+        assumptions.append('Çevrimdışı CAD anlık görüntüsü: açık SolidWorks oturumundaki değişiklikler doğrulanmadı.')
     kind = ('Tam temas' if low == high == 0 else 'Pozitif boşluk' if low > 0 else
             'Sınırda temas / boşluk' if low == 0 else 'Negatif boşluk / sıkılık' if high < 0 else
             'Sınırda temas / sıkılık' if high == 0 else 'Ara geçme')
