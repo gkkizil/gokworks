@@ -225,6 +225,18 @@ def test_stock_assignment_saves_the_only_narrow_slot_for_the_long_layout():
     assert calculate(p,result)['gross_area']==63*24+32*56
 
 
+def test_shrinking_one_sheet_moves_only_the_parts_outside_the_smaller_stock():
+    p = project([Part.create('Wide',box(0,0,60,30)),Part.create('Short',box(0,0,20,18)),
+                 Part.create('Long',box(0,0,80,20))],
+                [Sheet('large','Plate',100,50,stock=2),Sheet('medium','Offcut',65,35,stock=1)])
+    initial = seed(p,[(0,1,0,1,1.1,1.1,0),(1,1,0,1,64.1,1.1,0),(2,1,0,2,1.1,1.1,0)])
+    result = refine(p,initial)
+    assert validate_result(p,result)
+    assert [next(row.sheet_id for row in result.placements if row.part_id==part.id)
+            for part in p.parts]==['medium','large','large']
+    assert calculate(p,result)['gross_area']==65*35+100*50
+
+
 @pytest.mark.parametrize('unusable',['empty','material','thickness','dimensions'])
 def test_ineligible_smaller_stocks_cannot_replace_the_source(unusable):
     p=project([Part.create('Bar',box(0,0,60,20))],
