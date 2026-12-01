@@ -125,6 +125,8 @@ def main():
     splash=ROOT/'assets/splash.png'
     args = [sys.executable, '-m', 'PyInstaller', '--noconfirm', '--clean', '--'+mode, '--windowed', '--noupx',
             '--name', 'GOKWORKS', '--icon', str(ROOT/'assets/GOK_app_windows.ico'), '--splash', str(splash),
+            # DPI-aware manifest: the opening image is shown pixel for pixel, not stretched and blurred.
+            '--manifest', str(ROOT/'packaging/windows-manifest.xml'),
             '--distpath', str(ROOT/'dist'), '--workpath', str(ROOT/'build/pyinstaller'),
             '--specpath', str(ROOT/'build'), '--paths', str(ROOT),
             '--runtime-hook', str(ROOT/'packaging/runtime_hook.py'),

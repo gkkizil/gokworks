@@ -7,7 +7,7 @@ pencere (``SplashWindow``). Böylece iki aşama arasında görüntü değişmez.
 
 import math
 
-from PySide6.QtCore import Qt, QRectF, QPointF
+from PySide6.QtCore import Qt, QRectF, QPointF, QSizeF
 from PySide6.QtGui import (QColor, QFont, QImage, QLinearGradient, QPainter, QPainterPath, QPen,
                            QGuiApplication)
 from PySide6.QtWidgets import QWidget
@@ -28,12 +28,20 @@ def _font(size, weight=QFont.Normal, spacing=0.0):
 
 
 def _logo(painter, rect):
-    from PySide6.QtGui import QPixmap
-    pixmap = QPixmap(str(ASSETS / 'GOK_logo_dark_UI_1024.png'))
-    if not pixmap.isNull():
-        scaled = pixmap.scaled(int(rect.width() * 2), int(rect.height() * 2), Qt.KeepAspectRatio, Qt.SmoothTransformation)
-        target = QRectF(rect.x(), rect.y(), scaled.width() / 2, scaled.height() / 2)
-        painter.drawPixmap(target, scaled, QRectF(scaled.rect()))
+    """Logo, fitted into ``rect`` and resampled once to the exact device pixels it covers
+    (scale × screen ratio), so it stays sharp at 100 %, 125 %, 150 % … and in the EXE image."""
+    image = QImage(str(ASSETS / 'GOK_logo_dark_UI_1024.png'))
+    if image.isNull():
+        return
+    target = QRectF(rect.topLeft(), QSizeF(image.size()).scaled(rect.size(), Qt.KeepAspectRatio))
+    device = painter.transform().mapRect(target)
+    ratio = painter.device().devicePixelRatioF() if painter.device() is not None else 1.0
+    scaled = image.scaled(max(1, round(device.width() * ratio)), max(1, round(device.height() * ratio)),
+                          Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
+    painter.save()
+    painter.setRenderHint(QPainter.SmoothPixmapTransform)
+    painter.drawImage(target, scaled)
+    painter.restore()
 
 
 def _part(painter, center, scale, color, width=1.2):
@@ -99,11 +107,14 @@ def paint(painter, style='grafit', status='Açılıyor…', progress=None, versi
         painter.drawText(QRectF(262, 136, 320, 22), Qt.AlignLeft | Qt.AlignVCenter, TAGLINE)
         text_left, bar = 262, QRectF(262, 266, 306, 3)
     elif style == 'cizim':
-        painter.setPen(QPen(QColor(INK['grid']), 1))
+        # one device pixel wide, not antialiased: a 1 px line on a pixel edge would smear over two
+        painter.save(); painter.setRenderHint(QPainter.Antialiasing, False)
+        grid = QPen(QColor(INK['grid']), 1); grid.setCosmetic(True); painter.setPen(grid)
         for x in range(0, WIDTH, 20):
-            painter.drawLine(x, 0, x, HEIGHT)
+            painter.drawLine(QPointF(x, 0), QPointF(x, HEIGHT))
         for y in range(0, HEIGHT, 20):
-            painter.drawLine(0, y, WIDTH, y)
+            painter.drawLine(QPointF(0, y), QPointF(WIDTH, y))
+        painter.restore()
         glow = QLinearGradient(0, 0, WIDTH, 0)
         glow.setColorAt(0, QColor(INK['bg'])); glow.setColorAt(0.55, QColor(23, 24, 27, 230)); glow.setColorAt(1, QColor(23, 24, 27, 40))
         painter.fillRect(rect, glow)
@@ -146,10 +157,12 @@ def paint(painter, style='grafit', status='Açılıyor…', progress=None, versi
     painter.drawRoundedRect(rect.adjusted(0.5, 0.5, -0.5, -0.5), 10, 10)
 
 
-def render_image(style='grafit', status='Açılıyor…', progress=None, version='', scale=1.0):
-    image = QImage(int(WIDTH * scale), int(HEIGHT * scale), QImage.Format_ARGB32_Premultiplied)
+def render_image(style='grafit', status='Açılıyor…', progress=None, version='', scale=1.0, size=None):
+    """The design drawn into an image of ``size`` pixels (default: the design size × ``scale``)."""
+    width, height = size or (int(WIDTH * scale), int(HEIGHT * scale))
+    image = QImage(width, height, QImage.Format_ARGB32_Premultiplied)
     image.fill(Qt.transparent)
-    painter = QPainter(image); painter.scale(scale, scale)
+    painter = QPainter(image); painter.scale(width / WIDTH, height / HEIGHT)
     paint(painter, style, status, progress, version)
     painter.end()
     return image
@@ -157,6 +170,11 @@ def render_image(style='grafit', status='Açılıyor…', progress=None, version
 
 STYLE = 'cizim'
 BOOT_STATUS = 'Açılıyor…'
+# Size on screen, in physical pixels, of both opening stages. The EXE image is shown pixel for
+# pixel (DPI-aware manifest), so it is drawn at this size; the Qt window takes the same physical
+# size whatever the display scaling, so nothing jumps when it replaces the image. 1.25 × the
+# design keeps it within PyInstaller's splash limit (760 × 480), where it would be resampled.
+BOOT_WIDTH, BOOT_HEIGHT = 750, 412
 
 
 def save_boot_image(path, style=STYLE):
@@ -167,11 +185,11 @@ def save_boot_image(path, style=STYLE):
     bırakmasın diye alfa ya tam saydam ya tam opak yapılır (yalnız yuvarlak köşelerde)."""
     from PySide6.QtGui import QGuiApplication as Application
     application = Application.instance() or Application([])
-    image = render_image(style, BOOT_STATUS, None, '').convertToFormat(QImage.Format_ARGB32)
+    image = render_image(style, BOOT_STATUS, None, '', size=(BOOT_WIDTH, BOOT_HEIGHT)).convertToFormat(QImage.Format_ARGB32)
     background = QColor(INK['bg'])
-    corner = 12
-    for x0 in (0, WIDTH - corner):
-        for y0 in (0, HEIGHT - corner):
+    corner = 16
+    for x0 in (0, BOOT_WIDTH - corner):
+        for y0 in (0, BOOT_HEIGHT - corner):
             for x in range(x0, x0 + corner):
                 for y in range(y0, y0 + corner):
                     color = image.pixelColor(x, y)
@@ -218,10 +236,11 @@ class SplashWindow(QWidget):
         self.setObjectName('gokworksSplash'); self.setAccessibleName('GOKWORKS açılıyor')
         self.style_name, self.version = style, version
         self.status, self.progress = BOOT_STATUS, None
-        self.setFixedSize(WIDTH, HEIGHT)
         screen = QGuiApplication.primaryScreen()
-        if screen is not None:
-            self.move(screen.availableGeometry().center() - self.rect().center())
+        ratio = screen.devicePixelRatio() if screen is not None else 1.0
+        self.setFixedSize(round(BOOT_WIDTH / ratio), round(BOOT_HEIGHT / ratio))
+        if screen is not None:     # centred on the whole screen, like the EXE image it replaces
+            self.move(screen.geometry().center() - self.rect().center())
 
     def step(self, status, progress):
         self.status, self.progress = status, progress
@@ -229,5 +248,6 @@ class SplashWindow(QWidget):
 
     def paintEvent(self, event):
         painter = QPainter(self)
+        painter.scale(self.width() / WIDTH, self.height() / HEIGHT)
         paint(painter, self.style_name, self.status, self.progress, self.version)
         painter.end()
