@@ -47,6 +47,13 @@ SolidWorks gerektiren işlemler, bilgisayarınızdaki lisanslı SolidWorks
 oturumuyla çalışır. Ürünlerin dağıtım ve lisans ayrıntıları için
 [üçüncü taraf bildirimlerine](docs/THIRD_PARTY_NOTICES.md) bakın.
 
+Güncel kaynak kodda SOLIDWORKS destek hedefi **2022, 2023, 2024, 2025 ve
+2026**'dır. Beş yılın API ve C# derleme kontrolü CI'da çalışır; bu geliştirme
+bilgisayarındaki canlı CAD doğrulaması **2025 SP5** üzerindedir. Sürüme bağlı
+sac API'leri ve Service Pack sınırları [uyumluluk kaydında](tools/solidworks_compatibility/README.md)
+açıklanır. Her kurulumun kendi standart şablonlarını kullanın; yeni yılda
+kaydedilmiş CAD/şablon dosyasını eski yılda açabilmek ayrı bir uyumluluk konusudur.
+
 ## Başlangıç
 
 <!-- windows-release:start -->
