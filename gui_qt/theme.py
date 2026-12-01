@@ -81,6 +81,7 @@ QFrame[separator="true"][vertical="true"] { max-height: 16777215px; min-height: 
 /* ---- Panes (flat, separated by 1 px rules, no shadows) ----------------- */
 QFrame#sidebar { background: %(sidebar)s; border: 0; border-right: 1px solid %(border)s; }
 QFrame[card="true"] { background: %(panel)s; border: 1px solid %(border)s; border-radius: %(panel_radius)spx; }
+QFrame#assemblyCard, QFrame#fitInsight { background: %(panel)s; border: 1px solid %(border)s; border-radius: %(panel_radius)spx; }
 
 /* PDF workspace: presentation scoped to this module. */
 QFrame[pdfBlock="true"], QFrame#pdfSummary { background: %(panel)s; border: 1px solid %(border)s; border-radius: %(panel_radius)spx; }

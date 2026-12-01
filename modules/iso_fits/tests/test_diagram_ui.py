@@ -71,8 +71,8 @@ def test_equivalent_iso_and_manual_limits_share_section_bands_and_sample_results
                                ('sample_state', 'diametral_result', 'radial_result', 'fit_kind')}
                     hole, shaft_diameter = reference.sample(sample)
                     difference = hole - shaft_diameter
-                    state = ('BOŞLUK VAR' if difference > 0 else
-                             'SIKILIK VAR' if difference < 0 else 'SINIRDA TEMAS')
+                    state = ('boşluk var' if difference > 0 else
+                             'sıkılık var' if difference < 0 else 'sınırda temas')
                     assert results['sample_state'] == f'Seçilen örnek: {state}'
                     assert bool(tags.get('overlap')) == (difference < 0)
                     assert bool(tags.get('clearance')) == (difference > 0)

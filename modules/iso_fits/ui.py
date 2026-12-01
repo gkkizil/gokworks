@@ -284,7 +284,7 @@ class IsoPage(CalculationPage):
             nearest = m.closest_pair(fit)
             preset = m.closest_preset(fit)
             compatibility = self.compatibility_text(fit, check, nearest, unit)
-            comparison = ('DELİK · ' + self.match_text(fit.hole, 'hole') + '\n\nMİL · ' + self.match_text(fit.shaft, 'shaft') +
+            comparison = ('Delik · ' + self.match_text(fit.hole, 'hole') + '\n\nMil · ' + self.match_text(fit.shaft, 'shaft') +
                           '\n\nKarşılaştırma mevcut 11 delik / 18 mil sınıfı içindedir. '
                           'Yakınlık, alt/üst sapma farklarının mutlak toplamıdır. Kullanım adları öneridir; '
                           'yağlama kararı için yüzey, malzeme ve çalışma koşulları gerekir.')

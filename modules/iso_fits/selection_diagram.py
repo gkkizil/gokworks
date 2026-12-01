@@ -67,7 +67,7 @@ def draw_selection(canvas, fit, appearance, scale, sample='Orta değer'):
     bore_top, bore_bottom = center - bore_height / 2, center + bore_height / 2
     shaft_top, shaft_bottom = center - shaft_height / 2, center + shaft_height / 2
 
-    text(20 * scale, 21 * scale, 'MONTAJ KESİTİ', fill=color(MUTED),
+    text(20 * scale, 21 * scale, 'Montaj kesiti', fill=color(MUTED),
          font=small, anchor='w', tags='diagram_title')
     housing_fill = color(GRID)
     hatch_color = color(BORDER_STRONG)
@@ -108,14 +108,14 @@ def draw_selection(canvas, fit, appearance, scale, sample='Orta değer'):
     # exact sample diameter, so the drawing cannot imply nominal = actual.
     hole_label_y = bore_top - housing_thickness / 2 - 8 * scale
     if housing_thickness > 30 * scale:
-        text(left + 10 * scale, hole_label_y, f'DELİK · Ø{nominal} {fit.hole.code}',
+        text(left + 10 * scale, hole_label_y, f'Delik · Ø{nominal} {fit.hole.code}',
              anchor='w', width=housing_width - 20 * scale, font=bold, tags='hole_label')
         text(left + 10 * scale, hole_label_y + 16 * scale, f'Ø{format_mm(hole)} mm',
              anchor='w', fill=color(MUTED), font=small, tags='hole_sample')
     else:
         text(width / 2, bore_top - housing_thickness / 2,
-             f'DELİK · Ø{nominal} {fit.hole.code}', font=bold, tags='hole_label')
-    text(width / 2, center - 8 * scale, f'MİL · Ø{nominal} {fit.shaft.code}',
+             f'Delik · Ø{nominal} {fit.hole.code}', font=bold, tags='hole_label')
+    text(width / 2, center - 8 * scale, f'Mil · Ø{nominal} {fit.shaft.code}',
          fill=color(PRIMARY_TEXT), font=bold,
          width=max(1, shaft_width - 12 * scale), tags='shaft_label')
     if shaft_height > 37 * scale:

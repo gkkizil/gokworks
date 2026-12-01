@@ -9,7 +9,7 @@ from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QSizePolicy, QStyle, QStyledItemDelegate, QVBoxLayout, QWidget
 
 from gui_qt.components import label
-from gui_qt.theme import COLORS
+from gui_qt.theme import COLORS, FONT_SIZES
 from . import guidance as g
 from . import rules as r
 
@@ -34,8 +34,9 @@ class PresetDelegate(QStyledItemDelegate):
         rect = QRectF(option.rect).adjusted(2, 2, -4, -2)
         base = QFont(option.font)
         if row.get('header'):
-            font = QFont(base); font.setPixelSize(10); font.setBold(True); font.setLetterSpacing(QFont.AbsoluteSpacing, .6)
-            painter.setFont(font); painter.setPen(tone)
+            # Section-header style: 12 px semibold, sentence case, no letter spacing.
+            font = QFont(base); font.setPixelSize(FONT_SIZES['section']); font.setWeight(QFont.DemiBold)
+            painter.setFont(font); painter.setPen(QColor(c['text']))
             painter.drawText(rect.adjusted(6, 8, 0, 0), Qt.AlignLeft | Qt.AlignVCenter, row.get('name', ''))
             painter.restore(); return
         selected = bool(option.state & QStyle.State_Selected)
@@ -102,6 +103,12 @@ class AssemblyIcon(QWidget):
             p.drawPath(path)
 
 
+def _tone(widget, tone):
+    """Semantic colour from the theme's QLabel[tone] rules (success / warning / danger)."""
+    if (widget.property('tone') or '') != tone:
+        widget.setProperty('tone', tone); widget.style().unpolish(widget); widget.style().polish(widget)
+
+
 class AssemblyCard(QFrame):
     def __init__(self, appearance):
         super().__init__()
@@ -112,7 +119,7 @@ class AssemblyCard(QFrame):
         body = QVBoxLayout(self); body.setContentsMargins(12, 12, 12, 12); body.setSpacing(4)
         body.addStretch()
         self.icon = AssemblyIcon(appearance); body.addWidget(self.icon, alignment=Qt.AlignHCenter)
-        caption = label('MONTAJ', 'muted'); caption.setAlignment(Qt.AlignHCenter); caption.setProperty('eyebrow', True)
+        caption = label('Montaj', 'muted'); caption.setAlignment(Qt.AlignHCenter)
         body.addWidget(caption)
         self.title = label('', 'section'); self.title.setAlignment(Qt.AlignHCenter); body.addWidget(self.title)
         self.detail = label('', 'muted'); self.detail.setAlignment(Qt.AlignHCenter); body.addWidget(self.detail)
@@ -122,16 +129,11 @@ class AssemblyCard(QFrame):
         method = g.assembly(fit)
         self.icon.set_kind(method.icon, method.tone)
         self.title.setText(method.title); self.detail.setText(method.detail)
-        self.title.setStyleSheet(f'font-size: 14px; color: {COLORS[self.appearance()][method.tone]};')
-        self.style_frame(method.tone)
-
-    def style_frame(self, tone):
-        c = COLORS[self.appearance()]
-        self.setStyleSheet(f'QFrame#assemblyCard {{ background: {c["panel"]}; border: 1px solid {c[tone]}; border-radius: 4px; }}')
+        _tone(self.title, method.tone)      # the method's meaning colour; the frame stays neutral (theme)
 
     def clear(self):
-        self.icon.set_kind('slide', 'muted'); self.title.setText('—'); self.detail.setText('Geçerli sınırlar girin.')
-        self.title.setStyleSheet(''); self.style_frame('border')
+        self.icon.set_kind('slide', 'muted'); self.title.setText(''); self.detail.setText('Geçerli sınırlar girin.')
+        _tone(self.title, '')
 
 
 class InsightPanel(QFrame):
@@ -144,15 +146,16 @@ class InsightPanel(QFrame):
         body = QVBoxLayout(self); body.setContentsMargins(12, 10, 12, 10); body.setSpacing(6)
         metrics = QHBoxLayout(); metrics.setSpacing(24)
         self.metric_labels = {}
-        for key, caption in (('min', 'EN AZ BOŞLUK · Cmin'), ('max', 'EN ÇOK BOŞLUK · Cmax')):
-            column = QVBoxLayout(); column.setSpacing(0)
-            title = label(caption, 'muted'); title.setProperty('eyebrow', True); column.addWidget(title)
-            value = QLabel(''); value.setTextInteractionFlags(Qt.TextSelectableByMouse); column.addWidget(value)
+        for key, caption in (('min', 'En az boşluk · Cmin'), ('max', 'En çok boşluk · Cmax')):
+            column = QHBoxLayout(); column.setSpacing(6)
+            title = label(caption, 'muted', wrap=False); column.addWidget(title)
+            value = QLabel(''); value.setTextInteractionFlags(Qt.TextSelectableByMouse); value.setProperty('pcValue', True)
+            column.addWidget(value)
             self.metric_labels[key] = value; metrics.addLayout(column)
         metrics.addStretch(); body.addLayout(metrics)
         rule = QFrame(); rule.setProperty('separator', True); rule.setFixedHeight(1); body.addWidget(rule)
         self.meaning = label(''); body.addWidget(self.meaning)
-        usage_title = label('KULLANIM VE ÖRNEKLER', 'success'); usage_title.setProperty('eyebrow', True)
+        usage_title = label('Kullanım ve örnekler', 'section')
         usage_title.setObjectName('usageTitle'); body.addWidget(usage_title)
         self.usage_title = usage_title
         self.examples = label(''); self.examples.setTextInteractionFlags(Qt.TextSelectableByMouse); body.addWidget(self.examples)
@@ -160,25 +163,22 @@ class InsightPanel(QFrame):
         body.addStretch()
 
     def set_fit(self, fit, unit):
-        c = COLORS[self.appearance()]
         for key, value in (('min', fit.minimum_clearance_nm), ('max', fit.maximum_clearance_nm)):
             word = 'boşluk' if value > 0 else 'sıkılık' if value < 0 else 'temas'
             tone = 'success' if value > 0 else 'danger' if value < 0 else 'warning'
             widget = self.metric_labels[key]
             widget.setText(f'{r.format_deviation(value, unit)} ({word})')
-            widget.setStyleSheet(f'font-size: 16px; font-weight: 600; color: {c[tone]};')
+            _tone(widget, tone)
         self.meaning.setText({'clearance': 'Mil her ölçü sınırında delikten küçük veya eşittir; parça elle takılır.',
                               'transition': 'Gerçekleşen ölçüye göre küçük boşluk veya sıkılık oluşabilir.',
                               'interference': 'Mil her ölçü sınırında delikten büyüktür; montaj ancak pres veya ısıl yöntemle yapılır.'}[fit.kind])
         text, code, exact = g.usage(fit)
         self.examples.setText(text or 'Bu eşleşme için örnek kaydı yok.')
         self.source.setText((f'{code} için ' if exact else f'En yakın hazır geçme {code}: ') + g.USAGE_NOTE)
-        self.usage_title.setStyleSheet(f'color: {c["accent"]};')
-        self.setStyleSheet(f'QFrame#fitInsight {{ background: {c["panel"]}; border: 1px solid {c["border"]}; border-radius: 4px; }}')
 
     def clear(self):
         for widget in self.metric_labels.values():
-            widget.setText('—'); widget.setStyleSheet('font-size: 16px; font-weight: 600;')
+            widget.setText(''); _tone(widget, '')
         self.meaning.setText('Geçerli sınırlar girildiğinde sonuç burada görünür.')
         self.examples.clear(); self.source.clear()
 

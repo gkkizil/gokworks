@@ -28,10 +28,10 @@ def draw(canvas, fit, view, sample, appearance, scale):
         canvas.create_line(60*scale, y(0), width-22*scale, y(0), fill=color(MUTED), dash=(5, 4))
         text(12*scale, y(0), '0 µm', fill=color(MUTED), anchor='w')
         text(width/2, 10*scale, 'Sapmalar (µm) · 0 = nominal çap', fill=color(MUTED))
-        for band, fraction, paint, role in [(fit.hole, .39, ACCENT, 'DELİK'), (fit.shaft, .74, MUTED, 'MİL')]:
+        for band, fraction, paint, role in [(fit.hole, .39, ACCENT, 'Delik'), (fit.shaft, .74, MUTED, 'Mil')]:
             x = width*fraction; half = min(38*scale, width*.085)
             canvas.create_rectangle(x-half, y(band.upper_nm), x+half, y(band.lower_nm),
-                                    fill=color(paint), outline=color(paint), tags='hole_band' if role == 'DELİK' else 'shaft_band')
+                                    fill=color(paint), outline=color(paint), tags='hole_band' if role == 'Delik' else 'shaft_band')
             text(x, y(band.upper_nm)-10*scale, format_deviation(band.upper_nm, 'µm'))
             if band.lower_nm != band.upper_nm:
                 text(x, y(band.lower_nm)+10*scale, format_deviation(band.lower_nm, 'µm'))
@@ -102,13 +102,13 @@ def _draw_section(canvas, fit, sample, appearance, scale, color):
         canvas.create_line(gx, min(bore_top, shaft_top), gx, max(bore_top, shaft_top),
                            fill=edge, arrow='both', arrowshape=(3*scale, 4*scale, 1.5*scale), tags='radial_dimension')
         text(right+4*scale, (bore_top+shaft_top)/2, 'g', fill=edge, font=bold, anchor='w')
-    text(width/2, 16*scale, f'DELİK {fit.hole.code} · D = Ø{format_mm(hole)} mm',
+    text(width/2, 16*scale, f'Delik {fit.hole.code} · D = Ø{format_mm(hole)} mm',
          font=bold, width=width-24*scale, tags='hole_label')
-    text(width/2, center, f'MİL {fit.shaft.code}\nd = Ø{format_mm(shaft)} mm',
+    text(width/2, center, f'Mil {fit.shaft.code}\nd = Ø{format_mm(shaft)} mm',
          fill=color(PRIMARY_TEXT), font=bold,
          width=shaft_right-shaft_left-12*scale, tags='shaft_label')
     canvas.create_line(12*scale, 197*scale, width-12*scale, 197*scale, fill=color(BORDER))
-    state = 'BOŞLUK VAR' if difference > 0 else 'SIKILIK VAR' if difference < 0 else 'SINIRDA TEMAS'
+    state = 'boşluk var' if difference > 0 else 'sıkılık var' if difference < 0 else 'sınırda temas'
     text(width/2, 215*scale, f'Seçilen örnek: {state}', fill=edge, font=bold, tags='sample_state')
     if difference:
         relation = 'boşluk' if difference > 0 else 'sıkılık'

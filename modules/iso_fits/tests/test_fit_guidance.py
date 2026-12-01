@@ -45,7 +45,7 @@ def test_iso_page_shows_cards_assembly_and_usage(qtbot, tmp_path):
     window = MainWindow(tmp_path / 'settings.json'); qtbot.addWidget(window); window.show()
     window.navigate('iso_fits'); page = window.pages['iso_fits']
     page.form.set_value('hole', 'H7'); page.form.set_value('shaft', 's6')
-    qtbot.waitUntil(lambda: page.assembly_card.title.text() == 'PRES / ISIL MONTAJ', timeout=2000)
+    qtbot.waitUntil(lambda: page.assembly_card.title.text() == 'Pres / ısıl montaj', timeout=2000)
     assert '(sıkılık)' in page.insight.metric_labels['min'].text()
     assert 'Kalıcı montaj' in page.insight.examples.text()
     assert page.presets.currentIndex().data().startswith('H7 / s6')
@@ -53,4 +53,4 @@ def test_iso_page_shows_cards_assembly_and_usage(qtbot, tmp_path):
     page.form.set_value('method', 'Manuel kontrol')
     qtbot.waitUntil(lambda: not page.presets.isVisible(), timeout=2000)
     page.form.set_value('diameter', 'abc')
-    qtbot.waitUntil(lambda: page.assembly_card.title.text() == '—', timeout=2000)
+    qtbot.waitUntil(lambda: page.assembly_card.title.text() == '', timeout=2000)
