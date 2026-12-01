@@ -169,7 +169,7 @@ def test_sorted_result_rows_keep_their_own_status_and_open_their_own_pdf(window,
         assert opened[-1] == str(target)
     assert [page.tiles[k].text() for k in ('PASS', 'WARNING', 'FAIL', 'sheets')] == ['1', '1', '1', '1']
     assert page.tabs.tabText(2) == 'Sonuçlar · 3' and not page.results_empty.isVisible()
-    assert page.step_buttons[2].text() == '4 · Sonuçlar · 3'
+    assert page.step_buttons[2].text() == '3 · Sonuçlar · 3'
 
 
 def test_dependent_options_follow_their_parent_and_the_summary_follows_the_options(window):
@@ -245,8 +245,8 @@ def test_steps_and_the_next_step_box_lead_the_user_from_empty_to_results(window,
     from modules.automatic_drawing.models import DrawingResult
     page = window.pages['automatic_drawing']
     assert not page.tabs.tabBar().isVisible()                       # numbered steps replace the tabs
-    assert [b.text() for b in page.step_buttons] == ['2 · Kontrol', '3 · Ayarlar', '4 · Sonuçlar']
-    assert page.guide_button.text() == 'Dosya ekle…' and 'ekleyin' in page.guide_text.text()
+    assert [b.text() for b in page.step_buttons] == ['1 · Kontrol', '2 · Ayarlar', '3 · Sonuçlar']
+    assert page.guide_button.isHidden() and 'ekleyin' in page.guide_text.text()   # adding lives in the left panel
     source = Source(str(tmp_path/'Flans.SLDPRT'), 'Varsayılan')
     page.add_sources([source])
     assert page.guide_button.text() == 'Kontrol et' and 'kontrol' in page.guide_text.text()
