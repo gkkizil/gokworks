@@ -108,8 +108,8 @@ class WeightPage(CalculationPage):
 
     # ---- layout pieces ---------------------------------------------------------------
     def _add_section_view(self):
-        diagram = self.add_diagram('section', 'Kesit', width=650, height=330)
-        diagram.setMinimumHeight(240)
+        diagram = self.add_diagram('section', 'Kesit', width=650, height=280)
+        diagram.setMinimumHeight(220)
         diagram.setMaximumHeight(460)
         self.diagram_tabs.setMaximumHeight(460 + self.diagram_tabs.tabBar().sizeHint().height() + 2)
 
@@ -147,7 +147,7 @@ class WeightPage(CalculationPage):
         self.list_view.setEditTriggers(QAbstractItemView.DoubleClicked | QAbstractItemView.EditKeyPressed)
         self.list_view.setAccessibleName('Hesaplama listesi')
         self.list_view.setMinimumHeight(150); self.list_view.setMaximumHeight(280)
-        fit_columns(self.list_view, elastic=0, minimum=120, defaults={4: 80, 5: 55, 6: 80, 7: 85, 8: 80, 9: 90},
+        fit_columns(self.list_view, elastic=0, minimum=76, defaults={4: 70, 5: 46, 6: 72, 7: 82, 8: 86, 9: 76},
                     settings=self.settings, key='weight.list')
         self.right.insertWidget(self.right.count() - 1, self.list_view)
         tools = QWidget(); tools_layout = QHBoxLayout(tools); tools_layout.setContentsMargins(0, 0, 0, 0)
