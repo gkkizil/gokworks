@@ -134,7 +134,9 @@ def nest(project, *, deadline, initial=None, stop=None, progress=None):
                     rows.append(replace(row, sheet_number=numbers[key]))
             kept = {(row.part_id, row.instance) for row in rows}
             metrics = {}
-            for part in project.parts:
+            waiting = [item for item in instances if (item[0].id,item[1]) not in kept]
+            for part,_ in waiting:
+                if part.id in metrics: continue
                 checkpoint()
                 if part.id not in shapes: variants(part)
                 a,b,c,d = shapes[part.id].bounds
@@ -143,8 +145,7 @@ def nest(project, *, deadline, initial=None, stop=None, progress=None):
                 area,long,short,noise = metrics[item[0].id]
                 return ((long,area) if ordering == 'long' else (short,area) if ordering == 'short'
                         else (area*(.75+.5*noise),long) if ordering == 'noise' else (area,long))
-            pending = sorted((item for item in instances if (item[0].id, item[1]) not in kept),
-                             key=rank, reverse=True)
+            pending = sorted(waiting,key=rank,reverse=True)
             while pending:
                 checkpoint()
                 part,instance = pending.pop(0)

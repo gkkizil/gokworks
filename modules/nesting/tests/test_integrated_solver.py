@@ -52,6 +52,51 @@ def test_partial_seed_is_completed_without_opening_another_sheet():
     assert {(x.sheet_id,x.sheet_number) for x in result.placements}=={(p.sheets[0].id,1)}
 
 
+def test_incomplete_seed_uses_other_stock_before_compacting(monkeypatch):
+    p = setup([Part.create('First',box(0,0,20,20),thickness=2),
+               Part.create('Second',box(0,0,20,20),thickness=3)])
+    p.sheets[0].thickness = 2
+    p.sheets.append(replace(p.sheets[0],id='other',thickness=3))
+    first,second = p.parts
+    seed = Result(p.fingerprint(),[Placement(first.id,1,p.sheets[0].id,1,50,50,0)],
+                  [second.id],'test','',0.,0,'')
+
+    def out_of_time(*args):
+        raise engine.SearchEnded()
+
+    monkeypatch.setattr(engine,'plate_strip_area',out_of_time)
+    result = engine.nest(p,initial=seed,budget=one_pass())
+    assert validate_result(p,result)
+    assert {row.sheet_id for row in result.placements}=={p.sheets[0].id,'other'}
+
+
+def test_fast_mixed_job_retains_early_stock_layout_after_native_time_is_used(monkeypatch):
+    p = setup([Part.create('First',box(0,0,20,20),thickness=2,quantity=3),
+               Part.create('Second',box(0,0,20,20),thickness=3,quantity=4)])
+    p.sheets[0].thickness = 2
+    p.sheets.append(replace(p.sheets[0],id='other',thickness=3))
+    p.options.seconds = None
+    now = time.monotonic()
+    clock = [now]
+    monkeypatch.setattr(time,'monotonic',lambda:clock[0])
+    monkeypatch.setattr(solver,'for_project',lambda project,started:SearchBudget(now,now+8,now+8,4,3,2))
+
+    @contextmanager
+    def finite(*args):
+        yield None
+
+    def strip(*args,**kw):
+        clock[0] = now+8
+        return Result(p.fingerprint(),[],[part.id for part in p.parts for _ in range(part.quantity)],
+                      'test','',0.,0,'',timed_out=True)
+
+    monkeypatch.setattr(packing_solver,'search',finite)
+    monkeypatch.setattr(sparrow,'nest',strip)
+    result = solver.nest(p)
+    assert result.timed_out and validate_result(p,result)
+    assert len(result.placements)==7
+
+
 @pytest.mark.parametrize('legacy_engine',['GOKWORKS NFP','Sparrow','Sparrow + GOKWORKS'])
 def test_default_pipeline_uses_sparrow_for_all_legacy_metadata_and_never_regresses(monkeypatch,legacy_engine):
     p=project();p.options.engine=legacy_engine

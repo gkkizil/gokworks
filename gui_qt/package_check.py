@@ -200,6 +200,7 @@ def check(output):
         assert (Path(folder)/'Nesting-DXF/MARKALAMA.csv').is_file()
         packing_verified = False
         mixed_packing_verified = False
+        fast_group_stock_verified = False
         variable_stock_verified = False
         larger_stock_verified = False
         automatic_budget_verified = False
@@ -272,6 +273,20 @@ def check(output):
             assert len(automatic.placements)==4 and not automatic.unplaced
             assert not automatic.stopped and any(message.startswith('En az levha sayısı doğrulandı') for message in messages)
             automatic_budget_verified = True
+            mixed.options.quality = 'Hızlı'
+            mixed.sheets.extend([Sheet('steel-wide','Steel wide',150,100,stock=1),
+                                 Sheet('stainless-wide','Stainless wide',140,85,3,'AISI 304',stock=1)])
+            empty = Result(mixed.fingerprint(),[],missing,'smoke','',0.,0,'')
+            with finite_search(mixed,time.monotonic()+12) as finite:
+                finite.future.result(timeout=10)
+                for task in finite.probe_tasks:
+                    task.result(timeout=10)
+                assert {'g0-stock-solution.json','g1-stock-solution.json'}.issubset(
+                    worker.certificate.name for worker in finite.workers)
+                fast_layout = finite.contender(empty,None)
+                assert fast_layout and not fast_layout.unplaced and len(fast_layout.placements)==4
+                assert {row.sheet_id for row in fast_layout.placements}=={'steel','stainless'}
+                fast_group_stock_verified = True
         hole_project=new_project()
         hole_project.sheets[0].width=110;hole_project.sheets[0].height=110;hole_project.sheets[0].stock=1
         hole_project.options.margin=4;hole_project.options.seconds=.7;hole_project.options.quality='Hızlı'
@@ -454,6 +469,7 @@ def check(output):
         report = dict(status='passed',framework='PySide6 / Qt Widgets',pyside=pyside_version,qt=qVersion(),
                       distribution=distribution, bundled_dwg_converter=bundled_dwg, packing_solver_verified=packing_verified,
                       packing_solver_mixed_verified=mixed_packing_verified,
+                      packing_solver_fast_group_stock_verified=fast_group_stock_verified,
                       packing_solver_variable_stock_verified=variable_stock_verified,
                       packing_solver_larger_stock_verified=larger_stock_verified,
                       packing_solver_automatic_budget_verified=automatic_budget_verified,
