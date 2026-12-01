@@ -9,7 +9,7 @@ import pytest
 from shapely import affinity
 from shapely.geometry import MultiPolygon, box
 
-from modules.nesting import packing_solver, solver
+from modules.nesting import local_repair, packing_solver, solver
 from modules.nesting.geometry import placed
 from modules.nesting.layout_score import layout_score
 from modules.nesting.materials import new_project
@@ -229,7 +229,8 @@ def test_slow_primary_group_releases_its_slot_and_keeps_its_certificate(monkeypa
     assert len(launches)==2 and validate_result(order,improved)
 
 
-def test_two_sheet_groups_keep_separate_certificates_and_stock(monkeypatch,tmp_path):
+@pytest.mark.parametrize('incomplete',[False,True])
+def test_two_sheet_groups_keep_separate_certificates_and_stock(monkeypatch,tmp_path,incomplete):
     parts = [Part.create(str(i),box(0,0,35,34),quantity=4,thickness=i+1) for i in range(2)]
     stock = [Sheet(f'{i}-{j}',f'{i}-{j}',width,height,thickness=i+1,stock=1)
              for i in range(2) for j,(width,height) in enumerate(((80,56),(90,52)))]
@@ -241,6 +242,7 @@ def test_two_sheet_groups_keep_separate_certificates_and_stock(monkeypatch,tmp_p
     order.options.quality = 'Dengeli'
     launched = []
     monkeypatch.setattr(packing_solver,'executable_path',lambda:tmp_path/'test.exe')
+    monkeypatch.setattr(local_repair,'repair_unplaced',lambda *args:iter(()))
 
     class Exited:
         returncode = 0
@@ -249,9 +251,14 @@ def test_two_sheet_groups_keep_separate_certificates_and_stock(monkeypatch,tmp_p
 
     def start(command, *, cwd, **options):
         certificate = cwd/command[command.index('--certificate')+1]
-        launched.append(certificate.stem.removesuffix('-solution'))
-        if 'partition' in certificate.stem:
+        name = certificate.stem.removesuffix('-solution')
+        launched.append(name)
+        if 'partition' in name:
             items = [pose(x=3,y=3),pose(x=40,y=3)]
+            if incomplete and name=='g1-partition-0-second':
+                return Exited()
+            if incomplete and name=='g0-partition-0-second':
+                items.pop()
             certificate.write_text(json.dumps(dict(bins=[dict(id=0,copies=1,items=items)])),encoding='utf-8')
         return Exited()
 
@@ -259,8 +266,12 @@ def test_two_sheet_groups_keep_separate_certificates_and_stock(monkeypatch,tmp_p
     with packing_solver.search(order,time.monotonic()+30) as worker:
         worker.future.result(timeout=2)
         layout = worker.contender(result(order,[]),None)
-    assert [name for name in launched if 'partition' in name]==[
+    expected = [
         'g0-partition-0-first','g0-partition-0-second','g1-partition-0-first','g1-partition-0-second']
+    if incomplete:
+        expected += [
+            'g1-partition-2-first','g1-partition-2-second','g0-partition-2-first','g0-partition-2-second']
+    assert [name for name in launched if 'partition' in name]==expected
     assert layout and validate_result(order,layout)
     assert {row.sheet_id for row in layout.placements}=={sheet.id for sheet in stock}
     for part in parts:
