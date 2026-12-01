@@ -265,6 +265,21 @@ def test_detailed_contours_get_a_complete_baseline_before_expensive_nfp(monkeypa
     assert validate_result(p,r)
 
 
+@pytest.mark.parametrize('gap',[0.,1e-6,3.])
+def test_prepared_clearance_preserves_exact_overlap_and_hole_checks(gap):
+    from shapely import prepare
+    from modules.nesting import engine
+
+    fixed = Polygon(box(0,0,30,30).exterior,[box(5,5,25,25).exterior])
+    prepare(fixed)
+    positions = [(35,0),(0,0),(30,0),(30-1e-8,0),(30-1e-5,0),
+                 (8,8),(8-1e-7,8),(8-1e-5,8),(5,5)]
+    for x,y in positions:
+        moving = box(x,y,x+4,y+4)
+        expected = moving.intersection(fixed).area>1e-6 or moving.distance(fixed)+1e-6<gap
+        assert engine._violates_clearance(fixed,moving,gap)==expected
+
+
 def concave_project():
     p=project([Part.create('C',Polygon([(0,0),(100,0),(100,20),(20,20),
                                       (20,80),(100,80),(100,100),(0,100)])),

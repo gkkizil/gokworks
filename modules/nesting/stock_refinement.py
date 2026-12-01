@@ -14,6 +14,7 @@ from .rotations import angle_allowed
 
 
 def refine_stock(project, plates, place, bounds, checkpoint, commit, *, pending=None):
+    """Repair plates using a placement callback that polls the supplied guard."""
     parts = {p.id:p for p in project.parts}
     metrics = {}
     beam_width, max_rows, allowance = {'Hızlı': (4, 24, .12), 'Dengeli': (8, 48, .4),
@@ -166,7 +167,7 @@ def refine_stock(project, plates, place, bounds, checkpoint, commit, *, pending=
             for i in choices:
                 sheet,number,previous = draft[i]
                 if not compatible(old,sheet): continue
-                point = place(parts[old.part_id],sheet,previous,precise)
+                point = place(parts[old.part_id],sheet,previous,precise,guard)
                 guard()
                 if point is not None:
                     x,y,angle = point
@@ -175,6 +176,60 @@ def refine_stock(project, plates, place, bounds, checkpoint, commit, *, pending=
             else:
                 return None
         return draft
+
+    def trim_stock(index, sheet, options, deadline):
+        """Reserve a smaller sheet while relocating only the contour that overhangs it."""
+        peers = [i for i,(s,_,_) in enumerate(plates) if i!=index and s.material==sheet.material]
+        if not peers or time.monotonic()>=deadline:
+            return None
+
+        class YieldTrim(Exception):
+            pass
+
+        def guard():
+            checkpoint()
+            if time.monotonic()>=deadline:
+                raise YieldTrim()
+
+        edge = project.options.margin+project.options.kerf/2
+        try:
+            for left,bottom,right,top,rows in options:
+                extents = []
+                for row in rows:
+                    guard()
+                    x0,y0,x1,y1 = bounds(row.part_id,row.angle)
+                    pad = parts[row.part_id].geometry_error
+                    extents.append((row,row.x+x0-pad,row.y+y0-pad,row.x+x1+pad,row.y+y1+pad))
+                xs = [edge-left]
+                ys = [edge-bottom]
+                if right-left+2*edge > sheet.width:
+                    xs.append(sheet.width-edge-right)
+                if top-bottom+2*edge > sheet.height:
+                    ys.append(sheet.height-edge-top)
+                choices = []
+                for dx in xs:
+                    for dy in ys:
+                        keep, move = [], []
+                        for row,x0,y0,x1,y1 in extents:
+                            guard()
+                            if (x0+dx>=edge-1e-7 and y0+dy>=edge-1e-7
+                                    and x1+dx<=sheet.width-edge+1e-7 and y1+dy<=sheet.height-edge+1e-7):
+                                keep.append(replace(row,x=row.x+dx,y=row.y+dy))
+                            else:
+                                move.append(row)
+                        if keep and 1<=len(move)<=12:
+                            choices.append((keep,move))
+                for keep,move in sorted(choices,key=lambda option:len(option[1])):
+                    guard()
+                    indices = [index,*[i for i in peers if any(compatible(row,plates[i][0]) for row in move)]]
+                    targets = [(sheet,1,keep),*[plates[i] for i in indices[1:]]]
+                    relocated = insert(sorted(move,key=metric,reverse=True),targets,False,guard)
+                    if relocated is not None:
+                        replacements = dict(zip(indices,relocated))
+                        return [replacements.get(i,plate) for i,plate in enumerate(plates)]
+        except YieldTrim:
+            return None
+        return None
 
     def exchange(rows, targets):
         """Move a few small blockers out, insert the tail, then reinsert all.
@@ -255,7 +310,7 @@ def refine_stock(project, plates, place, bounds, checkpoint, commit, *, pending=
                         equivalent_targets.add(key)
                         query = (old.part_id, key)
                         if query not in tested:
-                            tested[query] = place(parts[old.part_id], sheet, previous, False)
+                            tested[query] = place(parts[old.part_id],sheet,previous,False,guard)
                         guard()
                         point = tested[query]
                         if point is None:
@@ -370,6 +425,7 @@ def refine_stock(project, plates, place, bounds, checkpoint, commit, *, pending=
             replacements = dict(zip(indices,matched))
             accept([replacements.get(i,plate) for i,plate in enumerate(plates)])
 
+    trimming_deadline = time.monotonic()+allowance
     for index in range(len(plates)):
         checkpoint(); source = plates[index]
         used = Counter(p[0].id for p in plates)
@@ -383,6 +439,11 @@ def refine_stock(project, plates, place, bounds, checkpoint, commit, *, pending=
             if sheet.geometry is None and alternatives is None:
                 alternatives = tuple(rigid_options(source[2],checkpoint))
             shifted = rigid_placement(alternatives or (),sheet)
+            if shifted is None and sheet.geometry is None:
+                trimmed = trim_stock(index,sheet,alternatives or (),trimming_deadline)
+                if trimmed is not None:
+                    accept(trimmed)
+                    break
             draft = [(sheet,1,shifted)] if shifted else rebuild(source[2],[(sheet,1,[])])
             if draft is not None:
                 accept(plates[:index]+draft+plates[index+1:])

@@ -111,8 +111,8 @@ def test_cancel_inside_plate_assignment_search_retains_the_verified_seed(monkeyp
     original = engine.refine_stock
 
     def cancel_during_beam(project, plates, place, bounds, checkpoint, commit):
-        def stop_after_placement(part, sheet, previous, precise):
-            point = place(part, sheet, previous, precise)
+        def stop_after_placement(part,sheet,previous,precise,guard):
+            point = place(part,sheet,previous,precise,guard)
             if isinstance(previous, tuple) and point is not None:
                 stop.set()
             return point
@@ -148,7 +148,7 @@ def test_exchange_drafts_cannot_lose_displaced_instances_or_mutate_the_input(mon
     monkeypatch.setattr(stock_refinement,'time',SimpleNamespace(monotonic=lambda:clock[0]))
     def checkpoint():
         if cancelled[0]: raise InterruptedError('Caller cancelled')
-    def place(part,sheet,previous,precise):
+    def place(part,sheet,previous,precise,guard):
         if part.id==p.parts[1].id and sheet.id=='small' and not previous:
             inserted.append(part.id)
             if interruption=='cancel':cancelled[0]=True
@@ -225,6 +225,18 @@ def test_stock_assignment_saves_the_only_narrow_slot_for_the_long_layout():
     assert calculate(p,result)['gross_area']==63*24+32*56
 
 
+def test_shrinking_one_sheet_moves_only_the_parts_outside_the_smaller_stock():
+    p = project([Part.create('Wide',box(0,0,60,30)),Part.create('Short',box(0,0,20,18)),
+                 Part.create('Long',box(0,0,80,20))],
+                [Sheet('large','Plate',100,50,stock=2),Sheet('medium','Offcut',65,35,stock=1)])
+    initial = seed(p,[(0,1,0,1,1.1,1.1,0),(1,1,0,1,64.1,1.1,0),(2,1,0,2,1.1,1.1,0)])
+    result = refine(p,initial)
+    assert validate_result(p,result)
+    assert [next(row.sheet_id for row in result.placements if row.part_id==part.id)
+            for part in p.parts]==['medium','large','large']
+    assert calculate(p,result)['gross_area']==65*35+100*50
+
+
 @pytest.mark.parametrize('unusable',['empty','material','thickness','dimensions'])
 def test_ineligible_smaller_stocks_cannot_replace_the_source(unusable):
     p=project([Part.create('Bar',box(0,0,60,20))],
@@ -256,7 +268,7 @@ def test_rebuilding_drops_unused_target_plates_from_stock_reservations():
     initial=seed(p,[(0,1,0,1,2,2,0),(0,2,1,1,2,2,0),(0,3,2,1,2,2,0)])
     plates=[(s,1,[r for r in initial.placements if r.sheet_id==s.id]) for s in p.sheets]
     rebuilding=False; committed=[]
-    def place(part,sheet,previous,precise):
+    def place(part,sheet,previous,precise,guard):
         nonlocal rebuilding
         if sheet.id!='a':return None
         if not previous:rebuilding=True

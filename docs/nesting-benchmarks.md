@@ -16,7 +16,9 @@
 | `gardeyn4_variable_stock`, `gardeyn7_variable_stock` | 80 ve 160 düzensiz parçanın üç farklı ölçüdeki sınırlı stokla çözülmesi |
 | `gardeyn4_variable_stock_stainless`, `gardeyn_mixed_variable_stock` | Farklı malzeme ve kalınlıkta 90 ve 240 parçanın sınırlı stokla tek işte çözülmesi |
 | `gardeyn_three_stock_groups` | 320 parçanın 2 ve 4 mm S235JR ile 3 mm AISI 304 stoklarında tek süre içinde çözülmesi |
+| `gardeyn4_two_plates`, `gardeyn7_two_plates` | 80 ve 160 düzensiz parçanın bir 2.400 × 1.500 mm ve bir 3.000 × 1.500 mm levhayla çözülmesi |
 | `2d-irregular-remnant-with-void` | Dört parçanın delikli, L biçimli artık levhaya yerleşmesi |
+| `2d-exact-square-grid`, `2d-steel-plate-grid`, `2d-wood-panel-grid`, `2d-stock-exhausted` | Tam sınırda sığma, gerçek ölçekte panel yerleşimi ve stok bittiğinde eksik kopyaların bildirilmesi |
 
 Program konturları orantılı olarak en çok 1.500 mm şerit yüksekliğine ölçekler ve genişliği yüksekliğin iki katı olan levhalar kullanır. Bu fiziksel levha uyarlamasında 10 mm kenar payı, 3 mm parça aralığı ve 0,2 mm kerf kullanılır. Verilerin SHA-256 değerleri çıktı dosyasına yazılır. JSON dosyaları bu revizyondan alınabilir. [ESICUP Gardeyn verileri](https://github.com/ESICUP/datasets/tree/9131270c2ca7db6b40782cd286097c5dddda5d6a/2d_irregular/gardeyn)
 
@@ -35,14 +37,20 @@ python packaging/benchmark_nesting.py --baseline ../gokworks-nesting-1.21-releas
 
 Çıktıdaki puan sırasıyla yerleşmeyen parça adedini, kullanılan levha adedini, kullanılan levhaların toplam alanını ve kenardan ayrılabilen dikdörtgen şerit hesabında kaplanan alanı verir. Son ölçüt kullanılabilir artık alan için bir tahmindir. Süre sınırı ve ölçülen çalışma süresi ayrı alanlardadır.
 
+İki farklı levhadan birer adet bulunan işlerde motor, süre elverdiğinde iki yerleşim sırasını da dener. İlk levha için parçaların alanı ve en uzun boyutu, ikinci levha için kalan kopya sayısı veya alanı ağırlıklandırılır. Motor iki levhadaki adetleri birleştirir ve sonucu özgün stok ve konturlarla doğrular. [PackingSolver sıralı knapsack araması](https://fontanf.github.io/packingsolver/internals/generic_algorithms.html)
+
+```powershell
+python packaging/benchmark_nesting.py --baseline ../gokworks-nesting-1.22-integrated-release --datasets ../gokworks-nesting-public --cases gardeyn4_two_plates gardeyn7_two_plates --seconds 30 --repeat 3 --output nesting-two-plates.json
+```
+
 Levha sayısını azaltma denemesinden sonra motor, aynı malzemedeki hazır yerleşimleri küçükten büyüğe uygun stokla eşleştirir. Stok adetlerini aşmadan birden fazla levhanın yerini birlikte değiştirebilir. Bir levhadaki parçalar, aralarındaki konum korunarak taşınır veya izinli bir çeyrek dönüşle çevrilir. Haddeli parçaların dönüş izinleri, kenar payları ve özgün konturlar doğrulanır. [NetworkX iki parçalı çizge eşleştirmesi](https://networkx.org/documentation/stable/reference/algorithms/bipartite.html#matching)
 
 `gardeyn_mixed_c` iki serbest dönüş dosyasını tek siparişte kullanır. Her malzeme için 3.000 × 1.500 mm ölçüsünde dört levha tanımlanır. Her iki malzemenin net parça alanı bir levhadan büyük olduğu için tam bir yerleşim en az dört levha gerektirir.
 
-`2d-irregular-remnant-with-void.json` dosyasını veri klasörüne kaydedip aşağıdaki komutu çalıştırın. Örnek 100 × 100 mm zarfa, 6.300 mm² gerçek stok alanına, 1 mm kenar payına ve 2 mm parça aralığına sahiptir. [Technodweep CutNesting v1.1.0 ölçüm verisi](https://github.com/technodweep/cutnesting-benchmarks/blob/v1.1.0/datasets/2d/v1/cases/2d-irregular-remnant-with-void.json)
+`2d/v1` altındaki beş JSON dosyasını veri klasörüne kaydedin. Motor, bu işlerde kaynak geometrisini, stok adetlerini, dönüş kısıtlarını, parça aralıklarını ve kaynak tohum değerini kullanır. Kalite ve süre komuttan alınır. [Technodweep CutNesting v1.1.0 ölçüm verisi](https://github.com/technodweep/cutnesting-benchmarks/tree/v1.1.0/datasets/2d/v1/cases)
 
 ```powershell
-python packaging/benchmark_nesting.py --datasets ../gokworks-nesting-public --cases 2d-irregular-remnant-with-void --seconds 10 --repeat 3 --output nesting-remnant.json
+python packaging/benchmark_nesting.py --datasets ../gokworks-nesting-public --cases 2d-exact-square-grid 2d-steel-plate-grid 2d-wood-panel-grid 2d-irregular-remnant-with-void 2d-stock-exhausted --seconds 10 --repeat 3 --output nesting-cutnesting-2d.json
 ```
 
 Levha tekrar yerleştirmesinde birden çok geçerli aday tutma fikri [PackingSolver ağaç aramasından](https://fontanf.github.io/packingsolver/internals/irregular/tree_search.html) alınmıştır. Her aday GOKWORKS konturlarıyla oluşturulur. İlk yerleşim için [Sparrow](https://github.com/JeroenGar/sparrow) ve yerel çakışma denetimi için Sparrow’un [jagua-rs](https://github.com/JeroenGar/jagua-rs) altyapısı kullanılır.
