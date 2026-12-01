@@ -7,6 +7,7 @@ import ezdxf
 import pytest
 from shapely.geometry import Polygon,box,Point,MultiPolygon
 
+from modules.nesting import dxf_export
 from modules.nesting.accounting import calculate
 from modules.nesting.cutting import contour_plan
 from modules.nesting.dxf_export import export_dxf
@@ -200,6 +201,29 @@ def test_cut_csv_and_dxf_metadata_keep_each_physical_plates_order(tmp_path,separ
         rows=list(csv.DictReader(stream,delimiter=';'))
     assert [(int(row['Plaka']),int(row['Kontur sırası'])) for row in rows]==[
         (1,1),(1,2),(1,3),(2,1),(2,2),(2,3)]
+
+
+def test_dxf_export_retries_a_transient_windows_directory_lock(tmp_path,monkeypatch):
+    project = setup([Part.create('Part',box(0,0,20,20))])
+    result = manual_result(project,[(0,5,5,0)])
+    destination = tmp_path/'cut'
+    original = dxf_export.os.rename
+    attempts = []
+
+    def rename(source, target):
+        if target==destination:
+            attempts.append(source)
+            if len(attempts)==1:
+                error = PermissionError('Sharing violation')
+                error.winerror = 5
+                raise error
+        return original(source,target)
+
+    monkeypatch.setattr(dxf_export.os,'rename',rename)
+    [exported] = export_dxf(project,result,destination)
+    assert len(attempts)==2 and attempts[0]==attempts[1]
+    assert exported.parent==destination and ezdxf.readfile(exported).units==4
+    assert (destination/'KESIM-SIRASI.csv').is_file()
 
 
 def test_multipart_groups_and_material_inside_a_hole_are_not_ignored():

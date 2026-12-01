@@ -80,6 +80,25 @@ def test_certificate_maps_rotated_offset_geometry_and_reserves_each_physical_sto
     assert placed(part,rows[0]).bounds==pytest.approx((14,15,24,35))
 
 
+def test_fixed_stock_repack_preserves_rotated_origin_and_copy_identity():
+    part = Part.create('A',box(5,7,25,17),quantity=3)
+    a = Sheet('a','A',100,90,stock=1)
+    b = Sheet('b','B',100,90,stock=1)
+    job = project([part],[a,b])
+    on_other_sheet = Placement(part.id,1,a.id,1,20,12,0)
+    locked = Placement(part.id,3,b.id,1,55,15,90)
+    request,stocks,origins = packing_solver._fixed_stock_request(job,[part],b,[locked],lambda:None)
+    fixed, = request['bin_types'][0]['fixed_items']
+    assert fixed['bl_corner']==pytest.approx(dict(x=48,y=20))
+    assert fixed['angle']==90 and request['objective']=='knapsack'
+    certificate = dict(bins=[dict(id=0,copies=1,items=[pose(48,20,90),pose(15,15)])])
+    proposal,_ = packing_solver._placements(certificate,[part],stocks,origins)
+    recovered = packing_solver._keep_fixed_copies([part],[on_other_sheet],[locked],proposal)
+    assert recovered[:2]==[on_other_sheet,locked]
+    assert recovered[2].instance==2 and validate_result(job,result(job,recovered))
+    assert packing_solver._keep_fixed_copies([part],[on_other_sheet],[locked],proposal[1:]) is None
+
+
 @pytest.mark.parametrize('bad_pose',[{'mirror':True},{'id':-1},{'id':False},{'angle':float('nan')},{'x':'12'}])
 def test_certificate_rejects_invalid_identifiers_reflection_and_coordinates(bad_pose):
     part = Part.create('A',box(0,0,20,20))

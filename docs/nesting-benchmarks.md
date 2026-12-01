@@ -55,6 +55,8 @@ Levha sayısını azaltma denemesinden sonra motor, aynı malzemedeki hazır yer
 
 `gardeyn_mixed_two_plates` aynı konturları her malzemede iki fiziksel levhayla sınırlar. `gardeyn_three_two_plates` bu işe ikinci bir sac kalınlığı ekler. Dengeli ve Yüksek modda motor, yeterli süre varsa her grubun ilk aramasında iki levhayı ayrı ayrı doldurur. İlk aramalar bittikten sonra en çok parçası dışarıda kalan grupların dağılımı öncelikli olarak yeniden denenir. Doğrulanmış yerleşimler her grup için saklanır.
 
+Ana aramadan sonra süre kalırsa motor, eksik parçası bulunan grupta daha az parça içeren levhanın sol bölümünü sabit tutup çevresini yeniden yerleştirir. Yeni yerleşim, sabit kopyaların kimlikleri ve konumları korunup aynı stokta daha çok parça sığdığı zaman değerlendirmeye girer. Konturlar ve aralıklar özgün geometriyle doğrulanır. [PackingSolver sabit parça girdisi](https://github.com/fontanf/packingsolver/blob/51ea17c173b9fe9e4ba810ede538c7cc885d05f2/src/irregular/instance_builder.cpp#L649-L664)
+
 `2d/v1` altındaki beş JSON dosyasını veri klasörüne kaydedin. Motor, bu işlerde kaynak geometrisini, stok adetlerini, dönüş kısıtlarını, parça aralıklarını ve kaynak tohum değerini kullanır. Kalite ve süre komuttan alınır. [Technodweep CutNesting v1.1.0 ölçüm verisi](https://github.com/technodweep/cutnesting-benchmarks/tree/v1.1.0/datasets/2d/v1/cases)
 
 CutNesting'in yayımlanmış yerleşimleri aynı beş girişle adet, stok alanı ve yerleşen parça alanı üzerinden karşılaştırılabilir. Yayımlanmış süreler, kaynak makinedeki senkron Rust çağrısına aittir. [CutNesting Benchmarks and Sample Files, CC BY 4.0](https://cutnesting.com/benchmarks/2d-nesting/)
