@@ -52,6 +52,23 @@ def test_partial_seed_is_completed_without_opening_another_sheet():
     assert {(x.sheet_id,x.sheet_number) for x in result.placements}=={(p.sheets[0].id,1)}
 
 
+def test_cancelling_compaction_keeps_inserts_placed_in_existing_holes(monkeypatch):
+    p = project()
+    sheet = p.sheets[0]
+    host, insert = p.parts
+    insert.quantity = 3
+    row = Placement(host.id,1,sheet.id,1,5,5,0)
+    seed = Result(p.fingerprint(),[row],[insert.id]*insert.quantity,'test','',0.,0,'')
+
+    def interrupt(*args):
+        raise engine.SearchEnded()
+
+    monkeypatch.setattr(engine,'plate_strip_area',interrupt)
+    result = engine.nest(p,initial=seed,budget=one_pass())
+    assert validate_result(p,result) and len(result.placements)==4
+    assert {row.sheet_number for row in result.placements}=={1}
+
+
 def test_verified_layout_arriving_during_refinement_becomes_the_next_seed():
     p = project()
     frame_part,insert = p.parts

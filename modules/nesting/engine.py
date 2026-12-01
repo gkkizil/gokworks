@@ -340,6 +340,27 @@ def nest(project, *, stop=None, progress=None, initial=None, budget=None, native
         for p in deepcopy(seed.placements):
             groups.setdefault((p.sheet_id,p.sheet_number),[]).append(p)
         sheets = [(project.sheet(key[0]),key[1],rows) for key,rows in groups.items()]
+
+        def fill_existing_stock():
+            # Existing contours and their original holes are already known.
+            for sheet,number,rows in sheets:
+                blocked = set(); index = 0
+                while index < len(pending):
+                    checkpoint(); part,instance = pending[index]
+                    if part.id in blocked or part.material!=sheet.material or abs(part.thickness-sheet.thickness)>1e-7:
+                        index += 1; continue
+                    point = candidate(part,sheet,rows,detailed=False)
+                    if point:
+                        _,x,y,angle = point
+                        rows.append(Placement(part.id,instance,sheet.id,number,x,y,angle)); pending.pop(index)
+                    else:
+                        blocked.add(part.id); index += 1
+
+        before = len(pending)
+        if pending:
+            fill_existing_stock()
+            if len(pending)<before:
+                remember(sheets,pending)
         occupied = {(sheet.material,sheet.thickness) for sheet,_,_ in sheets}
         missing = {(part.material,part.thickness) for part,_ in pending}
         needs_new_group = any(not any(m==material and abs(t-thickness)<=1e-7 for m,t in occupied)
@@ -358,19 +379,8 @@ def nest(project, *, stop=None, progress=None, initial=None, budget=None, native
                         changed = [proposal if p is old else p for p in rows]
                         if plate_strip_area(sheet,changed,bounds)+1e-6 < plate_strip_area(sheet,rows,bounds):
                             rows[rows.index(old)] = proposal
-        # Existing placements are real obstacles, including all original holes.
-        for sheet,number,rows in sheets:
-            blocked = set(); index = 0
-            while index < len(pending):
-                checkpoint(); part,instance = pending[index]
-                if part.id in blocked or part.material!=sheet.material or abs(part.thickness-sheet.thickness)>1e-7:
-                    index += 1; continue
-                point = candidate(part,sheet,rows,detailed=False)
-                if point:
-                    _,x,y,angle = point
-                    rows.append(Placement(part.id,instance,sheet.id,number,x,y,angle)); pending.pop(index)
-                else:
-                    blocked.add(part.id); index += 1
+            if pending:
+                fill_existing_stock()
         # Retain each complete improvement before starting another repair. A
         # timeout/cancel during the next draft cannot lose an already saved win.
         remember(sheets,pending)
