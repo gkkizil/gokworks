@@ -63,6 +63,11 @@ class _EarlyNative:
             return replace(incumbent,placements=self.best.placements,unplaced=self.best.unplaced)
         return winner
 
+    def refresh(self,incumbent):
+        previous = len(self.completed)
+        self.poll()
+        return self.improve(incumbent) if len(self.completed)!=previous else incumbent
+
 
 def nest(project, *, stop=None, progress=None):
     project.validate()
@@ -138,7 +143,14 @@ def nest(project, *, stop=None, progress=None):
                     budget.arm_polish(layout_score(project,incumbent),floor,time.monotonic(),project.options.quality)
                     if budget.polish_until is not None and progress:
                         progress(48,'En az levha sayısı doğrulandı · artık alan iyileştiriliyor')
+                def accept_native_update(plan):
+                    nonlocal native_won
+                    candidate = early.refresh(plan)
+                    native_won = native_won or candidate is not plan
+                    return candidate
+
                 final = engine.nest(project,stop=stop,initial=incumbent,budget=budget,
+                                    native_update=accept_native_update if early is not None else None,
                                     progress=report('Kontur ve levha iyileştirme',48,51))
                 validate_result(project,final,complete=False)
                 iterations += final.iterations

@@ -6,6 +6,7 @@
 | --- | --- |
 | `repair` | Üç levhaya dağılmış doğrulanmış bir planın tekrar yerleştirilmesi |
 | `stock-limit` | Yedi parçanın iki levhalık stokla tamamlanması |
+| `stock-reassignment` | Doğrulanmış iki levhanın daha küçük, farklı ölçülerdeki stokla yeniden eşleştirilmesi |
 | `variable-stock` | 196 parçanın üç farklı ölçüdeki sınırlı stokla çözülmesi |
 | `native-clearance` | Farklı geometri toleranslarına sahip iki parçanın Sparrow aşamasındaki yerleşimi |
 | `example` | Depodaki örnek siparişin tüm çözüm hattından geçirilmesi |
@@ -29,9 +30,12 @@ python packaging/benchmark_nesting.py --baseline ../gokworks-nesting-1.17-releas
 python packaging/benchmark_nesting.py --baseline ../gokworks-nesting-1.18-verified --datasets ../gokworks-nesting-public --cases gardeyn4_variable_stock gardeyn7_variable_stock --seconds auto --quality Hızlı --repeat 3 --output nesting-gardeyn-fast.json
 python packaging/benchmark_nesting.py --baseline ../gokworks-nesting-1.19-release --datasets ../gokworks-nesting-public --cases gardeyn4_variable_stock_stainless gardeyn_mixed_variable_stock --seconds auto --quality Hızlı --repeat 3 --output nesting-fast-mixed.json
 python packaging/benchmark_nesting.py --baseline ../gokworks-nesting-1.19-release --datasets ../gokworks-nesting-public --cases gardeyn_three_stock_groups --seconds auto --quality Hızlı --repeat 3 --output nesting-three-stock-groups.json
+python packaging/benchmark_nesting.py --baseline ../gokworks-nesting-1.21-release --cases stock-reassignment --seconds 2 --repeat 3 --output nesting-stock-reassignment.json
 ```
 
 Çıktıdaki puan sırasıyla yerleşmeyen parça adedini, kullanılan levha adedini, kullanılan levhaların toplam alanını ve kenardan ayrılabilen dikdörtgen şerit hesabında kaplanan alanı verir. Son ölçüt kullanılabilir artık alan için bir tahmindir. Süre sınırı ve ölçülen çalışma süresi ayrı alanlardadır.
+
+Levha sayısını azaltma denemesinden sonra motor, aynı malzemedeki hazır yerleşimleri küçükten büyüğe uygun stokla eşleştirir. Stok adetlerini aşmadan birden fazla levhanın yerini birlikte değiştirebilir. Bir levhadaki parçalar, aralarındaki konum korunarak taşınır veya izinli bir çeyrek dönüşle çevrilir. Haddeli parçaların dönüş izinleri, kenar payları ve özgün konturlar doğrulanır. [NetworkX iki parçalı çizge eşleştirmesi](https://networkx.org/documentation/stable/reference/algorithms/bipartite.html#matching)
 
 `gardeyn_mixed_c` iki serbest dönüş dosyasını tek siparişte kullanır. Her malzeme için 3.000 × 1.500 mm ölçüsünde dört levha tanımlanır. Her iki malzemenin net parça alanı bir levhadan büyük olduğu için tam bir yerleşim en az dört levha gerektirir.
 
@@ -59,7 +63,7 @@ Otomatik Hızlı moddaki karma malzeme veya kalınlık işlerinde, native aramad
 
 Parça alanı bir levhanın kullanılabilir alanını aşıyorsa, seçilen stok tek ölçüdeyse ve serbest dönebilen her parça 90° adımlarıyla levhaya sığıyorsa PackingSolver kısa bir ek arama yapar. Bu arama 0°, 90°, 180° ve 270° yönlerini dener. Ardından ayrılan sürenin kalanı tam açılı aramaya verilir. Her deneme ayrı bir sonuç dosyası üretir. Hadde yönü ve siparişte tanımlanan açılar her denemede uygulanır.
 
-Otomatik **Hızlı** ve **Dengeli** ayarlarında motor, tamamlanan PackingSolver sonuçlarını ilk yerleşim sürerken denetler. Tam bir sonuç levha adedi ve toplam levha alanı için hesaplanabilen alt sınıra ulaştığında, artık alanı iyileştirmek için sırasıyla 1,5 veya 3 saniyelik bir pencere kullanılır. Anlamlı bir iyileşme pencereyi yeniler. Alt sınırın hesaplanamadığı stoklarda, sabit saniyeli işlerde ve **Yüksek** ayarında normal arama bütçesi geçerlidir.
+Otomatik **Hızlı** ve **Dengeli** ayarlarında motor, tamamlanan PackingSolver sonuçlarını ilk yerleşim ve kontur araması sırasında denetler. Hazır plan daha çok parça yerleştirirse, levha sayısını düşürürse veya aynı sayıda daha az stok alanı kullanırsa kontur araması o plan üzerinden devam eder. Tam bir sonuç levha adedi ve toplam levha alanı için hesaplanabilen alt sınıra ulaştığında, artık alanı iyileştirmek için sırasıyla 1,5 veya 3 saniyelik bir pencere kullanılır. Anlamlı bir iyileşme pencereyi yeniler. Alt sınırın hesaplanamadığı stoklarda, sabit saniyeli işlerde ve **Yüksek** ayarında normal arama bütçesi geçerlidir.
 
 Sac ekleme penceresinde **DXF/DWG konturu** seçilerek tek dış sınır ve iç boşlukları olan bir artık sac tanımlanabilir. Kontur stok kütüphanesine ve projeye gömülür. PackingSolver stok sınırını ve boşluklarını işler. GOKWORKS adayları ayrıca özgün geometri, kerf, çizim toleransı ve kenar mesafesiyle doğrular. Levha ağırlığı, fiyatı ve verimi gerçek malzeme alanından hesaplanır. Nesting DXF çıktısında stok dış sınırı ve boşluklar `SHEET_BOUNDARY` operatör katmanındadır.
 
