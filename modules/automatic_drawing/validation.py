@@ -138,18 +138,20 @@ def same_dimensions(before: list[dict], after: list[dict]) -> bool:
 
 def validate_annotation_obstacles(dimensions, extras, outlines, area, sheet):
     findings = []
+    attachment_codes = {'wizard_note': 'hole_note_link', 'balloon': 'balloon_link', 'bend_note': 'bend_note_link'}
     for record in extras:
         box = record['box']
-        if record['kind'] == 'wizard_note' and record.get('dangling') is True:
-            findings.append(Finding('FAIL', 'hole_note_link', 'Delik notunun geometri bağı kopmuş: '+record['name'], sheet))
+        if record['kind'] in attachment_codes and record.get('dangling') is True:
+            findings.append(Finding('FAIL', attachment_codes[record['kind']],
+                                    'Anotasyonun geometri bağı kopmuş: '+record['name'], sheet))
         if box is None and record['kind'] != 'title':
             findings.append(Finding('WARNING', 'annotation_bounds',
                                     'Anotasyon sınırları okunamadı: '+record['name'], sheet))
         elif box is not None and record['kind'] != 'title':
-            if not area.contains(box):
+            if not record.get('area', area).contains(box):
                 findings.append(Finding('WARNING', 'annotation_outside',
                     'Anotasyon pafta veya antet alanına taşıyor: '+record['name'], sheet))
-            if any(box.overlaps(view) for view in outlines.values()):
+            if record['kind'] != 'bend_note' and any(box.overlaps(view) for view in outlines.values()):
                 findings.append(Finding('WARNING', 'annotation_on_view',
                     'Anotasyon metni görünüş üzerine geliyor: '+record['name'], sheet))
     for first, second in combinations([*dimensions, *extras], 2):

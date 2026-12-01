@@ -143,6 +143,32 @@ def test_template_sheet_refused_falls_back_to_setupsheet6(case):
     assert any(name == 'SetupSheet6' for name, flags, args in case.drawing.calls)
 
 
+def test_additional_sheets_preserve_template_zone_distribution_instead_of_four_by_four(case):
+    for index, edge in enumerate(('Left', 'Right', 'Top', 'Bottom')):
+        case.constants['swZone'+edge+'Margin'] = index
+    state = dict(distribution=0, rows=6, columns=8, region=0, margins=[.015, .005, .005, .005])
+    def distribution(rows, columns):
+        rows.value, columns.value = state['rows'], state['columns']
+        return state['distribution']
+    def set_distribution(kind, rows, columns):
+        state.update(distribution=kind, rows=rows, columns=columns)
+        return True
+    case.sheet.methods.update(GetZoneSizeDistribution=distribution, GetZoneSizeRegion=lambda: state['region'],
+        GetZoneMargin=lambda edge: state['margins'][edge], SetZoneSizeDistribution=set_distribution,
+        SetZoneSizeRegion=lambda region: state.update(region=region) is None,
+        SetZoneMargin=lambda edge, margin: state['margins'].__setitem__(edge, margin) is None)
+    plan = plan_sheet(plan_views(case.info, case.options), case.options)
+    case.native.create('fake.drwdot', plan)
+    def new_sheet(*args):
+        state.update(distribution=1, rows=args[-2], columns=args[-1])
+        return True
+    case.drawing.methods['NewSheet4'] = new_sheet
+    second = replace(plan, name='BOM')
+    case.native.setup(second, new=True)
+    assert state['distribution'] == 0 and (state['rows'], state['columns']) == (6, 8)
+    assert case.native.pages[second.name]['zones'] == case.native.pages[plan.name]['zones']
+
+
 def test_raw_dual_interfaces_route_drawing_calls_without_python_method_attributes(case):
     refuse_template_sheet(case)
     assert not hasattr(case.model, 'SetupSheet6') and not hasattr(case.drawing, 'GetUnits')
@@ -376,6 +402,47 @@ def test_sheet_scale_change_reapplies_absolute_detail_scale_for_its_label(case):
     assert detail.properties == {'UseParentScale': False, 'UseSheetScale': 0, 'ScaleRatio': (2., 1.)}
 
 
+def test_visible_dimension_lines_are_read_when_generic_leader_count_is_zero():
+    from modules.automatic_drawing.native import annotation_leaders
+
+    geometry = RawDispatch('IDisplayData', methods={'GetLineCount': lambda: 1,
+        'GetLineAtIndex3': lambda index: (0., 0., 0., 0., .01, .02, 0., .04, .05, 0.)})
+    annotation = RawDispatch('IAnnotation', methods={
+        'GetLeaderCount': lambda: 0, 'GetDisplayData': lambda: geometry})
+    segments, unknown = annotation_leaders(annotation, dimension=True)
+    assert segments == [((10., 20.), (40., 50.))]
+    assert unknown is False
+    geometry.methods['GetLineAtIndex3'] = lambda index: (0., float('nan'))
+    assert annotation_leaders(annotation, dimension=True) == ([], True)
+
+
+def test_annotation_layout_rereads_native_bounds_when_moving_rotates_text(case):
+    from modules.automatic_drawing.models import Box
+
+    position = [.05, .05, 0.]
+    moves = []
+    view = Box(40., 40., 20., 20.)
+    key = ('s', 'main', 'diameter')
+    def move(x, y, z):
+        position[:] = x, y, z
+        moves.append((x, y))
+        return True
+    def records(name):
+        box = Box(position[0]*1000-1.5, position[1]*1000-15., 3., 30.) if moves else Box(45., 45., 10., 3.)
+        return [dict(key=key, owner='main', name='diameter', kind='diameter', box=box, position=list(position))]
+    case.native.pages = {'s': {'plan': SimpleNamespace(usable=Box(0., 0., 200., 150.))}}
+    case.native.model = case.model
+    case.native.dimensions = records
+    case.native.actual_views = lambda name: [dict(role='main', outline=view)]
+    case.native.annotation_obstacles = lambda name: []
+    case.native.annotations[key] = RawDispatch('IAnnotation', methods={'SetPosition2': move})
+
+    case.native.arrange_dimensions('s', align=False)
+
+    assert len(moves) >= 2
+    assert not records('s')[0]['box'].overlaps(view)
+
+
 def test_dimension_import_returns_to_main_sheet_after_derived_sheet_creation(case):
     plan = plan_sheet(plan_views(case.info, case.options), case.options)
     case.native.create('fake.drwdot', plan)
@@ -531,6 +598,35 @@ def test_saved_bom_listed_under_the_sheet_entry_is_found_on_reopen(case):
     case.drawing.methods['GetSheetNames'] = lambda: (case.state['name'],)
     new_findings, reread = case.native.verify_saved('fake.SLDDRW', snapshots)
     assert not [f for f in new_findings if f.severity == 'FAIL']
+
+
+@pytest.mark.parametrize('changed', (False, True))
+def test_bom_balloon_numbers_must_survive_reopening_the_saved_drawing(case, monkeypatch, changed):
+    from modules.automatic_drawing.models import Box
+
+    def balloons(native, name):
+        text = '2' if native is not case.native and changed else '1'
+        return [dict(name='Item1', kind='balloon', annotation_kind='balloon', owner='main',
+                     text=text, box=Box(11., 280., 6., 6.), leaders=[], dangling=False, estimated=False)]
+    monkeypatch.setattr(NativeDrawing, 'annotation_obstacles', balloons)
+    plan = plan_sheet(plan_views(case.info, case.options), case.options)
+    case.native.create('fake.drwdot', plan)
+    case.native.create_views(plan)
+    _, snapshots = case.native.validate()
+    case.session.close_created = lambda model: None
+    case.session.open_drawing = lambda path: (case.model, case.drawing)
+    case.native.close()
+    ordered = list(case.views.values())
+    for index, view in enumerate(ordered):
+        view.methods['GetNextView'] = lambda index=index: ordered[index+1] if index+1 < len(ordered) else None
+    sheet = RawDispatch('IView-sheet', methods={'GetNextView': lambda: ordered[0], 'GetTableAnnotations': lambda: None})
+    case.drawing.methods['GetFirstView'] = lambda: sheet
+    if changed:
+        with pytest.raises(ApiError, match='BOM balonları'):
+            case.native.verify_saved('fake.SLDDRW', snapshots)
+    else:
+        _, actual = case.native.verify_saved('fake.SLDDRW', snapshots)
+        assert actual[0]['annotations'][0]['text'] == '1'
 
 
 @pytest.mark.parametrize('refuses', (False, True))

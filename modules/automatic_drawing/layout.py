@@ -2,6 +2,7 @@
 
 from dataclasses import replace
 from itertools import combinations
+from math import dist
 
 from .models import Box, PAPERS, SheetPlan, finite
 
@@ -16,6 +17,51 @@ def usable_area(width, height, options):
     if usable_width <= 0 or usable_height <= 0:
         raise ValueError('Kenar boşluğu ve antet paftada görünüş alanı bırakmıyor.')
     return Box(margin, margin+title, usable_width, usable_height)
+
+
+def format_bounds(lines, width, height):
+    """The inner closed frame and bottom-right title block of a sheet format."""
+    horizontal, vertical = [], []
+    for start, end in lines:
+        x0, x1 = sorted((start[0], end[0]))
+        y0, y1 = sorted((start[1], end[1]))
+        if y1-y0 < .05:
+            horizontal.append((x0, x1, (y0+y1)/2))
+        elif x1-x0 < .05:
+            vertical.append(((x0+x1)/2, y0, y1))
+    candidates = []
+    full_width = [line for line in horizontal if line[1]-line[0] >= .65*width]
+    for first, second in combinations(full_width, 2):
+        if abs(first[0]-second[0]) > .05 or abs(first[1]-second[1]) > .05:
+            continue
+        bottom, top = sorted((first[2], second[2]))
+        if top-bottom < .65*height:
+            continue
+        sides = [x for x, low, high in vertical if low <= bottom+.05 and high >= top-.05]
+        if all(any(abs(x-edge) <= .05 for x in sides) for edge in first[:2]):
+            candidates.append(Box(first[0], bottom, first[1]-first[0], top-bottom))
+    if not candidates:
+        return None, None
+    frame = min(candidates, key=lambda box: box.width*box.height)
+    title_top = frame.y
+    for left, right, y in horizontal:
+        if (abs(right-frame.right) > .05 or right-left < frame.width*.25 or left <= frame.x+.05
+                or not frame.y < y < frame.y+min(100., frame.height*.4)):
+            continue
+        if any(abs(x-left) <= .05 and low <= frame.y+.05 and high >= y-.05 for x, low, high in vertical):
+            title_top = max(title_top, y)
+    return frame, title_top
+
+
+def projection_symbol(projection, x, y):
+    """Sheet-space cone and concentric circles; ISO 5456-2 figures 4 and 7 orientation."""
+    if projection not in ('first', 'third'):
+        raise ValueError('Geçersiz izdüşüm yöntemi.')
+    cone, circle = (x, x+17.) if projection == 'first' else (x+12., x+5.)
+    corners = ((cone, y-2.5), (cone, y+2.5), (cone+10., y+5.), (cone+10., y-5.))
+    lines = [(a, b, False) for a, b in zip(corners, (*corners[1:], corners[0]))]
+    lines += [((x-1., y), (x+23., y), True), ((circle, y-6.5), (circle, y+6.5), True)]
+    return lines, [(circle, y, radius) for radius in (5., 2.5)]
 
 
 def arrange(views, scale, area, options, *, measured=None, positions=None):
@@ -223,7 +269,8 @@ def crosses_box(start, end, box):
     return True
 
 
-def place_texts(records, outlines, area, *, obstacle_boxes=(), obstacle_leaders=(), lanes=20, offset=7.):
+def place_texts(records, outlines, area, *, obstacle_boxes=(), obstacle_leaders=(),
+                annotation_lines=None, anchors=None, lanes=20, offset=7.):
     """Move only annotation text, retain its native references and dimension value.
 
     Bounded greedy search keeps close-to-view positions. Unknown text bounds are
@@ -236,26 +283,41 @@ def place_texts(records, outlines, area, *, obstacle_boxes=(), obstacle_leaders=
         if box is None or owner not in outlines:
             unresolved.append(key)
             continue
+        lines = [*obstacle_leaders, *(line for other, segments in (annotation_lines or {}).items()
+                                     if other != key for line in segments)]
         view = outlines[owner]
-        candidates = [box]
+        anchor = (anchors or {}).get(key)
+        x, y = (anchor[0]-box.width/2, anchor[1]-box.height/2) if anchor else (box.x, box.y)
+        order = range(4)
+        if anchor:
+            distances = (view.top-anchor[1], anchor[1]-view.y, anchor[0]-view.x, view.right-anchor[0])
+            order = sorted(order, key=distances.__getitem__)
+        candidates = [] if anchor else [box]
         for lane in range(1, lanes+1):
             distance = offset*lane
-            candidates.extend((Box(box.x, view.top+distance, box.width, box.height),
-                               Box(box.x, view.y-distance-box.height, box.width, box.height),
-                               Box(view.x-distance-box.width, box.y, box.width, box.height),
-                               Box(view.right+distance, box.y, box.width, box.height)))
+            sides = (Box(x, view.top+distance, box.width, box.height),
+                     Box(x, view.y-distance-box.height, box.width, box.height),
+                     Box(view.x-distance-box.width, y, box.width, box.height),
+                     Box(view.right+distance, y, box.width, box.height))
+            candidates.extend(sides[side] for side in order)
         # If the starting axis itself is blocked by another view, shift along
         # the first lane in equal steps before leaving the view's vicinity.
         for step in range(1, lanes+1):
             for shift in (-offset*step, offset*step):
-                candidates.extend((Box(box.x+shift, view.top+offset, box.width, box.height),
-                                   Box(box.x+shift, view.y-offset-box.height, box.width, box.height),
-                                   Box(view.x-offset-box.width, box.y+shift, box.width, box.height),
-                                   Box(view.right+offset, box.y+shift, box.width, box.height)))
+                candidates.extend((Box(x+shift, view.top+offset, box.width, box.height),
+                                   Box(x+shift, view.y-offset-box.height, box.width, box.height),
+                                   Box(view.x-offset-box.width, y+shift, box.width, box.height),
+                                   Box(view.right+offset, y+shift, box.width, box.height)))
+        if anchor:
+            candidates.append(box)
+            # Keep radial leaders short and mostly horizontal. Vertical text can
+            # rotate and extend into the title strip when its position changes.
+            candidates.sort(key=lambda candidate: (
+                view.x < candidate.center[0] < view.right, dist(candidate.center, anchor)))
         selected = next((b for b in candidates if area.contains(b) and
                          not any(b.overlaps(v, .8) for v in outlines.values()) and
                          not any(b.overlaps(v, .8) for v in occupied) and
-                         not any(crosses_box(*line, b) for line in obstacle_leaders)), None)
+                         not any(crosses_box(*line, b) for line in lines)), None)
         if selected is None:
             unresolved.append(key)
             occupied.append(box)

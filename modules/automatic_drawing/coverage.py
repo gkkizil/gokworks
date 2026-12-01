@@ -7,10 +7,11 @@ PASS_MEANING = ('“Başarılı”: istenen standart görünüşler, paftalar ve
 
 COVERAGE = (
     ('Standart görünüşler', SUPPORTED, 'ana, üst, yan izdüşüm ve izometrik; ölçek ve pafta seçimi'),
-    ('Kesit görünüşü', UNSUPPORTED, 'otomatik oluşturulmaz; gerekiyorsa analizde öneri olarak yazılır'),
-    ('Detay / yardımcı görünüş', UNSUPPORTED, 'otomatik oluşturulmaz'),
-    ('Delik ölçüleri', PARTIAL, 'Hole Wizard model ölçüleri içe aktarılır; delik tablosu ve konum ölçüsü tamamlanmaz'),
-    ('Diş / havşa açıklaması', UNSUPPORTED, 'diş, havşa ve tolerans açıklaması tahmin edilmez'),
+    ('Kesit görünüşü', PARTIAL, 'standart eksenlere hizalı, modelden doğrulanan iç kademe ve kör delik için bağlı A-A kesiti'),
+    ('Detay görünüşü', PARTIAL, 'modelde doğrulanan küçük pah ve radyüs için bağlı B detayı ve bağımsız büyütme ölçeği'),
+    ('Yardımcı görünüş', UNSUPPORTED, 'eğik yüzeye dik yardımcı görünüş otomatik oluşturulmaz'),
+    ('Delik ölçüleri', PARTIAL, 'model ölçüsü, geometrik çap ve Hole Wizard verisine bağlı delik bilgisi / tablosu; genel delik düzeni ölçülendirmesi sınırlı'),
+    ('Diş / havşa açıklaması', PARTIAL, 'yalnız okunabilen Hole Wizard verisinden; tasarım toleransları kullanıcı / model verisi gerektirir'),
     ('PCD (bölüm dairesi)', UNSUPPORTED, 'flanş delik dairesi otomatik ölçülmez'),
     ('Ölçülendirme', PARTIAL, 'model ölçüleri ve isteğe bağlı geometri ölçüleri; tam imalat ölçülendirmesi değildir'),
     ('BOM tablosu', SUPPORTED, 'native BOM, adet ve görünen sütun denetimi'),
@@ -18,5 +19,5 @@ COVERAGE = (
     ('Tek gövdeli sac açınımı', PARTIAL, 'yalnız modelde hazır, bastırılmamış açınım ile'),
     ('Çok gövdeli sac açınımı', PARTIAL, 'yalnız gövde için hazır ve doğrulanmış açınım konfigürasyonu varsa; yoksa o gövde UYARI ile atlanır'),
     ('Çok paftalı DXF', UNSUPPORTED, 'çok pafta SLDDRW / PDF’te korunur, DXF için uyarı verilir'),
-    ('Gerçek SolidWorks kabulü', UNSUPPORTED, 'kabul senaryoları yazıldı, bu sürümde çalıştırılmadı (LIVE_ACCEPTANCE.md)'),
+    ('Gerçek SolidWorks kabulü', PARTIAL, 'SolidWorks 2025 SP5 üzerinde kayıtlı senaryolar doğrulandı; firma şablonu, Hole Wizard ve 2026 kabulü bekliyor (LIVE_ACCEPTANCE.md)'),
 )

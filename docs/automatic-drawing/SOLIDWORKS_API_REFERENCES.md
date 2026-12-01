@@ -19,7 +19,7 @@ ve API davranışları esas alındı.
 | ISO 128-1:2020 ve ISO 128-2/-3:2022 | Ana görünüş, izdüşüm, uygun geometride kesit ve detay. Varsayılan çizgi türü ve kalınlıkları SolidWorks belge şablonundan gelir. Özel çizgi eşleşmeleri ayrıca incelenir. [128-1](https://www.iso.org/standard/65296.html) · [128-2](https://www.iso.org/standard/83355.html) · [128-3](https://www.iso.org/standard/83356.html) |
 | ISO 129-1:2018 ve Amd 1:2020 | Model ölçülerinin kimliği ve nominal değeri kayıttan sonra doğrulanır. Aynı deliğe ikinci çap eklenmez. Geometrik referans ölçüsünden tolerans çıkarılmaz. [129-1](https://www.iso.org/standard/64007.html) · [Amd 1](https://www.iso.org/standard/75971.html) |
 | ISO 5455:1979 | Otomatik seçim tavsiye edilen oranların bir alt kümesini kullanır. Manuel oranlar ve kullanıcı ölçek listeleri kullanılabilir. Paftadan farklı ölçekli izometri etiketlenir ve yeniden açıldığında ölçeği okunur. [ISO kataloğu](https://www.iso.org/standard/11500.html) · [SIST önizlemesi](https://cdn.standards.iteh.ai/samples/17994/e98a395b99e6409da2f99173fe268cc8/SIST-EN-ISO-5455-1998.pdf) |
-| ISO 5456-2:1996 | Birinci ve üçüncü açı seçimi, paftadaki ayar, izdüşümün ana görünüşle ilişkisi ve yerleştiği taraf doğrulanır. Antetteki grafik izdüşüm sembolü kullanılan pafta biçimine bağlıdır. [5456-2](https://www.iso.org/standard/11502.html) |
+| ISO 5456-2:1996 | Birinci ve üçüncü açı seçimi, paftadaki ayar, izdüşümün ana görünüşle ilişkisi ve yerleştiği taraf doğrulanır. Kurulumun standart biçimi otomatik uygulandığında yöntem sembolü resmin pafta eskizine eklenir. Firma biçimindeki sembol firma şablonuna bağlıdır. [5456-2](https://www.iso.org/standard/11502.html) · [Önizleme, şekil 4 ve 7](https://cdn.standards.iteh.ai/samples/11502/b576be294da54eaab2b3b3fa748b8d1d/ISO-5456-2-1996.pdf) |
 | ISO 5457:1999 ve Amd 1:2010 | A serisinin pafta boyutu ve yatay A4 seçeneği uygulanır. PDF fiziksel sayfa boyutu yeniden açılan paftayla ölçülür. Firma paftasının antet ve kenar çizgileri görsel olarak incelenir. [5457](https://www.iso.org/standard/29017.html) · [Amd 1](https://www.iso.org/standard/46218.html) · [DIN açıklaması](https://www.dinmedia.de/en/standard/din-en-iso-5457/278410251) |
 | ISO 7200:2004 ve ISO 1101:2017 | Antet alanları şablondan ve modelin kayıtlı özelliklerinden gelir. Revizyon, malzeme ve hazırlayan eksikse rapora yazılır. Geometriye bakarak geometrik tolerans, datum ya da yüzey gereksinimi atanmaz. [7200](https://www.iso.org/standard/35446.html) · [1101](https://www.iso.org/standard/66777.html) |
 
@@ -172,6 +172,40 @@ ActivateView bir paftayı etkinleştirmek için kullanılmaz; bu durumda false
 döndürebildiği resmi açıklamada belirtilir. Başlık için ActivateSheet ve
 açık annotation attachment kullanılmıştır. Bu ek API araştırması canlı
 SolidWorks testi değildir.
+
+## Ölçü çizgileri, balonlar ve standart pafta sınırları (1 Aralık 2026)
+
+İzdüşüm sembolü için SolidWorks'ün özel sembol kitabını değiştirme örneği
+incelendi; kurulum dosyası değiştirilmedi ve örneğin kodu kopyalanmadı.
+ISO önizlemesindeki birinci/üçüncü açı yönleri esas alınarak iki çember ve
+altı çizgi yeni resmin pafta eskizinde oluşturulur. `ModelToSketchTransform`
+pafta ölçeğini geri alır; 1:2 paftada sembol yarı boyutta üretilmez.
+Çizgilerin `Color`, `Style` ve `Width` property'leriyle siyah sürekli
+kontur ve ince eksen çizgisi kullanılır. Geometri ve biçim kayıt sonrası
+yeniden okunur. Şablon dosyasına veya sistem `gtol.sym` kitabına yazılmaz.
+
+[SolidWorks sembol örneği](https://help.solidworks.com/2023/english/swconnected/swdotworks/c_creating_custom_symbols_overview.htm) ·
+[Çizgi rengi](https://help.solidworks.com/2024/english/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.ISketchSegment~Color.html) ·
+[Çizgi biçimi](https://help.solidworks.com/2019/english/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.ISketchSegment~Style.html) ·
+[Çizgi kalınlığı](https://help.solidworks.com/2024/english/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.ISketchSegment~Width.html).
+
+| API | Kullanılan sözleşme ve canlı gözlem |
+|---|---|
+| IDisplayData.GetLineAtIndex3 | 2025 SP5'te ölçü başına 10 double: dört çizgi özelliği ve iki XYZ noktası. `GetLeaderCount=0` olsa da native ölçü/uzatma çizgileri buradan okunur. Eksik dizi doğrulanmış geometri sayılmaz. |
+| INote.GetBalloonInfo | Yedi double: merkez XYZ, çevre noktası XYZ ve yarıçap. Balonun metni ile dairenin tamamı yerleşimde kullanılır. |
+| INote.IsBendLineNote | Native büküm notunu tanıtan bool property. Kendi açınımının üzerindeki not için genel görünüş çakışması üretilmez; metin/çizgi çakışması ve kopmuş referans denetimi sürer. |
+| ISheet.GetTemplateSketch / ISketch.GetSketchSegments | Sayfa biçiminin native doğru parçalarıyla iç çerçeve ve sağ alt antet sınırı bulunur. Kayıt sonrası aynı sınırlar tekrar okunur. |
+| ISheet.GetZoneSizeDistribution / SetZoneSizeDistribution | İki BYREF int satır/sütun ve int dağılım tipi. 50 mm merkez dağılımı, sabit 4×4 ile değiştirilmez. |
+| ISheet.GetZoneSizeRegion / SetZoneSizeRegion / GetZoneMargin / SetZoneMargin | Bölge kapsamı ve dört kenar payı ek paftaya taşınır. Bölge API'leri 2022'den itibaren kullanılabilir. |
+
+[Çizgi verisi dizisi (önceki GetLineAtIndex2)](https://help.solidworks.com/2024/English/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.IDisplayData~GetLineAtIndex2.html) ·
+[Güncel IDisplayData üyeleri](https://help.solidworks.com/2025/English/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.IDisplayData_members.html) ·
+[Balon geometrisi](https://help.solidworks.com/2021/English/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.INote~GetBalloonInfo.html) ·
+[Büküm notu property](https://help.solidworks.com/2025/English/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.INote~IsBendLineNote.html) ·
+[Pafta üyeleri ve GetTemplateSketch](https://help.solidworks.com/2025/English/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.ISheet_members.html) ·
+[Bölge dağılımı okuma](https://help.solidworks.com/2024/english/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.ISheet~GetZoneSizeDistribution.html) ·
+[Bölge dağılımı yazma](https://help.solidworks.com/2022/English/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.ISheet~SetZoneSizeDistribution.html) ·
+[Bölge kenar payı yazma](https://help.solidworks.com/2022/English/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.ISheet~SetZoneMargin.html).
 
 ## Delik bilgisi, kesit ve detay
 

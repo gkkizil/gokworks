@@ -21,12 +21,13 @@ def levels(items):
 
 def test_drawing_coverage_names_every_requested_topic_honestly():
     table = levels(drawing.COVERAGE)
-    assert table['Kesit görünüşü'] == UNSUPPORTED and table['Detay / yardımcı görünüş'] == UNSUPPORTED
-    assert table['Diş / havşa açıklaması'] == UNSUPPORTED and table['PCD (bölüm dairesi)'] == UNSUPPORTED
+    assert table['Kesit görünüşü'] == PARTIAL and table['Detay görünüşü'] == PARTIAL
+    assert table['Yardımcı görünüş'] == UNSUPPORTED
+    assert table['Diş / havşa açıklaması'] == PARTIAL and table['PCD (bölüm dairesi)'] == UNSUPPORTED
     assert table['Delik ölçüleri'] == PARTIAL and table['Ölçülendirme'] == PARTIAL
     assert table['Büyük BOM’u paftalara bölme'] == UNSUPPORTED
     assert table['Çok gövdeli sac açınımı'] == PARTIAL
-    assert table['Gerçek SolidWorks kabulü'] == UNSUPPORTED
+    assert table['Gerçek SolidWorks kabulü'] == PARTIAL
 
 
 def test_press_brake_coverage_separates_sampled_from_continuous_and_lists_machine_items():
