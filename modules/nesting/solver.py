@@ -50,15 +50,17 @@ class _EarlyNative:
     def improve(self,incumbent):
         self.poll(force=True)
         winner,score = incumbent,layout_score(self.project,incumbent)
+        # Apply each completed stock group to the incoming plan before comparing
+        # the native-only winner. It can use more stock in an already good group.
+        if incumbent.placements:
+            for worker in self.completed:
+                candidate = worker.contender(winner,self.stop)
+                if candidate is not None:
+                    rank = layout_score(self.project,candidate)
+                    if rank<score:
+                        winner,score = candidate,rank
         if self.score<score:
-            winner = replace(incumbent,placements=self.best.placements,unplaced=self.best.unplaced)
-            score = self.score
-        for worker in self.completed:
-            candidate = worker.contender(winner,self.stop)
-            if candidate is not None:
-                rank = layout_score(self.project,candidate)
-                if rank<score:
-                    winner,score = candidate,rank
+            return replace(incumbent,placements=self.best.placements,unplaced=self.best.unplaced)
         return winner
 
 

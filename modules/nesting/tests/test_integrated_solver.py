@@ -97,6 +97,40 @@ def test_fast_mixed_job_retains_early_stock_layout_after_native_time_is_used(mon
     assert len(result.placements)==7
 
 
+def test_early_native_keeps_the_better_seed_layout_for_an_already_placed_stock_group():
+    p = setup([Part.create('First',box(0,0,20,20),thickness=2,quantity=2),
+               Part.create('Second',box(0,0,20,20),thickness=3)])
+    p.sheets[0].thickness = 2
+    p.sheets.append(replace(p.sheets[0],id='other',thickness=3))
+    first,second = p.parts
+    one_plate = [Placement(first.id,i,p.sheets[0].id,1,x,5,0) for i,x in ((1,5),(2,35))]
+    seed = Result(p.fingerprint(),one_plate,[second.id],'test','',0.,0,'')
+    split = [one_plate[0],replace(one_plate[1],sheet_number=2,x=5)]
+    new_group = Placement(second.id,1,'other',1,5,5,0)
+
+    class Completed:
+        def __init__(self,part,rows):
+            self.part_id, self.rows = part.id, rows
+
+        def contender(self,incumbent,stop):
+            rows = [row for row in incumbent.placements if row.part_id!=self.part_id]+self.rows
+            missing = [key for key in incumbent.unplaced if key!=self.part_id]
+            result = replace(incumbent,placements=rows,unplaced=missing)
+            validate_result(p,result,complete=False)
+            return result
+
+    class Portfolio:
+        def completed_workers(self):
+            return workers
+
+    workers = (Completed(first,split),Completed(second,[new_group]))
+    early = solver._EarlyNative(p,Portfolio(),None,None)
+    result = early.improve(seed)
+    assert early.score[:2]==(0,3)
+    assert validate_result(p,result)
+    assert result.placements==one_plate+[new_group]
+
+
 @pytest.mark.parametrize('legacy_engine',['GOKWORKS NFP','Sparrow','Sparrow + GOKWORKS'])
 def test_default_pipeline_uses_sparrow_for_all_legacy_metadata_and_never_regresses(monkeypatch,legacy_engine):
     p=project();p.options.engine=legacy_engine
