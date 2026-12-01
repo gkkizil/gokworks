@@ -6,7 +6,7 @@ import time
 from . import ENGINE_VERSION
 from .layout_score import layout_score
 from .models import Result, uid
-from .search_budget import for_project, reaches_stock_floor, uniform_stock_floor
+from .search_budget import for_project, reaches_stock_floor, stock_floor
 from .validation import validate_result
 
 ENGINE = 'Sparrow + GOKWORKS'
@@ -82,8 +82,15 @@ def nest(project, *, stop=None, progress=None):
         first_deadline = min(budget.hard_deadline,started+min(cap,.7*(budget.deadline-started)))
         native_won = False
         with packing_solver.search(project,budget.deadline,stop) as finite:
-            floor = (uniform_stock_floor(project) if budget.automatic and project.options.quality!='Yüksek'
-                     else None)
+            floor = None
+            if budget.automatic and project.options.quality!='Yüksek':
+                def check_bound():
+                    if time.monotonic()>=first_deadline or (stop is not None and stop.is_set()):
+                        raise InterruptedError()
+                try:
+                    floor = stock_floor(project,checkpoint=check_bound)
+                except InterruptedError:
+                    pass
             early = _EarlyNative(project,finite,floor,stop) if finite is not None and floor else None
             seed = sparrow.nest(project,stop=early if early is not None else stop,progress=report('İlk yerleşim',0,40),
                                 deadline=first_deadline,allow_disconnected=True)

@@ -27,6 +27,7 @@ from .layout_score import layout_score
 from .models import Placement, Project
 from .rotations import allowed_angles
 from .sparrow_files import filesystem_call
+from .stock_selection import minimum_stock_plan
 from .validation import validate_result
 
 
@@ -160,6 +161,32 @@ def _request(project, parts, sheets, checkpoint=lambda:None):
                    parameters=dict(item_item_minimum_spacing=max(options.gap,options.kerf)+2*guard),
                    bin_types=bins,item_types=items)
     return payload, list(by_shape.values()), origins
+
+
+def _stock_request(project, parts, payload, stocks, checkpoint):
+    plan = minimum_stock_plan(project.options, parts, stocks, checkpoint)
+    if plan is None or plan.copies == tuple(spec['copies'] for spec in payload['bin_types']):
+        return None
+    bins, selected = [], []
+    for spec, group, copies in zip(payload['bin_types'], stocks, plan.copies):
+        if not copies:
+            continue
+        bins.append(dict(spec, copies=copies))
+        rows = []
+        remaining = copies
+        for sheet in group:
+            take = min(sheet.stock, remaining)
+            rows.append(replace(sheet, stock=take))
+            remaining -= take
+            if not remaining:
+                break
+        selected.append(rows)
+    if len(bins) == 1:
+        bins[0].pop('cost', None)
+        objective = 'bin-packing-with-leftovers'
+    else:
+        objective = payload['objective']
+    return dict(payload, objective=objective, bin_types=bins), selected
 
 
 def _cardinal_request(payload, parts, checkpoint):
@@ -358,13 +385,14 @@ class _Portfolio:
 
 @dataclass
 class _GroupPortfolio:
-    future: Future
+    future: Future | None
     finished: Event
     workers: list[_Search]
 
     def _finish(self):
         self.finished.set()
-        self.future.result()
+        if self.future is not None:
+            self.future.result()
 
     def completed_workers(self):
         return tuple(worker for worker in tuple(self.workers) if worker.process.poll() is not None)
@@ -431,8 +459,7 @@ def search(project, deadline, stop=None):
     def follow(first, finished, native_deadline, payload):
         if not await_exit(first,finished):
             return None
-        # Keep both certificates and run one native search at a time. The
-        # complete rotation range uses the remainder of the same allowance.
+        # Keep both certificates and use the remainder for the full request.
         remaining = native_deadline-time.monotonic()
         if not finished.is_set() and remaining>=.8:
             try:
@@ -441,8 +468,23 @@ def search(project, deadline, stop=None):
             except InterruptedError:
                 pass
             except OSError as error:
-                LOGGER.warning('PackingSolver continuous search could not start: %s', error)
+                LOGGER.warning('PackingSolver full search could not start: %s', error)
         return None
+
+    def launch_stock_probe(name, parts, payload, stocks, origins, cap, check):
+        seconds = min(1.8, cap * .24)
+        if seconds < .9:
+            return None
+        target = _stock_request(project, parts, payload, stocks, check)
+        if target is None:
+            return None
+        restricted, selected = target
+        try:
+            return launch(name=name,payload=restricted,parts=parts,stocks=selected,origins=origins,
+                          cap=seconds,minimum=.8,deadline_fraction=1.)
+        except OSError as error:
+            LOGGER.warning('PackingSolver limited stock search could not start: %s',error)
+            return None
 
     def portfolio(groups, finished, workers, allowance):
         # Complete a first pass over independent stocks before spending
@@ -452,11 +494,18 @@ def search(project, deadline, stop=None):
             if finished.is_set() or allowance<.8:
                 raise InterruptedError()
 
-        def run(name,payload,parts,stocks,origins,seconds):
+        active_probe = None
+
+        def run(name,payload,parts,stocks,origins,seconds,*,probe_name=None):
+            nonlocal active_probe
             check()
             started = time.monotonic()
             worker = launch(payload,name,parts,stocks,origins,seconds,minimum=.8,deadline_fraction=1.)
             workers.append(worker)
+            if probe_name is not None and (active_probe is None or active_probe.process.poll() is not None):
+                active_probe = launch_stock_probe(probe_name,parts,payload,stocks,origins,seconds,check)
+                if active_probe is not None:
+                    workers.append(active_probe)
             if not await_exit(worker,finished):
                 raise InterruptedError()
             return min(seconds,time.monotonic()-started)
@@ -475,7 +524,7 @@ def search(project, deadline, stop=None):
                             rescue.append((index,cardinal,parts,stocks,origins))
                         retry.append((index,payload,parts,stocks,origins))
                     else:
-                        spent = run(f'g{index}-full',payload,parts,stocks,origins,cap)
+                        spent = run(f'g{index}-full',payload,parts,stocks,origins,cap,probe_name=f'g{index}-stock')
                     allowance -= spent
                 except InterruptedError:
                     raise
@@ -537,6 +586,10 @@ def search(project, deadline, stop=None):
                             if cardinal is None:
                                 job = launch(payload,'full',parts,stocks,origins,cap)
                                 resources.callback(_reap,job.process)
+                                probe = launch_stock_probe('stock',parts,payload,stocks,origins,allowance,checkpoint)
+                                if probe is not None:
+                                    job = _GroupPortfolio(None,Event(),[job,probe])
+                                    resources.callback(job.close)
                             else:
                                 first = launch(cardinal,'cardinal',parts,stocks,origins,probe_cap)
                                 resources.callback(_reap,first.process)

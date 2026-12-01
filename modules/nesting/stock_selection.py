@@ -1,0 +1,93 @@
+"""Finite rectangular stock selection using a relaxation of the area constraint."""
+
+from dataclasses import dataclass
+from itertools import product
+import math
+
+from .validation import EPS
+
+
+@dataclass(frozen=True)
+class StockPlan:
+    count: int
+    area: float
+    copies: tuple[int, ...]
+
+
+def minimum_stock_plan(options, parts, stocks, checkpoint=lambda: None):
+    """Return a count and area bound, with stock quantities in input order.
+
+    Each entry in stocks groups sheets with identical dimensions. Exact geometry
+    still decides whether the quantities in the bound can be used.
+    """
+    if len(stocks) < 2 or any(s.geometry is not None for group in stocks for s in group):
+        return None
+    quantity = sum(part.quantity for part in parts)
+    try:
+        net = math.fsum(part.area * part.quantity for part in parts)
+    except OverflowError:
+        return None
+    if not math.isfinite(net):
+        return None
+    # The verifier allows tiny intersections when the required distance is
+    # itself within EPS. Subtract an upper bound on those intersections.
+    overlap = quantity * (quantity - 1) / 2 * EPS if max(options.gap, options.kerf) <= EPS else 0.
+    demand = net - overlap - max(EPS, net * 1e-12)
+    if demand <= 0:
+        return None
+
+    edge = options.margin + options.kerf / 2 - EPS
+    capacities = []
+    for group in stocks:
+        checkpoint()
+        sheet = group[0]
+        usable = max(0., sheet.width - 2 * edge) * max(0., sheet.height - 2 * edge)
+        if not math.isfinite(usable):
+            return None
+        available = min(quantity, sum(s.stock for s in group))
+        capacities.append((available, sheet.area, usable))
+
+    # The fewest sheets that can cover the area always take the largest usable
+    # areas first. Within that sheet count, minimize gross stock area.
+    capacity = 0.
+    count = 0
+    for available, _, usable in sorted(capacities, key=lambda row: row[2], reverse=True):
+        if usable <= 0:
+            break
+        remaining = demand - capacity
+        take = available if available * usable < remaining else min(available, math.ceil(remaining / usable))
+        capacity += take * usable
+        count += take
+        if capacity >= demand:
+            break
+    if capacity < demand:
+        return None
+
+    # Derive the largest dimension of the enumeration from the fixed total.
+    # A large stock library still receives the normal unrestricted search.
+    fixed = max(range(len(stocks)), key=lambda i: capacities[i][0])
+    indices = [i for i in range(len(stocks)) if i != fixed]
+    ranges = [range(min(capacities[i][0], count) + 1) for i in indices]
+    if math.prod(len(r) for r in ranges) > 20_000:
+        return None
+    best = None
+    best_usable = 0.
+    for step, copies in enumerate(product(*ranges)):
+        if step % 128 == 0:
+            checkpoint()
+        balance = count - sum(copies)
+        if not 0 <= balance <= capacities[fixed][0]:
+            continue
+        selected = [(fixed, balance), *zip(indices, copies)]
+        usable = math.fsum(capacities[i][2] * n for i, n in selected)
+        if usable < demand:
+            continue
+        gross = math.fsum(capacities[i][1] * n for i, n in selected)
+        if best is not None and (gross, -usable) >= (best.area, -best_usable):
+            continue
+        amounts = [0] * len(stocks)
+        for i, n in selected:
+            amounts[i] = n
+        best = StockPlan(count, gross, tuple(amounts))
+        best_usable = usable
+    return best

@@ -8,8 +8,9 @@ import pytest
 from shapely import affinity
 from shapely.geometry import MultiPolygon, box
 
-from modules.nesting import packing_solver
+from modules.nesting import packing_solver, solver
 from modules.nesting.geometry import placed
+from modules.nesting.layout_score import layout_score
 from modules.nesting.materials import new_project
 from modules.nesting.models import Part, Placement, Result, Sheet
 from modules.nesting.validation import validate_result
@@ -31,6 +32,18 @@ def result(order, rows):
 
 def pose(x=12,y=12,angle=0):
     return dict(id=0,x=x,y=y,angle=angle,mirror=False)
+
+
+def wait_for_single_group(job):
+    if isinstance(job,packing_solver._Portfolio):
+        followup = job.followup.result(timeout=8)
+        if followup is not None:
+            followup.process.wait(timeout=8)
+    elif isinstance(job,packing_solver._GroupPortfolio):
+        for worker in job.workers:
+            worker.process.wait(timeout=8)
+    else:
+        job.process.wait(timeout=8)
 
 
 def test_request_preserves_holes_grain_and_disconnected_shapes_with_variable_stock():
@@ -307,7 +320,7 @@ def test_real_pinned_solver_assigns_finite_and_mixed_dimensions_when_available()
     order.options.rotation = False
     with packing_solver.search(order,time.monotonic()+6) as worker:
         assert worker is not None
-        worker.process.wait(timeout=8)
+        wait_for_single_group(worker)
         layout = worker.contender(result(order,[]),None)
     assert layout and validate_result(order,layout)
     assert {row.sheet_id for row in layout.placements}=={'small','large'}
@@ -322,7 +335,82 @@ def test_real_pinned_solver_prioritizes_sheet_count_then_gross_used_area(quantit
     order.options.rotation = False
     with packing_solver.search(order,time.monotonic()+6) as worker:
         assert worker is not None
-        worker.process.wait(timeout=8)
+        wait_for_single_group(worker)
         layout = worker.contender(result(order,[]),None)
     assert layout and validate_result(order,layout)
     assert {row.sheet_id for row in layout.placements}=={expected}
+
+
+def test_limited_stock_certificate_preserves_original_ids_and_caps_each_alias():
+    part = Part.create('Square',box(0,0,98,98),quantity=196)
+    order = project([part],[Sheet('small','Small',830,1035,stock=2),
+                            Sheet('mid1','Medium 1',1035,1035,stock=1),
+                            Sheet('mid2','Medium 2',1035,1035,stock=2),
+                            Sheet('large','Large',1285,1035,stock=2)])
+    full,stock,origins = packing_solver._request(order,order.parts,order.sheets)
+    target,selected = packing_solver._stock_request(order,order.parts,full,stock,lambda:None)
+    assert target['objective']=='bin-packing-with-leftovers'
+    assert [spec['copies'] for spec in target['bin_types']]==[2]
+    assert [(s.id,s.stock) for s in selected[0]]==[('mid1',1),('mid2',1)]
+    assert full['bin_types'][1]['copies']==3 and order.sheets[2].stock==2
+    certificate = dict(bins=[dict(id=0,copies=2,items=[pose()])])
+    rows,_ = packing_solver._placements(certificate,order.parts,selected,origins)
+    assert [(r.sheet_id,r.sheet_number) for r in rows]==[('mid1',1),('mid2',1)]
+
+
+def test_infeasible_area_candidate_still_uses_full_stock_search():
+    if packing_solver.executable_path() is None:
+        pytest.skip('The pinned native Windows solver is required for the live test.')
+    order = project([Part.create('Long',box(0,0,70,15))],
+                    [Sheet('small','Too narrow',55,55,stock=1),Sheet('large','Wide',105,65,stock=1)])
+    order.options.rotation = False
+    with packing_solver.search(order,time.monotonic()+6) as worker:
+        assert isinstance(worker,packing_solver._GroupPortfolio) and len(worker.workers)==2
+        wait_for_single_group(worker)
+        layout = worker.contender(result(order,[]),None)
+    assert layout and validate_result(order,layout)
+    assert {row.sheet_id for row in layout.placements}=={'large'}
+
+
+def test_limited_stock_probe_keeps_full_budget_and_reaps_both_children(monkeypatch,tmp_path):
+    order = project([Part.create('Long',box(0,0,70,15))],
+                    [Sheet('small','Small',55,55,stock=1),Sheet('large','Large',105,65,stock=1)])
+    stop = Event()
+    launches = []
+    monkeypatch.setattr(packing_solver,'executable_path',lambda:tmp_path/'test.exe')
+
+    class Running:
+        returncode = None
+        def poll(self): return self.returncode
+        def kill(self): self.returncode = 1
+        def wait(self): pass
+
+    def start(command, *, cwd, **options):
+        process = Running()
+        filename = command[command.index('--input')+1]
+        limit = float(command[command.index('--time-limit')+1])
+        launches.append((filename,limit,process))
+        return process
+
+    monkeypatch.setattr(packing_solver.subprocess,'Popen',start)
+    with packing_solver.search(order,time.monotonic()+8,stop) as worker:
+        assert [name for name,_,_ in launches]==['full-input.json','stock-input.json']
+        assert launches[0][1]>5.5 and .9<=launches[1][1]<=1.8
+        assert all(process.poll() is None for _,_,process in launches)
+        stop.set()
+        assert worker.contender(result(order,[]),stop) is None
+    assert all(process.poll()==1 for _,_,process in launches)
+
+
+def test_integrated_solver_uses_less_gross_area_at_the_same_sheet_count():
+    if packing_solver.executable_path() is None:
+        pytest.skip('The pinned native Windows solver is required for the live test.')
+    order = project([Part.create('Square',box(0,0,98,98),quantity=196)],
+                    [Sheet(key,key,width,1035,stock=2)
+                     for key,width in (('small',830),('medium',1035),('large',1285))])
+    order.options.rotation = False
+    order.options.seconds = 8
+    layout = solver.nest(order)
+    assert validate_result(order,layout)
+    assert layout_score(order,layout)[:3]==(0,2,2142450)
+    assert {row.sheet_id for row in layout.placements}=={'medium'}

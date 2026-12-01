@@ -200,6 +200,7 @@ def check(output):
         assert (Path(folder)/'Nesting-DXF/MARKALAMA.csv').is_file()
         packing_verified = False
         mixed_packing_verified = False
+        variable_stock_verified = False
         automatic_budget_verified = False
         if packing_executable() is not None:
             finite_project = new_project()
@@ -222,6 +223,21 @@ def check(output):
         nesting_pdf(nesting_project,nesting_result,Path(folder)/'Nesting.pdf')
         from shapely.geometry import Polygon,box
         if packing_verified:
+            variable = new_project()
+            variable.parts = [Part.create('Square',box(0,0,98,98),quantity=196)]
+            variable.sheets = [Sheet(key,key,width,1035,stock=2)
+                               for key,width in (('small',830),('medium',1035),('large',1285))]
+            variable.options.rotation = False
+            empty = Result(variable.fingerprint(),[],[variable.parts[0].id]*196,'smoke','',0.,0,'')
+            with finite_search(variable,time.monotonic()+8) as finite:
+                assert finite is not None and len(finite.workers)==2
+                probe = finite.workers[1]
+                probe.process.wait(timeout=6)
+                limited = probe.contender(empty,None)
+                assert limited and not limited.unplaced and len(limited.placements)==196
+                assert {(row.sheet_id,row.sheet_number) for row in limited.placements}=={
+                    ('medium',1),('medium',2)}
+                variable_stock_verified = True
             mixed = new_project()
             mixed.parts = [Part.create('Steel',box(0,0,42,30),quantity=2),
                            Part.create('Stainless',box(0,0,37,24),'AISI 304',3,quantity=2)]
@@ -423,6 +439,7 @@ def check(output):
         report = dict(status='passed',framework='PySide6 / Qt Widgets',pyside=pyside_version,qt=qVersion(),
                       distribution=distribution, bundled_dwg_converter=bundled_dwg, packing_solver_verified=packing_verified,
                       packing_solver_mixed_verified=mixed_packing_verified,
+                      packing_solver_variable_stock_verified=variable_stock_verified,
                       packing_solver_automatic_budget_verified=automatic_budget_verified,
                       external_qt_verified=external_qt,external_cad_verified=external_cad,pdf_exit_observer=observer,
                       python=platform.python_version(),platform=platform.platform(),qt_platform=app.platformName(),
