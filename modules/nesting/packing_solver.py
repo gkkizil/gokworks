@@ -599,6 +599,33 @@ def search(project, deadline, stop=None):
         # either writes a layout. Give the individual plates their own time
         # first, then use the remaining native time for the full request.
         job.layouts.extend(split_stock(parts,sheets,job.finished,allowance-1.8))
+        now = time.monotonic()
+        repair_limit = min(until-1.8,now+(4. if options.quality=='Yüksek' else 2.4))
+        if job.layouts and repair_limit-now>=.5 and not job.finished.is_set():
+            def check_repair():
+                if time.monotonic()>=repair_limit or job.finished.is_set() or (stop is not None and stop.is_set()):
+                    raise InterruptedError()
+
+            try:
+                from .local_repair import repair_unplaced
+                demand = [p.id for p in project.parts for _ in range(p.quantity)]
+                seed = Result(project.fingerprint(),[],demand,'PackingSolver','',0.,0,'')
+                score = layout_score(project,seed)
+                for layout in tuple(job.layouts):
+                    check_repair()
+                    proposal = layout.contender(seed,stop)
+                    if proposal is not None:
+                        rank = layout_score(project,proposal)
+                        if rank<score:
+                            seed,score = proposal,rank
+                if seed.placements and seed.unplaced:
+                    for proposal in repair_unplaced(project,seed,check_repair,stop):
+                        counts = Counter(p.part_id for p in proposal.placements)
+                        job.layouts.append(_NativeLayout(project,parts,proposal.placements,counts))
+            except InterruptedError:
+                pass
+            except (OSError,ValueError,OverflowError,GEOSException) as error:
+                LOGGER.warning('PackingSolver local repair could not continue: %s',error)
         remaining = until-time.monotonic()
         if remaining>=.8 and not job.finished.is_set():
             try:

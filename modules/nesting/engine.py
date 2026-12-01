@@ -12,11 +12,12 @@ import random
 import time
 
 from numpy import asarray, flatnonzero
-from shapely import affinity, dwithin, prepare, set_precision, union_all
+from shapely import affinity, prepare, set_precision, union_all
 from shapely.geometry import box, Point, Polygon
 
 from modules.nesting import ENGINE, ENGINE_VERSION
 from modules.nesting.geometry import footprint, minkowski, convex_parts, polygons
+from modules.nesting.geometry import violates_clearance as _violates_clearance
 from modules.nesting.models import Placement, Result
 from modules.nesting.validation import validate_result
 from modules.nesting.search_budget import for_project, meaningful_improvement, uniform_stock_floor
@@ -48,14 +49,6 @@ def _baseline_angles(angles, limit=16):
 def _bounds_separate(a, b, distance):
     # A separating axis with enough clearance proves this pair cannot collide.
     return a[0] >= b[2]+distance or b[0] >= a[2]+distance or a[1] >= b[3]+distance or b[1] >= a[3]+distance
-
-
-def _violates_clearance(fixed, moving, gap):
-    if gap>1e-6:
-        # Intersecting material already violates positive clearance. Avoid
-        # constructing intersection geometry to measure its area in this case.
-        return dwithin(fixed,moving,gap) and moving.distance(fixed)+1e-6<gap
-    return fixed.intersects(moving) and moving.intersection(fixed).area>1e-6
 
 
 def _rectangular_gap_origins(moving, domain, fixed, guard):
