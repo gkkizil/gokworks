@@ -9,12 +9,13 @@ import sys
 import time
 
 
-LOCAL = ('repair', 'stock-limit', 'native-clearance', 'example')
+LOCAL = ('repair', 'stock-limit', 'variable-stock', 'native-clearance', 'example')
 PUBLIC = ('gardeyn0', 'gardeyn1', 'gardeyn4', 'gardeyn7')
 PUBLIC_CONTINUOUS = ('gardeyn4_c', 'gardeyn7_c')
 MIXED = 'gardeyn_mixed_c'
+MIXED_STOCK = 'gardeyn4_variable_stock'
 REMNANT = '2d-irregular-remnant-with-void'
-EXTERNAL = (*PUBLIC, *PUBLIC_CONTINUOUS, MIXED, REMNANT)
+EXTERNAL = (*PUBLIC, *PUBLIC_CONTINUOUS, MIXED, MIXED_STOCK, REMNANT)
 CASES = (*LOCAL, *EXTERNAL)
 
 
@@ -50,6 +51,11 @@ def measure(case, seconds, datasets):
         project.options.margin = 1
         project.options.rotation = False
         method = 'native'
+    elif case == 'variable-stock':
+        project.parts = [Part.create('Square',box(0,0,98,98),quantity=196)]
+        project.sheets = [Sheet(key,key,width,1035,stock=2)
+                          for key,width in (('small',830),('medium',1035),('large',1285))]
+        project.options.rotation = False
     elif case == REMNANT:
         raw = (datasets / f'{case}.json').read_bytes()
         source_hash = hashlib.sha256(raw).hexdigest()
@@ -78,10 +84,13 @@ def measure(case, seconds, datasets):
         project.options.gap = data['options']['partGap']
         project.options.kerf = 0
     else:
-        continuous = case in PUBLIC_CONTINUOUS or case == MIXED
+        continuous = case in (*PUBLIC_CONTINUOUS, MIXED, MIXED_STOCK)
         if continuous:
             project.options.angles = None
-        groups = (('gardeyn4_c','S235JR'),('gardeyn7_c','AISI 304')) if case==MIXED else ((case,'S235JR'),)
+        if case==MIXED:
+            groups = (('gardeyn4_c','S235JR'),('gardeyn7_c','AISI 304'))
+        else:
+            groups = (('gardeyn4_c' if case==MIXED_STOCK else case,'S235JR'),)
         project.sheets = []
         source_files = {}
         for source,material in groups:
@@ -90,8 +99,12 @@ def measure(case, seconds, datasets):
             data = json.loads(raw)
             height = min(1500., data['strip_height'])
             scale = height / data['strip_height']
-            sheet_id,title,stock = (source,material,4) if case==MIXED else ('s','Levha',40)
-            project.sheets.append(Sheet(sheet_id,title,height*2,height,material=material,stock=stock))
+            if case==MIXED_STOCK:
+                project.sheets.extend(Sheet(key,key,height*ratio,height,material=material,stock=2)
+                                      for key,ratio in (('small',1.3),('medium',1.6),('large',2.)))
+            else:
+                sheet_id,title,stock = (source,material,4) if case==MIXED else ('s','Levha',40)
+                project.sheets.append(Sheet(sheet_id,title,height*2,height,material=material,stock=stock))
             expected = None if continuous else [0.,90.,180.,270.]
             for item in data['items']:
                 shape = item['shape']
@@ -102,7 +115,7 @@ def measure(case, seconds, datasets):
                 contour = affinity.translate(contour,-left,-bottom)
                 project.parts.append(Part.create(str(item['id']),contour,material=material,quantity=item['demand']))
         source_hash = (hashlib.sha256(json.dumps(source_files,sort_keys=True).encode()).hexdigest()
-                       if case==MIXED else source_files[case])
+                       if case==MIXED else next(iter(source_files.values())))
 
     project.options.seconds = seconds
     project.options.seed = 42
@@ -136,9 +149,11 @@ def measure(case, seconds, datasets):
                   demand=sum(p.quantity for p in project.parts),
                   score=layout_score(project,result),elapsed=result.elapsed,timeout=result.timed_out,
                   engine_version=result.engine_version)
-    if case==MIXED:
+    if case in (MIXED,MIXED_STOCK,'variable-stock'):
         sheet_keys = {(p.sheet_id,p.sheet_number) for p in result.placements}
-        report.update(source_files=source_files,sheets_by_stock=dict(Counter(key for key,_ in sheet_keys)))
+        report['sheets_by_stock'] = dict(Counter(key for key,_ in sheet_keys))
+        if source_files is not None:
+            report['source_files'] = source_files
     return report
 
 
