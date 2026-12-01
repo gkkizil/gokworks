@@ -229,6 +229,44 @@ def test_slow_primary_group_releases_its_slot_and_keeps_its_certificate(monkeypa
     assert len(launches)==2 and validate_result(order,improved)
 
 
+def test_two_sheet_groups_keep_separate_certificates_and_stock(monkeypatch,tmp_path):
+    parts = [Part.create(str(i),box(0,0,35,34),quantity=4,thickness=i+1) for i in range(2)]
+    stock = [Sheet(f'{i}-{j}',f'{i}-{j}',width,height,thickness=i+1,stock=1)
+             for i in range(2) for j,(width,height) in enumerate(((80,56),(90,52)))]
+    order = project(parts,stock)
+    order.options.margin = 2
+    order.options.gap = 2
+    order.options.kerf = 0
+    order.options.angles = [0]
+    order.options.quality = 'Dengeli'
+    launched = []
+    monkeypatch.setattr(packing_solver,'executable_path',lambda:tmp_path/'test.exe')
+
+    class Exited:
+        returncode = 0
+        def poll(self): return self.returncode
+        def wait(self): return self.returncode
+
+    def start(command, *, cwd, **options):
+        certificate = cwd/command[command.index('--certificate')+1]
+        launched.append(certificate.stem.removesuffix('-solution'))
+        if 'partition' in certificate.stem:
+            items = [pose(x=3,y=3),pose(x=40,y=3)]
+            certificate.write_text(json.dumps(dict(bins=[dict(id=0,copies=1,items=items)])),encoding='utf-8')
+        return Exited()
+
+    monkeypatch.setattr(packing_solver.subprocess,'Popen',start)
+    with packing_solver.search(order,time.monotonic()+30) as worker:
+        worker.future.result(timeout=2)
+        layout = worker.contender(result(order,[]),None)
+    assert [name for name in launched if 'partition' in name]==[
+        'g0-partition-0-first','g0-partition-0-second','g1-partition-0-first','g1-partition-0-second']
+    assert layout and validate_result(order,layout)
+    assert {row.sheet_id for row in layout.placements}=={sheet.id for sheet in stock}
+    for part in parts:
+        assert sorted(row.instance for row in layout.placements if row.part_id==part.id)==[1,2,3,4]
+
+
 def test_automatic_portfolio_retries_incomplete_cardinal_group_after_serving_each_group(monkeypatch,tmp_path):
     parts = [Part.create(str(i),box(0,0,50,32),quantity=4,thickness=i+1) for i in range(2)]
     stock = [Sheet(str(i),str(i),100,80,thickness=i+1,stock=2) for i in range(2)]

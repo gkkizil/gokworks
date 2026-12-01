@@ -15,6 +15,7 @@ PUBLIC = ('gardeyn0', 'gardeyn1', 'gardeyn4', 'gardeyn7')
 PUBLIC_CONTINUOUS = ('gardeyn4_c', 'gardeyn7_c')
 MIXED = 'gardeyn_mixed_c'
 MIXED_VARIABLE = 'gardeyn_mixed_variable_stock'
+MIXED_TWO_PLATES = 'gardeyn_mixed_two_plates'
 THREE_STOCK_GROUPS = 'gardeyn_three_stock_groups'
 MIXED_RECTANGLE = 'gardeyn4_variable_stock_stainless'
 VARIABLE_STOCK = {'gardeyn4_variable_stock':'gardeyn4_c', 'gardeyn7_variable_stock':'gardeyn7_c',
@@ -24,7 +25,7 @@ REMNANT = '2d-irregular-remnant-with-void'
 CUTNESTING_2D = ('2d-exact-square-grid', '2d-steel-plate-grid', '2d-wood-panel-grid',
                  REMNANT, '2d-stock-exhausted')
 EXTERNAL = (*PUBLIC, *PUBLIC_CONTINUOUS, MIXED, MIXED_VARIABLE, THREE_STOCK_GROUPS,
-            *VARIABLE_STOCK, *TWO_PLATES, *CUTNESTING_2D)
+            *VARIABLE_STOCK, *TWO_PLATES, MIXED_TWO_PLATES, *CUTNESTING_2D)
 CASES = (*LOCAL, *EXTERNAL)
 
 
@@ -108,8 +109,8 @@ def measure(case, seconds, datasets, quality='Dengeli'):
         project.options.gap = data['options']['partGap']
         project.options.kerf = 0
     else:
-        variable_mixed = case in (MIXED_VARIABLE,THREE_STOCK_GROUPS)
-        two_plates = case in TWO_PLATES
+        variable_mixed = case in (MIXED_VARIABLE,MIXED_TWO_PLATES,THREE_STOCK_GROUPS)
+        two_plates = case in TWO_PLATES or case==MIXED_TWO_PLATES
         continuous = case in PUBLIC_CONTINUOUS or case==MIXED or variable_mixed or case in VARIABLE_STOCK or two_plates
         if continuous:
             project.options.angles = None
@@ -197,12 +198,19 @@ def measure(case, seconds, datasets, quality='Dengeli'):
                   demand=sum(p.quantity for p in project.parts),
                   score=layout_score(project,result),elapsed=result.elapsed,timeout=result.timed_out,
                   engine_version=result.engine_version)
-    if (case in (MIXED,MIXED_VARIABLE,THREE_STOCK_GROUPS,'variable-stock','stock-reassignment')
+    if (case in (MIXED,MIXED_VARIABLE,MIXED_TWO_PLATES,THREE_STOCK_GROUPS,'variable-stock','stock-reassignment')
             or case in VARIABLE_STOCK or case in TWO_PLATES):
         sheet_keys = {(p.sheet_id,p.sheet_number) for p in result.placements}
         report['sheets_by_stock'] = dict(Counter(key for key,_ in sheet_keys))
         if source_files is not None:
             report['source_files'] = source_files
+    if case in (MIXED,MIXED_VARIABLE,MIXED_TWO_PLATES,THREE_STOCK_GROUPS):
+        report['parts_by_material'] = {}
+        for part in project.parts:
+            key = f'{part.material} {part.thickness:g} mm'
+            counts = report['parts_by_material'].setdefault(key,dict(demand=0,placed=0))
+            counts['demand'] += part.quantity
+            counts['placed'] += placed[part.id]
     return report
 
 

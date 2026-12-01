@@ -17,6 +17,7 @@
 | `gardeyn4_variable_stock_stainless`, `gardeyn_mixed_variable_stock` | Farklı malzeme ve kalınlıkta 90 ve 240 parçanın sınırlı stokla tek işte çözülmesi |
 | `gardeyn_three_stock_groups` | 320 parçanın 2 ve 4 mm S235JR ile 3 mm AISI 304 stoklarında tek süre içinde çözülmesi |
 | `gardeyn4_two_plates`, `gardeyn7_two_plates` | 80 ve 160 düzensiz parçanın bir 2.400 × 1.500 mm ve bir 3.000 × 1.500 mm levhayla çözülmesi |
+| `gardeyn_mixed_two_plates` | 240 düzensiz parçanın iki malzemede çözülmesi. Her malzemede bir 2.400 × 1.500 mm ve bir 3.000 × 1.500 mm levha var. |
 | `2d-irregular-remnant-with-void` | Dört parçanın delikli, L biçimli artık levhaya yerleşmesi |
 | `2d-exact-square-grid`, `2d-steel-plate-grid`, `2d-wood-panel-grid`, `2d-stock-exhausted` | Tam sınırda sığma, gerçek ölçekte panel yerleşimi ve stok bittiğinde eksik kopyaların bildirilmesi |
 
@@ -50,6 +51,8 @@ python packaging/benchmark_nesting.py --baseline ../gokworks-nesting-1.22-integr
 Levha sayısını azaltma denemesinden sonra motor, aynı malzemedeki hazır yerleşimleri küçükten büyüğe uygun stokla eşleştirir. Stok adetlerini aşmadan birden fazla levhanın yerini birlikte değiştirebilir. Bir levhadaki parçalar, aralarındaki konum korunarak taşınır veya izinli bir çeyrek dönüşle çevrilir. Haddeli parçaların dönüş izinleri, kenar payları ve özgün konturlar doğrulanır. [NetworkX iki parçalı çizge eşleştirmesi](https://networkx.org/documentation/stable/reference/algorithms/bipartite.html#matching)
 
 `gardeyn_mixed_c` iki serbest dönüş dosyasını tek siparişte kullanır. Her malzeme için 3.000 × 1.500 mm ölçüsünde dört levha tanımlanır. Her iki malzemenin net parça alanı bir levhadan büyük olduğu için tam bir yerleşim en az dört levha gerektirir.
+
+`gardeyn_mixed_two_plates` aynı konturları her malzemede iki fiziksel levhayla sınırlar. Dengeli ve Yüksek modda motor, yeterli süre varsa her malzemenin ilk aramasında bu iki levhayı ayrı ayrı doldurur. İkinci levhada sığmayan parçalar için ilk dağılımı ve yerel boşlukları yeniden dener. Grup süreleri ve doğrulanmış yerleşimler ayrı tutulur.
 
 `2d/v1` altındaki beş JSON dosyasını veri klasörüne kaydedin. Motor, bu işlerde kaynak geometrisini, stok adetlerini, dönüş kısıtlarını, parça aralıklarını ve kaynak tohum değerini kullanır. Kalite ve süre komuttan alınır. [Technodweep CutNesting v1.1.0 ölçüm verisi](https://github.com/technodweep/cutnesting-benchmarks/tree/v1.1.0/datasets/2d/v1/cases)
 

@@ -207,6 +207,8 @@ def repair_unplaced(project, incumbent, checkpoint, stop=None):
             compatible = [(key,sheets[key[0]]) for key in grouped
                           if sheets[key[0]].geometry is None and sheets[key[0]].material==part.material
                           and abs(sheets[key[0]].thickness-part.thickness)<=1e-7]
+            if not compatible:
+                continue
             used = {row.instance for row in incumbent.placements if row.part_id==part_id}
             instance = next(i for i in range(1,part.quantity+1) if i not in used)
             placements = _insert_with_ejection(search,grouped,compatible,part,instance)
