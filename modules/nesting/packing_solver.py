@@ -37,6 +37,7 @@ EXECUTABLE_SHA256 = 'a2b3813e4a86f2ece95760a6be680c0233ec1e8486e7941421fda4a6b72
 CERTIFICATE_LIMIT = 64 * 1024 * 1024
 STOCK_PROBE_EXIT_GRACE = .9
 PARTITION_EXIT_GRACE = 2.
+GROUP_EXIT_GRACE = 2.
 CONTINUOUS_ROTATION = [dict(start=0,end=360)]
 CARDINAL_ROTATIONS = [dict(start=angle,end=angle) for angle in (0,90,180,270)]
 LOGGER = logging.getLogger(__name__)
@@ -820,7 +821,11 @@ def search(project, deadline, stop=None):
                         start_fast_probe(queued_probes.popleft())
                 elif probe_slot_free():
                     active_probe = launch_stock_probe(probe_name,parts,payload,stocks,origins,seconds,check,job,worker)
-            if not await_exit(worker,job.finished):
+            # A worker can overrun its own timer while finishing a geometric
+            # operation. Retire it with its latest certificate before the
+            # remaining material groups lose their share of the job.
+            limit = min(deadline,started+seconds+GROUP_EXIT_GRACE)
+            if not finish_stock_probe(worker,job.finished,limit):
                 raise InterruptedError()
             return worker,min(seconds,time.monotonic()-started)
 
@@ -828,7 +833,7 @@ def search(project, deadline, stop=None):
         try:
             for index,(parts,sheets) in enumerate(groups):
                 check()
-                cap = min(allowance,max(1.25,allowance/(len(groups)-index)))
+                cap = min(allowance,max(.8,allowance/(len(groups)-index)))
                 try:
                     payload,stocks,origins = _request(project,parts,sheets,check)
                     cardinal = _cardinal_request(payload,parts,check) if free_angles else None
