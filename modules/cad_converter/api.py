@@ -88,7 +88,15 @@ def enum_values(library):
 def load_constants(app):
     import pythoncom
     from win32com.client.selecttlb import EnumTlbs
+    from solidworks.compatibility import release
+    expected_major = release(call(app, 'RevisionNumber')).major
     failures = []
+    def installed_values(library):
+        # GetLibAttr: GUID, LCID, SYSKIND, major, minor, flags. A different
+        # installed year's constants must never stand in for the running CAD.
+        if int(library.GetLibAttr()[3]) != expected_major:
+            raise RuntimeError('SolidWorks sabit kitaplığının sürümü açık oturumla eşleşmiyor.')
+        return enum_values(library)
     # Prefer the TLB beside the running executable when multiple SW releases
     # are installed. Never take an older library just because registry order
     # happens to list it first.
@@ -97,7 +105,7 @@ def load_constants(app):
         folder = executable if executable.is_dir() else executable.parent
         for path in (folder / 'swconst.tlb', folder / 'lang/english/swconst.tlb'):
             if path.is_file():
-                values = enum_values(pythoncom.LoadTypeLib(str(path)))
+                values = installed_values(pythoncom.LoadTypeLib(str(path)))
                 if 'swStepAP' in values: return values
     except Exception as error:
         failures.append(type(error).__name__)
@@ -106,14 +114,17 @@ def load_constants(app):
         description = str(entry.desc).casefold()
         if not any(w in description for w in ('solidworks', 'sldworks')) or not any(w in description for w in ('constant', 'swconst')):
             continue
+        if version(entry.major) != expected_major:
+            continue
         try:
             # selecttlb preserves registry version components as hexadecimal strings.
             major, minor = version(entry.major), version(entry.minor)
-            values = enum_values(pythoncom.LoadRegTypeLib(entry.clsid, major, minor, int(entry.lcid)))
+            values = installed_values(pythoncom.LoadRegTypeLib(entry.clsid, major, minor, int(entry.lcid)))
             if 'swStepAP' in values: return values
         except Exception as error:
             failures.append(type(error).__name__)
-    raise RuntimeError('Kurulu SolidWorks swconst tür kitaplığı okunamadı. SolidWorks kurulumunu/COM kaydını onarın; tahmini API değerleriyle aktarım yapılmadı.')
+    raise RuntimeError(f'Açık SolidWorks {expected_major+1992} için swconst tür kitaplığı okunamadı. '
+                       'SolidWorks kurulumunu/COM kaydını onarın; başka sürümün API değerleriyle aktarım yapılmadı.')
 
 
 class ApiError(RuntimeError):
@@ -340,6 +351,7 @@ class Session:
                 if pair not in snapshots: snapshots.append(pair)
         originals = [(kind, key, call(self.app, 'GetUserPreference' + kind, key)) for kind, key in snapshots]
         changed = False
+        tolerance_notes = []
         try:
             for kind, key, value in settings:
                 changed = True
@@ -349,9 +361,32 @@ class Session:
                 if kind != 'Toggle' and not result:
                     raise ApiError('SolidWorks dışa aktarma ayarını kabul etmedi; aktarım yapılmadı.')
                 actual = call(self.app, 'GetUserPreference' + kind, key)
+                if (fmt.key.startswith('stl_') and kind == 'DoubleValue'
+                        and key in (self.c('swSTLDeviation'), self.c('swSTLAngleTolerance'))):
+                    # SW stores tessellation tolerances on discrete slider steps.
+                    # A requested 0.1 mm read back as 0.1002229657 mm on 2025.
+                    # Never accept a coarser tolerance. Search at most five
+                    # steps down and permit <=5% finer, reporting the actual
+                    # value to the user; unrelated preferences stay exact.
+                    requested = value
+                    for attempt in range(6):
+                        if (math.isfinite(actual) and requested*.95 <= actual <= requested):
+                            break
+                        if not math.isfinite(actual) or actual <= 0 or actual < requested*.95 or attempt == 5:
+                            raise ApiError('SolidWorks istenen STL toleransını kabul etmedi; aktarım yapılmadı.')
+                        value *= min(.99, requested/actual)
+                        if not call(self.app, 'SetUserPreferenceDoubleValue', key, value):
+                            raise ApiError('SolidWorks STL toleransını kabul etmedi; aktarım yapılmadı.')
+                        actual = call(self.app, 'GetUserPreferenceDoubleValue', key)
+                    if not math.isclose(actual, requested, rel_tol=1e-9, abs_tol=1e-12):
+                        factor, label = ((1000, 'sapma (mm)') if key == self.c('swSTLDeviation')
+                                         else (180/math.pi, 'açı (derece)'))
+                        tolerance_notes.append(f'STL {label}: istenen {requested*factor:.8g}, '
+                            f'SolidWorks {actual*factor:.8g}; daha ince ağ toleransı kullanıldı.')
+                    continue
                 if not math.isclose(actual, value, rel_tol=1e-9, abs_tol=1e-12):
                     raise ApiError('Dışa aktarma ayarı geri okunarak doğrulanamadı.')
-            yield
+            yield tuple(tolerance_notes)
         finally:
             failures = []
             # Restore mode/quality first, then dependent numeric settings.

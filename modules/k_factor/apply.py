@@ -12,6 +12,7 @@ from modules.dxf_dwg import exporter as sw
 from modules.k_factor.rules import AssignmentTable, ManualAssignment, ThicknessMismatch, calculate, material_by_key, number
 from modules.k_factor.sheetmetal_parameters import ParameterEdit, NoSheetMetal
 from solidworks.connection import connect_to_solidworks
+from solidworks.compatibility import explain_missing_capability
 
 pythoncom, win32com = sw.pythoncom, sw.win32com
 _value, _key = sw._value, sw._part_key
@@ -48,6 +49,7 @@ def _read(obj, member):
     try:
         return _value(_method_dispatch(obj, member), member)
     except Exception as error:
+        explain_missing_capability(member, error)
         raise RuntimeError(f"SolidWorks API · {member}: {error}") from error
 
 
@@ -226,7 +228,8 @@ def _parent(model, *, notes=None):
 
 def _converted_overrides(definition):
     if definition is None:
-        raise RuntimeError("Katıyı Saca Dönüştür unsur tanımı okunamadı.")
+        raise RuntimeError("Katıyı Saca Dönüştür unsur tanımı okunamadı. Bu özelliğin API'si "
+                           "SolidWorks 2025 SP2 veya daha yeni sürüm gerektirir; K/R uygulanmadı.")
     values = tuple(_read(definition, member) for member in CONVERT_FLAGS)
     if any(value is None for value in values):
         raise RuntimeError("Katıyı Saca Dönüştür varsayılan parametre durumu okunamadı: " + ", ".join(CONVERT_FLAGS))

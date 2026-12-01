@@ -4,12 +4,17 @@
 sürüm kuruluysa ya da kayıt eski kaldıysa açık oturum (ör. 2023 = sürüm 31) bu adla
 bulunamaz (MK_E_UNAVAILABLE, -2147221021). Bu yüzden sırayla:
 
-1. sürümsüz ProgID,
-2. Running Object Table'da CLSID'i bir SldWorks.Application(.NN) ProgID'ine ait her kayıt
+1. seçili süreç varsa SolidWorks_PID kayıt adı,
+2. sürümsüz ProgID,
+3. Running Object Table'da süreç veya SldWorks.Application(.NN) sınıf kayıtları
 
 denenir. Hiçbiri yoksa neden kullanıcıya açıkça söylenir: SolidWorks kapalı, hâlâ açılıyor
 ya da biri yönetici olarak çalıştığı için Windows iki programı birbirinden ayırıyor.
 """
+
+import re
+
+from .compatibility import TARGET_YEARS, release
 
 PROGID = 'SldWorks.Application'
 SESSION_PREFIX = 'SolidWorks_PID_'      # each running SolidWorks registers this item moniker in the ROT
@@ -28,12 +33,21 @@ def chosen_session():
     return _chosen_pid
 
 
-def connect_to_solidworks(*, raw=False):
-    """Çalışan SolidWorks oturumuna bağlan; kullanıcı bir oturum seçtiyse ona."""
-    if _chosen_pid is not None:
+def connect_to_solidworks(*, raw=False, process_id=None, year=None):
+    """Use the chosen session, or an explicitly requested process/release."""
+    if process_id is not None and (type(process_id) is not int or process_id <= 0):
+        raise ValueError('SolidWorks işlem kimliği pozitif bir tamsayı olmalı.')
+    if year is not None and (type(year) is not int or year not in TARGET_YEARS):
+        raise ValueError('SolidWorks sürümü 2022–2026 arasında olmalı.')
+    if _chosen_pid is not None and process_id is None:
         chosen = _connect_chosen(raw)
         if chosen is not None:
+            if not _matches(chosen, None, year):
+                raise RuntimeError('Seçilen SolidWorks oturumunun sürümü istenen sürümle eşleşmiyor.')
             return chosen
+        # A still-running selection without an item moniker must also constrain
+        # the generic/CLSID fallback (older installations can omit the item).
+        process_id = _chosen_pid
     try:
         if raw:
             import pythoncom
@@ -49,18 +63,26 @@ def connect_to_solidworks(*, raw=False):
         if raw:
             # Avoid win32com's automatic MakePy/type-info wrapping for callers
             # that invoke the published dual interfaces explicitly.
-            return pythoncom.GetActiveObject(PROGID).QueryInterface(pythoncom.IID_IDispatch)
-        return win32com.client.GetActiveObject(PROGID)
+            application = pythoncom.GetActiveObject(PROGID).QueryInterface(pythoncom.IID_IDispatch)
+        else:
+            application = win32com.client.GetActiveObject(PROGID)
+        if _matches(application, process_id, year):
+            return application
+        first_error = RuntimeError('Sürümsüz COM kaydı istenen SolidWorks oturumuna ait değil.')
     except Exception as error:
         first_error = error
     # The generic ProgID may name another installed version: any running SolidWorks class.
     try:
         import pythoncom
-        active = _from_running_object_table(pythoncom)
+        active = (_from_running_object_table(pythoncom, process_id=process_id, year=year)
+                  if process_id is not None or year is not None else _from_running_object_table(pythoncom))
     except Exception:
         active = None
     if active is not None:
         return _wrap(active, raw)
+    if process_id is not None or year is not None:
+        target = (' '+str(year) if year is not None else '')+(' · PID '+str(process_id) if process_id is not None else '')
+        raise RuntimeError('İstenen açık SolidWorks oturumu bulunamadı'+target+'.') from first_error
     raise RuntimeError(
         'SolidWorks açık değil veya oturuma bağlanılamadı. ' + diagnose() + '\n' + str(first_error)
     ) from first_error
@@ -179,7 +201,28 @@ def _progid_of(clsid):
         return ''
 
 
-def _from_running_object_table(pythoncom):
+def _com_value(active, name):
+    dispatch = getattr(active, '_oleobj_', active)
+    # ROT.GetObject returns IUnknown. Query IDispatch before reading identity;
+    # GetActiveObject wrappers and test objects may already expose the member.
+    if not hasattr(dispatch, 'GetIDsOfNames') and not hasattr(active, name):
+        import pythoncom
+        dispatch = active.QueryInterface(pythoncom.IID_IDispatch)
+    if hasattr(dispatch, 'GetIDsOfNames') and hasattr(dispatch, 'Invoke'):
+        return dispatch.Invoke(dispatch.GetIDsOfNames(0, name), 0, 1, True)
+    value = getattr(active, name)
+    return value() if callable(value) else value
+
+
+def _matches(active, process_id, year):
+    try:
+        return ((process_id is None or _com_value(active, 'GetProcessID') == process_id)
+                and (year is None or release(_com_value(active, 'RevisionNumber')).year == year))
+    except Exception:
+        return False
+
+
+def _from_running_object_table(pythoncom, *, process_id=None, year=None):
     """Any running SolidWorks, whatever version its COM class was registered under."""
     table = pythoncom.GetRunningObjectTable()
     context = pythoncom.CreateBindCtx(0)
@@ -188,11 +231,22 @@ def _from_running_object_table(pythoncom):
             name = moniker.GetDisplayName(context, None)
         except Exception:
             continue
-        if not name.startswith('!{'):
+        pid_name = re.fullmatch(r'!?SolidWorks_PID_([1-9][0-9]*)', name, re.IGNORECASE)
+        if pid_name:
+            if process_id is not None and int(pid_name[1]) != process_id:
+                continue
+        elif name.startswith('!{'):
+            clsid = name[1:39]
+            if not re.fullmatch(r'SldWorks\.Application(?:\.[0-9]+)?', _progid_of(clsid), re.IGNORECASE):
+                continue
+        else:
             continue
-        clsid = name[1:39]
-        if _progid_of(clsid).casefold().startswith(PROGID.casefold()):
-            return table.GetObject(moniker)
+        try:
+            active = table.GetObject(moniker)
+            if _matches(active, process_id, year):
+                return active
+        except Exception:
+            continue
     return None
 
 

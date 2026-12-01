@@ -358,6 +358,19 @@ class CalculationTableTests(KApplyTestCase):
         self.model.feature = CalculationTableFeature(self.model)
         self.model.states['Default'].update(type=5, calculation_table=r'C:\Tablolar\Özel hesap.xls')
 
+    def test_older_calculation_table_api_rejects_edit_before_modifying_or_saving(self):
+        self.model.feature.GetDefinition = lambda: Definition(self.model.feature)
+        before = deepcopy(self.model.states)
+        for parameter_only in (False, True):
+            with self.subTest(parameter_only=parameter_only):
+                status, detail, _ = ap.process_part(self.app, self.model.path, 'Default',
+                    ManualAssignment(2, .274, 2), save=True, parameter_only=parameter_only)
+                self.assertEqual(status, 'error', detail)
+                self.assertIn('2025 SP3', detail)
+                self.assertEqual(self.model.feature.modify_count, 0)
+                self.assertEqual(self.model.save_count, 0)
+                self.assertEqual(self.model.states, before)
+
     def test_type_five_snapshot_reads_calculation_table_not_bend_table(self):
         before = ap._state(self.model.feature)
         self.assertEqual(before.allowance_type, 5)

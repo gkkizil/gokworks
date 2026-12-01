@@ -1,6 +1,7 @@
 """Real process/IPC/cancellation regressions, with CAD replaced at its boundary."""
 
 from pathlib import Path
+import json
 from queue import Queue
 import subprocess
 import sys
@@ -55,17 +56,28 @@ def test_real_cli_empty_source_starts_without_solidworks(paths):
 
 def test_observer_uses_worker_ready_pid_instead_of_extraction_launcher(paths):
     real_popen = subprocess.Popen
-    children, watched = [], []
+    children, watched, ready = [], [], []
     class Launcher:
         def __init__(self,*args,**kwargs):
             self.child=real_popen(*args,**kwargs);children.append(self.child)
+            self.request = Path(args[0][-1])
             self.pid=self.child.pid+1000000
         def __getattr__(self,name):return getattr(self.child,name)
-    with patch.object(pdf.subprocess,'Popen',Launcher),patch.object(pdf,'start_watch',
-            side_effect=lambda pid,log,role:watched.append((pid,role))):
+    launchers = []
+    def launch(*args, **kwargs):
+        child = Launcher(*args, **kwargs)
+        launchers.append(child)
+        return child
+    def watch(pid, log, role):
+        events = (launchers[0].request.parent/'events.jsonl').read_text(encoding='utf-8')
+        ready.extend(value['pid'] for kind, value in map(json.loads, events.splitlines()) if kind == 'worker_ready')
+        watched.append((pid, role))
+    with patch.object(pdf.subprocess,'Popen',launch),patch.object(pdf,'start_watch',side_effect=watch):
         records,result=run(paths,'crash')
     assert result['state']=='error'
-    assert watched==[(children[0].pid,'pdf-worker')]
+    assert len(ready) == 1
+    assert watched==[(ready[0],'pdf-worker')]
+    assert ready[0] != launchers[0].pid
 
 
 def test_real_worker_exports_all_sheets_with_fake_com_and_no_qt(paths):
@@ -75,6 +87,26 @@ def test_real_worker_exports_all_sheets_with_fake_com_and_no_qt(paths):
     assert result['succeeded'] == result['processed'] == result['total'] == 1
     assert (paths[1]/'çizim.pdf').read_bytes().startswith(b'%PDF-')
     assert not list(paths[1].glob('.gokworks-*.pdf'))
+
+
+def test_selected_solidworks_process_survives_the_real_worker_boundary(paths):
+    from solidworks.connection import choose_session
+    (paths[0]/'ikinci.SLDDRW').unlink()
+    choose_session(1729)
+    try:
+        records, result = run(paths, 'com_chosen')
+    finally:
+        choose_session(None)
+    assert result['state'] == 'completed' and result['succeeded'] == 1
+
+
+@pytest.mark.parametrize('pid',[True,0,-1,'1729'])
+def test_worker_rejects_an_invalid_process_before_any_export(tmp_path,pid):
+    import json
+    request=tmp_path/'request.json'
+    request.write_text(json.dumps(dict(protocol=1,recursive=True,overwrite=False,solidworks_pid=pid)),encoding='utf-8')
+    with pytest.raises(ValueError,match='işlem kimliği'):
+        pdf.run_worker(request)
 
 
 def test_failed_export_keeps_phase_history_in_worker_log(paths):

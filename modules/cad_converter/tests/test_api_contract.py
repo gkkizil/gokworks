@@ -25,12 +25,14 @@ def test_enum_reader_uses_pytypeattr_members_and_vardesc_constant_values():
 def test_tlb_registry_versions_are_hexadecimal_and_not_guessed_preferences(monkeypatch):
     calls = []
     pythoncom = ModuleType('pythoncom')
-    pythoncom.LoadRegTypeLib = lambda *args: calls.append(args) or 'library'
+    library = SimpleNamespace(GetLibAttr=lambda: (None,0,3,33,10,0))
+    pythoncom.LoadRegTypeLib = lambda *args: calls.append(args) or library
     win32com = ModuleType('win32com'); client = ModuleType('win32com.client'); select = ModuleType('win32com.client.selecttlb')
     select.EnumTlbs = lambda: [SimpleNamespace(desc='SOLIDWORKS 2025 Constant type library', clsid='registered-id', major='21', minor='a', lcid=0)]
     for name, module in [('pythoncom',pythoncom), ('win32com',win32com), ('win32com.client',client), ('win32com.client.selecttlb',select)]: monkeypatch.setitem(sys.modules, name, module)
     monkeypatch.setattr(api, 'enum_values', lambda library: {'swStepAP':75})
-    assert api.load_constants(None) == {'swStepAP':75}
+    app = SimpleNamespace(RevisionNumber=lambda: '33.5.0')
+    assert api.load_constants(app) == {'swStepAP':75}
     assert calls == [('registered-id',33,10,0)]
 
 
@@ -86,6 +88,37 @@ def test_ordinary_preset_also_restores_its_implicit_numeric_changes(setup, monke
         return setter(key,value)
     monkeypatch.setattr(app,'SetUserPreferenceIntegerValue',dependent)
     assert run(setup,options=replace(options,formats=('stl_binary',),stl_quality='coarse')).summary['succeeded'] == 1
+    assert app.preferences == before
+
+
+def test_discrete_stl_tolerance_is_rounded_finer_and_original_settings_are_restored(setup, monkeypatch):
+    app, _, options, _ = setup
+    before = dict(app.preferences)
+    setter = app.SetUserPreferenceDoubleValue
+    observed = []
+    def quantized(key, value):
+        if key == C['swSTLDeviation']:
+            value = round(value/.0000007)*.0000007
+        return setter(key, value)
+    monkeypatch.setattr(app, 'SetUserPreferenceDoubleValue', quantized)
+    app.after_save = lambda: observed.append(app.preferences[C['swSTLDeviation']])
+    events = run(setup, options=replace(options, formats=('stl_binary',)))
+    assert events.summary['warned'] == 1, events.rows
+    assert .0001*.95 <= observed[0] <= .0001
+    assert 'daha ince ağ toleransı' in events.results[0]['detail']
+    assert app.preferences == before
+
+
+def test_stl_tolerance_that_stays_coarser_never_exports(setup, monkeypatch):
+    app, _, options, _ = setup
+    app.preferences[C['swSTLDeviation']] = .0002
+    before = dict(app.preferences)
+    setter = app.SetUserPreferenceDoubleValue
+    monkeypatch.setattr(app, 'SetUserPreferenceDoubleValue',
+                        lambda key, value: True if key == C['swSTLDeviation'] else setter(key, value))
+    app.after_save = lambda: pytest.fail('Coarser than requested must not export')
+    events = run(setup, options=replace(options, formats=('stl_ascii',)))
+    assert events.summary['failed'] == 1 and 'STL toleransını' in events.results[0]['detail']
     assert app.preferences == before
 
 

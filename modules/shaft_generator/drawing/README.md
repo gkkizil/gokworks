@@ -5,11 +5,12 @@ oluşturulup kaydedilmiş bir mil parçası için yeni ve düzenlenebilir bir
 SOLIDWORKS `.SLDDRW` hazırlar. Mevcut `create_shaft` komutu ve `ShaftHost.cs`
 değişmedi. Teknik resim ayrı bir `create_shaft_drawing` komutudur.
 
-> **Doğrulama durumu (3 Kasım 2026):** Planlayıcı, toleranslar, yerleşim ve
-> proje uyumluluğu Linux'ta otomatik testlerle doğrulandı. `ShaftDrawingHost.cs`,
-> SOLIDWORKS 2024 interop tanımlarına karşı (C# 5, uyarılar hata) derleniyor.
-> **Gerçek SOLIDWORKS oturumunda henüz çalıştırılmadı.** Canlı test:
-> `GOKWORKS_SHAFT_DRAWING_LIVE=1` ile `test_drawing.py::test_live_part_drawing_pdf_and_reopen`.
+> **Doğrulama durumu (1 Aralık 2026):** Üç C# köprü SOLIDWORKS 2022–2026
+> referanslarıyla C# 5 / uyarılar hata olacak şekilde derlendi. 2025 SP5 üzerinde
+> standart şablonla iki kademeli mil, SLDDRW, PDF ve kaydet/yeniden aç doğrulaması
+> çalıştı; malzemesiz test parçasının antet uyarısı korundu. Bu temel canlı kontrol,
+> her tolerans, datum veya geometrik tolerans birleşiminin kabulü değildir.
+> Diğer dört yıl için canlı kurulum yoktur; [uyumluluk kapsamına](../../../tools/solidworks_compatibility/README.md) bakın.
 
 ## Kullanım
 

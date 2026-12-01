@@ -26,7 +26,7 @@ def summary(state='completed', total=1, processed=1, succeeded=1):
                 succeeded=succeeded, skipped=0, failed=0, error='')
 
 
-if mode in ('com_export', 'com_failure'):
+if mode in ('com_export', 'com_failure', 'com_chosen'):
     from types import SimpleNamespace
     from modules.pdf import exporter
     from modules.pdf.process import run_worker
@@ -36,13 +36,17 @@ if mode in ('com_export', 'com_failure'):
         return SimpleNamespace(kind=kind, value=value)
 
     drawing = FakeDrawing(source/'çizim.SLDDRW')
-    drawing.save_ok = mode == 'com_export'
+    drawing.save_ok = mode != 'com_failure'
     application = FakePdfApp([drawing], opened=[])
     exporter.pythoncom = SimpleNamespace(VT_BYREF=1, VT_I4=2, VT_ARRAY=4, VT_BSTR=8,
                                         CoInitialize=lambda: None, CoUninitialize=lambda: None)
     exporter.win32com = SimpleNamespace(client=SimpleNamespace(VARIANT=variant,
         dynamic=SimpleNamespace(DumbDispatch=lambda value: value)))
-    exporter.connect_to_solidworks = lambda: application
+    def connect(process_id=None):
+        if mode == 'com_chosen':
+            assert config['solidworks_pid'] == process_id == 1729
+        return application
+    exporter.connect_to_solidworks = connect
     code = run_worker(request)
     assert application.closed == ['çizim.SLDDRW']
     assert not any(name.startswith('PySide6') for name in sys.modules)

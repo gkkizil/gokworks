@@ -67,6 +67,9 @@ def run_worker(request_path):
         if type(config.get(name)) is not bool:
             raise ValueError('Geçersiz PDF aktarım seçeneği.')
     listed = config.get('drawings')
+    selected_pid = config.get('solidworks_pid')
+    if selected_pid is not None and (type(selected_pid) is not int or selected_pid <= 0):
+        raise ValueError('Geçersiz SolidWorks işlem kimliği.')
     if listed is not None and (not isinstance(listed, list) or not all(isinstance(d, str) for d in listed)):
         raise ValueError('Geçersiz PDF teknik resim listesi.')
     folder = request_path.parent
@@ -92,9 +95,14 @@ def run_worker(request_path):
         sink.put(('worker_ready', {'protocol': PROTOCOL, 'pid': os.getpid()}))
         try:
             from modules.pdf.exporter import export_drawings
+            options = {}
+            if listed is not None:
+                options['drawings'] = listed
+            if selected_pid is not None:
+                options['process_id'] = selected_pid
             export_drawings(config['source'], config['output'], config['recursive'],
                             config['overwrite'], sink, _Stop(folder/'stop'), checkpoint=checkpoint,
-                            **({'drawings': listed} if listed is not None else {}))
+                            **options)
         except Exception as error:
             sink.put(('done', dict(state='error', total=0, processed=0, succeeded=0,
                                    skipped=0, failed=0, error=str(error))))
@@ -190,10 +198,12 @@ def export_drawings(source_folder, output_folder, include_subfolders,
         request = folder/'request.json'
         event_path = folder/'events.jsonl'
         try:
+            from solidworks.connection import chosen_session
             request.write_text(json.dumps(dict(protocol=PROTOCOL, source=str(source_folder),
                 output=str(output_folder), recursive=bool(include_subfolders),
                 overwrite=bool(overwrite_existing),
                 drawings=None if drawings is None else [str(d) for d in drawings],
+                solidworks_pid=chosen_session(),
                 diagnostic_log=str(diagnostic_log) if diagnostic_log else None),
                 ensure_ascii=False), encoding='utf-8')
             event_path.touch()

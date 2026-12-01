@@ -60,7 +60,7 @@ def convert(sources, options, events, stop=None, *, session_factory=Session):
             temporary = target.with_name('.gokworks-' + uuid4().hex + fmt.extension)
             events.put(('cad_current', dict(source=source.path, configuration=configuration,
                                            format=fmt.label, output=str(target))))
-            with session.preferences(fmt, options):
+            with session.preferences(fmt, options) as preference_notes:
                 errors, warnings = session.save(model, temporary, fmt)
                 checkpoint(stop)
                 size = validate_output(temporary, key, stop=stop)
@@ -78,7 +78,8 @@ def convert(sources, options, events, stop=None, *, session_factory=Session):
             if warnings: detail += f' SolidWorks kaydetme uyarısı: {warnings}.'
             if open_warnings: detail += f' SolidWorks açma uyarısı: {open_warnings}.'
             if dependency_notes: detail += ' ' + ' '.join(dependency_notes)
-            emit(Outcome(source.path, configuration, fmt.label, 'partial' if warnings or open_warnings or dependency_notes else 'success', detail,
+            if preference_notes: detail += ' ' + ' '.join(preference_notes)
+            emit(Outcome(source.path, configuration, fmt.label, 'partial' if warnings or open_warnings or dependency_notes or preference_notes else 'success', detail,
                          str(target), size, time.monotonic() - start, errors, warnings, fmt.protocol, open_warnings))
         except (Cancelled, RestoreError):
             raise

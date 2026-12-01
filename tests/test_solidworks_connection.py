@@ -54,6 +54,40 @@ def test_running_object_table_finds_any_solidworks_class(monkeypatch):
     assert connection.connect_to_solidworks(raw=True) == 'dispatch'
 
 
+@pytest.mark.parametrize('year', range(2022,2027))
+def test_version_and_process_selection_ignore_another_registered_release(monkeypatch, year):
+    class Target(Active):
+        def GetProcessID(self): return 1234
+        def RevisionNumber(self): return f'{year-1992}.5.0'
+    module = fake_pythoncom(monkeypatch, {'SldWorks.Application'},
+                            rot=[('SolidWorks_PID_999',Active()),('SolidWorks_PID_1234',Target())])
+    assert connection.connect_to_solidworks(raw=True,process_id=1234,year=year) == 'dispatch'
+
+
+def test_running_pid_moniker_is_used_when_generic_registration_is_not_active(monkeypatch):
+    fake_pythoncom(monkeypatch,set(),rot=[('SolidWorks_PID_42',Active())])
+    assert connection.connect_to_solidworks(raw=True) == 'dispatch'
+
+
+def test_filtered_rot_identity_queries_idispatch_from_iunknown(monkeypatch):
+    class Dispatch:
+        def GetIDsOfNames(self, locale, name): return name
+        def Invoke(self, name, locale, flags, result):
+            return {'GetProcessID': 42, 'RevisionNumber': '30.5.0'}[name]
+    class Unknown:
+        def QueryInterface(self, iid): return Dispatch()
+    com = fake_pythoncom(monkeypatch, set(), rot=[('SolidWorks_PID_42', Unknown())])
+    assert connection._from_running_object_table(com, process_id=42, year=2022) is not None
+
+
+def test_requesting_one_year_never_returns_a_different_running_year(monkeypatch):
+    class Other(Active):
+        def RevisionNumber(self): return '34.0.0'
+    fake_pythoncom(monkeypatch,set(),rot=[('SolidWorks_PID_42',Other())])
+    with pytest.raises(RuntimeError,match='2022'):
+        connection.connect_to_solidworks(raw=True,year=2022)
+
+
 @pytest.mark.parametrize('pids, self_admin, other_admin, expected', [
     ([], False, None, 'SolidWorks çalışmıyor'),
     ([42], False, True, 'SolidWorks yönetici olarak, GOKWORKS normal'),
@@ -104,6 +138,17 @@ def test_closed_choice_with_one_session_left_falls_back_to_it(two_sessions, monk
     connection.choose_session(200)
     assert connection.connect_to_solidworks(raw=True) == 'dispatch'
     assert connection.chosen_session() is None
+
+
+def test_live_choice_without_an_item_moniker_still_constrains_generic_fallback(monkeypatch):
+    fake_pythoncom(monkeypatch, {'SldWorks.Application'})
+    monkeypatch.setattr(connection, '_solidworks_pids', lambda: [1234])
+    connection.choose_session(1234)
+    try:
+        with pytest.raises(RuntimeError, match='PID 1234'):
+            connection.connect_to_solidworks(raw=True)
+    finally:
+        connection.choose_session(None)
 
 
 @pytest.mark.parametrize('title, document, version', [
