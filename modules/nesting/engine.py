@@ -97,10 +97,12 @@ def nest(project, *, stop=None, progress=None, initial=None, budget=None, native
                 rank = layout_score(project,proposal,bounds)
                 if rank<best[0]:
                     validate_result(project,proposal,complete=False)
+                    restart = rank[:3]<best[0][:3]
                     best = (rank,proposal)
-                    updated_seed = proposal
                     budget.note_polish_score(rank,time.monotonic())
-                    raise IncumbentUpdated()
+                    if restart:
+                        updated_seed = proposal
+                        raise IncumbentUpdated()
 
     def geometry(part, angle):
         key = (part.id, angle)

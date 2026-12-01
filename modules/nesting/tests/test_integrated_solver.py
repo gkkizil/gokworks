@@ -77,6 +77,16 @@ def test_verified_layout_arriving_during_refinement_becomes_the_next_seed():
     assert layout_score(p,result)[1]==1
 
 
+def test_better_strip_from_native_does_not_interrupt_a_stock_repair():
+    p = setup([Part.create('Part',box(0,0,20,20))])
+    row = Placement(p.parts[0].id,1,p.sheets[0].id,1,50,50,0)
+    seed = Result(p.fingerprint(),[row],[],'test','',0.,0,'')
+    incoming = replace(seed,placements=[replace(row,x=35,y=35)])
+    result = engine.nest(p,initial=seed,budget=one_pass(),native_update=lambda _: incoming)
+    assert validate_result(p,result)
+    assert layout_score(p,result)<layout_score(p,incoming)
+
+
 def test_incomplete_seed_uses_other_stock_before_compacting(monkeypatch):
     p = setup([Part.create('First',box(0,0,20,20),thickness=2),
                Part.create('Second',box(0,0,20,20),thickness=3)])
