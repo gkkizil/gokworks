@@ -52,6 +52,31 @@ def test_partial_seed_is_completed_without_opening_another_sheet():
     assert {(x.sheet_id,x.sheet_number) for x in result.placements}=={(p.sheets[0].id,1)}
 
 
+def test_verified_layout_arriving_during_refinement_becomes_the_next_seed():
+    p = project()
+    frame_part,insert = p.parts
+    sheet = p.sheets[0]
+    frame_pose = Placement(frame_part.id,1,sheet.id,1,5,5,0)
+    seed = Result(p.fingerprint(),[frame_pose],[insert.id]*4,'test','',0.,0,'')
+    inserts = [Placement(insert.id,index,sheet.id,2,x,y,0)
+               for index,(x,y) in enumerate(((5,5),(35,5),(5,35),(35,35)),1)]
+    incoming = replace(seed,placements=[frame_pose]+inserts,unplaced=[])
+    assert validate_result(p,incoming)
+    observed = []
+
+    def refresh(incumbent):
+        if observed:
+            return incumbent
+        observed.append(len(incumbent.placements))
+        return incoming
+
+    budget = one_pass()
+    budget.max_attempts = 2
+    result = engine.nest(p,initial=seed,budget=budget,native_update=refresh)
+    assert observed==[1] and validate_result(p,result)
+    assert layout_score(p,result)[1]==1
+
+
 def test_incomplete_seed_uses_other_stock_before_compacting(monkeypatch):
     p = setup([Part.create('First',box(0,0,20,20),thickness=2),
                Part.create('Second',box(0,0,20,20),thickness=3)])

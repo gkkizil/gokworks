@@ -58,7 +58,11 @@ class RefinementYield(Exception):
     """An expensive refinement yields so the rest of the plan can proceed."""
 
 
-def nest(project, *, stop=None, progress=None, initial=None, budget=None):
+class IncumbentUpdated(Exception):
+    """Restart refinement with a better verified layout."""
+
+
+def nest(project, *, stop=None, progress=None, initial=None, budget=None, native_update=None):
     project.validate()
     started = time.monotonic(); budget = budget if budget is not None else for_project(project,started)
     o = project.options; rng = random.Random(o.seed)
@@ -78,10 +82,25 @@ def nest(project, *, stop=None, progress=None, initial=None, budget=None):
     base_order = sorted(instances,key=lambda item:(outer_areas[item[0].id],net_areas[item[0].id]),reverse=True)
     digest = project.fingerprint()
     stock_floor = uniform_stock_floor(project) if budget.automatic else None
+    next_update = started
+    updated_seed = None
 
     def checkpoint():
-        if (stop is not None and stop.is_set()) or not budget.allow_work(time.monotonic()):
+        nonlocal best, next_update, updated_seed
+        now = time.monotonic()
+        if (stop is not None and stop.is_set()) or not budget.allow_work(now):
             raise SearchEnded()
+        if native_update is not None and best is not None and now>=next_update:
+            next_update = now+.2
+            proposal = native_update(best[1])
+            if proposal is not best[1]:
+                rank = layout_score(project,proposal,bounds)
+                if rank<best[0]:
+                    validate_result(project,proposal,complete=False)
+                    best = (rank,proposal)
+                    updated_seed = proposal
+                    budget.note_polish_score(rank,time.monotonic())
+                    raise IncumbentUpdated()
 
     def geometry(part, angle):
         key = (part.id, angle)
@@ -387,12 +406,14 @@ def nest(project, *, stop=None, progress=None, initial=None, budget=None):
         interrupted = False
         try:
             pending = list(order)
-            if initial is not None and trial==0:
-                used = {(p.part_id,p.instance) for p in initial.placements}
+            seed = initial if trial==0 else updated_seed
+            updated_seed = None
+            if seed is not None:
+                used = {(p.part_id,p.instance) for p in seed.placements}
                 pending = [(p,i) for p,i in order if (p.id,i) not in used]
                 # If refinement is cancelled mid-stage, the verified seed remains
                 # the incumbent; only a completed draft enters the search state.
-                sheets,counts = improve_seed(initial,pending)
+                sheets,counts = improve_seed(seed,pending)
                 placements = [p for _,_,rows in sheets for p in rows]
             while pending:
                 checkpoint()
@@ -449,6 +470,9 @@ def nest(project, *, stop=None, progress=None, initial=None, budget=None):
                                              lambda plates: remember(plates,missing),pending=missing)
                 placements = [p for _,_,rows in sheets for p in rows]
                 remaining = [p.id for p,_ in missing]
+        except IncumbentUpdated:
+            iterations += 1
+            continue
         except SearchEnded:
             interrupted = True
             budget_exhausted = budget.exhausted(time.monotonic())
