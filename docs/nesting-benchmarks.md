@@ -53,6 +53,8 @@ Levha sayısını azaltma denemesinden sonra motor, aynı malzemedeki hazır yer
 
 `2d/v1` altındaki beş JSON dosyasını veri klasörüne kaydedin. Motor, bu işlerde kaynak geometrisini, stok adetlerini, dönüş kısıtlarını, parça aralıklarını ve kaynak tohum değerini kullanır. Kalite ve süre komuttan alınır. [Technodweep CutNesting v1.1.0 ölçüm verisi](https://github.com/technodweep/cutnesting-benchmarks/tree/v1.1.0/datasets/2d/v1/cases)
 
+CutNesting'in yayımlanmış yerleşimleri aynı beş girişle adet, stok alanı ve yerleşen parça alanı üzerinden karşılaştırılabilir. Yayımlanmış süreler, kaynak makinedeki senkron Rust çağrısına aittir. [CutNesting Benchmarks and Sample Files, CC BY 4.0](https://cutnesting.com/benchmarks/2d-nesting/)
+
 ```powershell
 python packaging/benchmark_nesting.py --datasets ../gokworks-nesting-public --cases 2d-exact-square-grid 2d-steel-plate-grid 2d-wood-panel-grid 2d-irregular-remnant-with-void 2d-stock-exhausted --seconds 10 --repeat 3 --output nesting-cutnesting-2d.json
 ```

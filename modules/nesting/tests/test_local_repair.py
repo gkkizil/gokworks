@@ -92,7 +92,6 @@ def test_native_partition_offers_the_verified_local_repair(monkeypatch,tmp_path,
         worker.future.result(timeout=5)
         result = worker.contender(empty,None)
     assert validate_result(order,result)
-    assert {'partition-0-first-input.json','partition-0-second-input.json'}<=set(launches)
     first = weighted['partition-1-first-input.json' if dense else 'partition-0-first-input.json']
     retry = weighted['partition-2-first-input.json']
     assert retry==pytest.approx([first[0]*1.35,*first[1:]])
@@ -100,3 +99,6 @@ def test_native_partition_offers_the_verified_local_repair(monkeypatch,tmp_path,
     if dense:
         assert launches[:3]==['partition-1-first-input.json','partition-1-second-input.json',
                               'partition-2-first-input.json']
+        assert 'partition-0-first-input.json' not in launches
+    else:
+        assert {'partition-0-first-input.json','partition-0-second-input.json'}<=set(launches)

@@ -200,7 +200,9 @@ def repair_unplaced(project, incumbent, checkpoint, stop=None):
         grouped = {}
         for row in incumbent.placements:
             grouped.setdefault((row.sheet_id,row.sheet_number),[]).append(row)
-        for part_id,_ in Counter(incumbent.unplaced).most_common():
+        pending_counts = Counter(incumbent.unplaced)
+        families = sorted(pending_counts,key=lambda key:(search.area[key],-pending_counts[key]))
+        for part_id in families:
             part = search.parts[part_id]
             compatible = [(key,sheets[key[0]]) for key in grouped
                           if sheets[key[0]].geometry is None and sheets[key[0]].material==part.material

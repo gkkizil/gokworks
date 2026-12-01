@@ -590,6 +590,7 @@ def search(project, deadline, stop=None):
             empty = Result(project.fingerprint(),[],missing,'PackingSolver','',0.,0,'')
             return layout.contender(empty,stop) is not None
 
+        offered_repair = False
         try:
             # Preserve a complete incumbent while partitioning hard orders with
             # independent single-sheet knapsacks. The first values favor hard
@@ -619,6 +620,10 @@ def search(project, deadline, stop=None):
                     retried = True
                     if complete(retry(index,first,second,layout,profits)):
                         return
+                if dense and index==1:
+                    offered_repair = True
+                    if repair_partition(job,parts,until):
+                        return
                 # A larger second plate gives the remaining copies more room.
                 rank = len(layout.placements),second.area
                 if winner is None or rank>winner[0]:
@@ -632,15 +637,12 @@ def search(project, deadline, stop=None):
             pass
         except (OSError,ValueError,GEOSException) as error:
             LOGGER.warning('PackingSolver two-sheet search could not continue: %s',error)
+        if not offered_repair:
+            repair_partition(job,parts,until)
 
-    def two_stock_portfolio(job, parts, sheets, payload, stocks, origins, allowance):
-        until = min(deadline,time.monotonic()+allowance)
-        # Two native irregular searches can exhaust the same CPU cores before
-        # either writes a layout. Give the individual plates their own time
-        # first, then use the remaining native time for the full request.
-        split_stock(job,parts,sheets,allowance-1.8)
+    def repair_partition(job,parts,until):
         now = time.monotonic()
-        repair_limit = min(until-1.8,now+(4. if options.quality=='Yüksek' else 2.4))
+        repair_limit = min(until,now+(4. if options.quality=='Yüksek' else 2.4))
         if job.layouts and repair_limit-now>=.5 and not job.finished.is_set():
             def check_repair():
                 if time.monotonic()>=repair_limit or job.finished.is_set() or (stop is not None and stop.is_set()):
@@ -650,22 +652,39 @@ def search(project, deadline, stop=None):
                 from .local_repair import repair_unplaced
                 demand = [p.id for p in project.parts for _ in range(p.quantity)]
                 seed = Result(project.fingerprint(),[],demand,'PackingSolver','',0.,0,'')
-                score = layout_score(project,seed)
-                for layout in tuple(job.layouts):
+                areas = {p.id:p.area for p in parts}
+
+                def repair_rank(layout):
+                    # Keep every original plan for the final comparison. At
+                    # equal counts, repair the layout with an easier first gap.
+                    smallest = min((areas[p.id] for p in parts if layout.counts[p.id]<p.quantity),
+                                   default=0.)
+                    return -len(layout.placements),smallest
+
+                for layout in sorted(job.layouts,key=repair_rank):
                     check_repair()
                     proposal = layout.contender(seed,stop)
                     if proposal is not None:
-                        rank = layout_score(project,proposal)
-                        if rank<score:
-                            seed,score = proposal,rank
+                        seed = proposal
+                        break
                 if seed.placements and seed.unplaced:
                     for proposal in repair_unplaced(project,seed,check_repair,stop):
                         counts = Counter(p.part_id for p in proposal.placements)
                         job.layouts.append(_NativeLayout(project,parts,proposal.placements,counts))
+                        if not proposal.unplaced:
+                            return True
             except InterruptedError:
                 pass
             except (OSError,ValueError,OverflowError,GEOSException) as error:
                 LOGGER.warning('PackingSolver local repair could not continue: %s',error)
+        return False
+
+    def two_stock_portfolio(job, parts, sheets, payload, stocks, origins, allowance):
+        until = min(deadline,time.monotonic()+allowance)
+        # Two native irregular searches can exhaust the same CPU cores before
+        # either writes a layout. Give the individual plates their own time
+        # first, then use the remaining native time for the full request.
+        split_stock(job,parts,sheets,allowance-1.8)
         remaining = until-time.monotonic()
         if remaining>=.8 and not job.finished.is_set():
             try:
