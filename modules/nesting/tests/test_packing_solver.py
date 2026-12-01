@@ -459,6 +459,8 @@ def test_two_stock_partition_carries_remaining_copies_and_reaps_workers(monkeypa
             assert worker.contender(result(order,[]),stopped) is None
         else:
             worker.future.result(timeout=3)
+            assert [name for name,_ in launches]==[
+                'partition-0-first-input.json','partition-0-second-input.json','full-input.json']
             proposal = worker.contender(result(order,[]),stopped)
             assert validate_result(order,proposal)
             assert sorted(row.instance for row in proposal.placements)==list(range(1,7))

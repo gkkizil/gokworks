@@ -427,6 +427,7 @@ class _GroupPortfolio:
     finished: Event
     workers: list[_Search]
     probe_tasks: list[Future] = field(default_factory=list)
+    layouts: list[_NativeLayout] = field(default_factory=list)
 
     def _finish(self):
         self.finished.set()
@@ -436,15 +437,16 @@ class _GroupPortfolio:
             task.result()
 
     def completed_workers(self):
-        return tuple(worker for worker in tuple(self.workers) if worker.process.poll() is not None)
+        return tuple(worker for worker in tuple(self.workers) if worker.process.poll() is not None)+tuple(self.layouts)
 
     def contender(self, incumbent, stop):
         self._finish()
-        if not self.workers or (stop is not None and stop.is_set()):
+        candidates = (*self.workers,*self.layouts)
+        if not candidates or (stop is not None and stop.is_set()):
             return None
-        project = self.workers[0].project
+        project = candidates[0].project
         winner, score = incumbent, layout_score(project,incumbent)
-        for worker in self.workers:
+        for worker in candidates:
             proposal = worker.contender(winner,stop)
             if proposal is None:
                 continue
@@ -459,34 +461,6 @@ class _GroupPortfolio:
         finally:
             for worker in self.workers:
                 _reap(worker.process)
-
-
-@dataclass
-class _TwoStockPortfolio:
-    project: Project
-    regular: _Search | _Portfolio | _GroupPortfolio
-    future: Future
-    finished: Event
-
-    def completed_workers(self):
-        extra = self.future.result() if self.future.done() else ()
-        return self.regular.completed_workers()+tuple(extra)
-
-    def contender(self, incumbent, stop):
-        self.finished.set()
-        candidates = (self.regular,*self.future.result())
-        winner,score = incumbent,layout_score(self.project,incumbent)
-        for source in candidates:
-            proposal = source.contender(winner,stop)
-            if proposal is not None:
-                rank = layout_score(self.project,proposal)
-                if rank<score:
-                    winner,score = proposal,rank
-        return winner if winner is not incumbent else None
-
-    def close(self):
-        self.finished.set()
-        self.future.result()
 
 
 def _cleanup(temporary):
@@ -617,6 +591,22 @@ def search(project, deadline, stop=None):
         except (OSError,ValueError,GEOSException) as error:
             LOGGER.warning('PackingSolver two-sheet search could not continue: %s',error)
         return tuple(layouts)
+
+    def two_stock_portfolio(job, parts, sheets, payload, stocks, origins, allowance):
+        until = min(deadline,time.monotonic()+allowance)
+        # Two native irregular searches can exhaust the same CPU cores before
+        # either writes a layout. Give the individual plates their own time
+        # first, then use the remaining native time for the full request.
+        job.layouts.extend(split_stock(parts,sheets,job.finished,allowance-1.8))
+        remaining = until-time.monotonic()
+        if remaining>=.8 and not job.finished.is_set():
+            try:
+                worker = launch(payload,'full',parts,stocks,origins,remaining,minimum=.8,deadline_fraction=1.)
+                job.workers.append(worker)
+            except InterruptedError:
+                pass
+            except OSError as error:
+                LOGGER.warning('PackingSolver full search could not start: %s', error)
 
     def widen_stock(first, primary, target, name, finished, workers, cap, until, first_limit, bounded):
         def check(limit=until):
@@ -831,8 +821,17 @@ def search(project, deadline, stop=None):
                             allowance = min(cap,.75*(deadline-now))
                             native_deadline = now+allowance
                             probe_cap = min(2.25,.55*allowance)
-                            cardinal = _cardinal_request(payload,parts,checkpoint) if probe_cap>=1.5 and free_angles else None
-                            if cardinal is None:
+                            paired = (options.quality!='Hızlı' and allowance>=8. and len(sheets)==len(stocks)==2
+                                      and all(sheet.stock==1 and sheet.geometry is None for sheet in sheets)
+                                      and sum(part.area*part.quantity for part in parts)>max(s.area for s in sheets))
+                            cardinal = (_cardinal_request(payload,parts,checkpoint)
+                                        if not paired and probe_cap>=1.5 and free_angles else None)
+                            if paired:
+                                job = _GroupPortfolio(None,Event(),[])
+                                job.future = probe_executor.submit(two_stock_portfolio,job,parts,sheets,
+                                                                  payload,stocks,origins,allowance)
+                                resources.callback(job.close)
+                            elif cardinal is None:
                                 job = launch(payload,'full',parts,stocks,origins,cap)
                                 if len(stocks)>1:
                                     portfolio_job = _GroupPortfolio(None,Event(),[job])
@@ -848,14 +847,6 @@ def search(project, deadline, stop=None):
                                 finished = Event()
                                 executor = resources.enter_context(ThreadPoolExecutor(max_workers=1))
                                 job = _Portfolio(first,executor.submit(follow,first,finished,native_deadline,payload),finished)
-                                resources.callback(job.close)
-                            if (options.quality!='Hızlı' and allowance>=8. and len(sheets)==len(stocks)==2
-                                    and all(sheet.stock==1 and sheet.geometry is None for sheet in sheets)
-                                    and sum(part.area*part.quantity for part in parts)>max(s.area for s in sheets)):
-                                finished = Event()
-                                partition_executor = resources.enter_context(ThreadPoolExecutor(max_workers=1))
-                                extra = partition_executor.submit(split_stock,parts,sheets,finished,allowance)
-                                job = _TwoStockPortfolio(project,job,extra,finished)
                                 resources.callback(job.close)
         except InterruptedError:
             pass
