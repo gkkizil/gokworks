@@ -50,6 +50,38 @@ def _bounds_separate(a, b, distance):
     return a[0] >= b[2]+distance or b[0] >= a[2]+distance or a[1] >= b[3]+distance or b[1] >= a[3]+distance
 
 
+def _rectangular_gap_origins(moving, domain, fixed, guard):
+    """Yield contact origins of free rectangles in translation space."""
+    x0,y0,x1,y1 = moving
+    left,bottom,right,top = domain
+    obstacles = sorted(
+        (b-y1-gap,d-y0+gap,a-x1-gap,c-x0+gap)
+        for _,_,gap,(a,b,c,d),_ in fixed
+    )
+    # The horizontal and vertical contacts can come from different parts.
+    # Sweep the vertical sides of all blocking envelopes, treating contact as
+    # allowed. These points still go through the exact contour checks.
+    xs = {left,right}
+    xs.update(x for _,_,lo,hi in obstacles for x in (lo,hi) if left<=x<=right)
+    for x in xs:
+        guard()
+        free_start = bottom
+        for low,high,lo,hi in obstacles:
+            if low > top:
+                break
+            if x<=lo or x>=hi or high<=free_start:
+                continue
+            if low>=free_start:
+                yield x,free_start
+                yield x,low
+            free_start = high
+            if free_start>top:
+                break
+        if free_start<=top:
+            yield x,free_start
+            yield x,top
+
+
 class SearchEnded(Exception):
     pass
 
@@ -139,7 +171,7 @@ def nest(project, *, stop=None, progress=None, initial=None, budget=None, native
                           if distance else obstacle)
         return cache[key]
 
-    def candidate(part, sheet, previous, *, detailed, angle_limit=None, detail_slice=None):
+    def candidate(part, sheet, previous, *, detailed, angle_limit=None, detail_slice=None, gaps=False):
         angles = part_angles[part.id]
         outline = remnants.get(sheet.id)
         margin = o.margin+part.geometry_error+o.kerf/2+sheet.geometry_error
@@ -160,7 +192,7 @@ def nest(project, *, stop=None, progress=None, initial=None, budget=None, native
                     [Polygon(ring) for polygon in polygons(shape) for ring in polygon.interiors])
             shape,bounds,inner = fixed_cache[key]
             fixed.append((old,shape,max(o.gap,o.kerf)+part.geometry_error+parts[old.part_id].geometry_error,bounds,inner))
-        holes = [(hole,distance) for _,_,distance,_,inner in fixed for hole in inner]
+        holes = [] if gaps else [(hole,distance) for _,_,distance,_,inner in fixed for hole in inner]
         # Broad phase only: every nearby pair still uses the original material
         # intersection and Euclidean clearance, including holes and error bounds.
         limits = asarray([(b[0]-d-1e-6,b[1]-d-1e-6,b[2]+d+1e-6,b[3]+d+1e-6)
@@ -195,7 +227,11 @@ def nest(project, *, stop=None, progress=None, initial=None, budget=None, native
                 right, top = sheet.width-margin-x1, sheet.height-margin-y1
                 if right < left-1e-7 or top < bottom-1e-7:
                     continue
-                points = {(left,bottom),(right,bottom),(left,top),(right,top)}
+                if gaps:
+                    points = set(_rectangular_gap_origins((x0,y0,x1,y1),
+                                 (left,bottom,right,top),fixed,checkpoint))
+                else:
+                    points = {(left,bottom),(right,bottom),(left,top),(right,top)}
                 if anchors:
                     points.update((x-a,y-b) for x,y in anchors for a in (x0,x1) for b in (y0,y1))
                     edge_x = {x-a for x,_ in anchors for a in (x0,x1)}
@@ -264,7 +300,7 @@ def nest(project, *, stop=None, progress=None, initial=None, budget=None, native
                     forbidden = union_all(obstacles)
                     points.update(_vertices(forbidden.intersection(feasible)))
                     points.update(_vertices(feasible.difference(forbidden)))
-                else:
+                elif not gaps:
                     for _,shape,distance,bounds,_ in fixed:
                         a,b,c,d = bounds
                         clearance = distance+2e-6 if distance else 0
@@ -281,7 +317,11 @@ def nest(project, *, stop=None, progress=None, initial=None, budget=None, native
                     return (min(sheet.height*right_extent,sheet.width*top_extent),
                             (right_extent-min(used_left,x+x0))*(top_extent-min(used_bottom,y+y0)),
                             top_extent,right_extent)
-                ordered = sorted(points,key=compact_key)
+                # Outer strip size is identical for most origins inside a hole.
+                # Resolve these ties at the bottom-left contact so the first
+                # copy doesn't occupy the middle and strand the next copies.
+                key = (lambda xy:(compact_key(xy),xy[1],xy[0])) if usable_holes else compact_key
+                ordered = sorted(points,key=key)
                 for want_hole in ((True,False) if usable_holes else (False,)):
                     found = False
                     for x,y in ordered:
@@ -350,6 +390,8 @@ def nest(project, *, stop=None, progress=None, initial=None, budget=None, native
                     if part.id in blocked or part.material!=sheet.material or abs(part.thickness-sheet.thickness)>1e-7:
                         index += 1; continue
                     point = candidate(part,sheet,rows,detailed=False)
+                    if point is None and sheet.id not in remnants and len(rows)>=2:
+                        point = candidate(part,sheet,rows,detailed=False,gaps=True)
                     if point:
                         _,x,y,angle = point
                         rows.append(Placement(part.id,instance,sheet.id,number,x,y,angle)); pending.pop(index)

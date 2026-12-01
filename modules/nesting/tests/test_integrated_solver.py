@@ -56,8 +56,7 @@ def test_cancelling_compaction_keeps_inserts_placed_in_existing_holes(monkeypatc
     p = project()
     sheet = p.sheets[0]
     host, insert = p.parts
-    insert.quantity = 3
-    row = Placement(host.id,1,sheet.id,1,5,5,0)
+    row = Placement(host.id,1,sheet.id,1,95.5,95.5,180)
     seed = Result(p.fingerprint(),[row],[insert.id]*insert.quantity,'test','',0.,0,'')
 
     def interrupt(*args):
@@ -65,8 +64,35 @@ def test_cancelling_compaction_keeps_inserts_placed_in_existing_holes(monkeypatc
 
     monkeypatch.setattr(engine,'plate_strip_area',interrupt)
     result = engine.nest(p,initial=seed,budget=one_pass())
-    assert validate_result(p,result) and len(result.placements)==4
+    assert validate_result(p,result) and len(result.placements)==1+insert.quantity
     assert {row.sheet_number for row in result.placements}=={1}
+
+
+@pytest.mark.parametrize('gap',[0.,2.])
+def test_partial_seed_fills_gap_bounded_by_different_parts(monkeypatch,gap):
+    blockers = [(0,35,30,65),(35,70,65,30),(70,0,30,65),(0,0,65,30)]
+    parts = [Part.create(str(i),box(0,0,width,height))
+             for i,(_,_,width,height) in enumerate(blockers)]
+    insert = Part.create('Insert',box(0,0,40-2*gap,40-2*gap))
+    p = setup([*parts,insert],width=100,height=100)
+    sheet = p.sheets[0]
+    sheet.stock = 1
+    p.options.margin = p.options.kerf = 0.
+    p.options.gap = gap
+    rows = [Placement(part.id,1,sheet.id,1,x,y,0)
+            for part,(x,y,_,_) in zip(parts,blockers)]
+    seed = Result(p.fingerprint(),rows,[insert.id],'test','',0.,0,'')
+    validate_result(p,seed,complete=False)
+
+    def interrupt(*args):
+        raise engine.SearchEnded()
+
+    monkeypatch.setattr(engine,'plate_strip_area',interrupt)
+    result = engine.nest(p,initial=seed,budget=one_pass())
+    assert validate_result(p,result)
+    placed = next(row for row in result.placements if row.part_id==insert.id)
+    assert (placed.x,placed.y)==pytest.approx((30+gap,30+gap))
+    assert result.placements[:4]==rows
 
 
 def test_verified_layout_arriving_during_refinement_becomes_the_next_seed():
