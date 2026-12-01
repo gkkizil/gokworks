@@ -14,6 +14,7 @@
 | `gardeyn_mixed_c` | 240 parçanın S235JR ve AISI 304 stoklarında tek iş süresi içinde çözülmesi |
 | `gardeyn4_variable_stock`, `gardeyn7_variable_stock` | 80 ve 160 düzensiz parçanın üç farklı ölçüdeki sınırlı stokla çözülmesi |
 | `gardeyn4_variable_stock_stainless`, `gardeyn_mixed_variable_stock` | Farklı malzeme ve kalınlıkta 90 ve 240 parçanın sınırlı stokla tek işte çözülmesi |
+| `gardeyn_three_stock_groups` | 320 parçanın 2 ve 4 mm S235JR ile 3 mm AISI 304 stoklarında tek süre içinde çözülmesi |
 | `2d-irregular-remnant-with-void` | Dört parçanın delikli, L biçimli artık levhaya yerleşmesi |
 
 Program konturları orantılı olarak en çok 1.500 mm şerit yüksekliğine ölçekler ve genişliği yüksekliğin iki katı olan levhalar kullanır. Bu fiziksel levha uyarlamasında 10 mm kenar payı, 3 mm parça aralığı ve 0,2 mm kerf kullanılır. Verilerin SHA-256 değerleri çıktı dosyasına yazılır. JSON dosyaları bu revizyondan alınabilir. [ESICUP Gardeyn verileri](https://github.com/ESICUP/datasets/tree/9131270c2ca7db6b40782cd286097c5dddda5d6a/2d_irregular/gardeyn)
@@ -27,6 +28,7 @@ python packaging/benchmark_nesting.py --baseline ../gokworks-nesting-1.16-releas
 python packaging/benchmark_nesting.py --baseline ../gokworks-nesting-1.17-release --datasets ../gokworks-nesting-public --cases gardeyn4_variable_stock --seconds 12 --repeat 3 --output nesting-gardeyn-stock.json
 python packaging/benchmark_nesting.py --baseline ../gokworks-nesting-1.18-verified --datasets ../gokworks-nesting-public --cases gardeyn4_variable_stock gardeyn7_variable_stock --seconds auto --quality Hızlı --repeat 3 --output nesting-gardeyn-fast.json
 python packaging/benchmark_nesting.py --baseline ../gokworks-nesting-1.19-release --datasets ../gokworks-nesting-public --cases gardeyn4_variable_stock_stainless gardeyn_mixed_variable_stock --seconds auto --quality Hızlı --repeat 3 --output nesting-fast-mixed.json
+python packaging/benchmark_nesting.py --baseline ../gokworks-nesting-1.19-release --datasets ../gokworks-nesting-public --cases gardeyn_three_stock_groups --seconds auto --quality Hızlı --repeat 3 --output nesting-three-stock-groups.json
 ```
 
 Çıktıdaki puan sırasıyla yerleşmeyen parça adedini, kullanılan levha adedini, kullanılan levhaların toplam alanını ve kenardan ayrılabilen dikdörtgen şerit hesabında kaplanan alanı verir. Son ölçüt kullanılabilir artık alan için bir tahmindir. Süre sınırı ve ölçülen çalışma süresi ayrı alanlardadır.

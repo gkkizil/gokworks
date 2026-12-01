@@ -1,6 +1,7 @@
 """Compare verified sheet layouts from two source checkouts on the same machine."""
 import argparse
 from collections import Counter
+from dataclasses import replace
 import hashlib
 import json
 from pathlib import Path
@@ -14,11 +15,12 @@ PUBLIC = ('gardeyn0', 'gardeyn1', 'gardeyn4', 'gardeyn7')
 PUBLIC_CONTINUOUS = ('gardeyn4_c', 'gardeyn7_c')
 MIXED = 'gardeyn_mixed_c'
 MIXED_VARIABLE = 'gardeyn_mixed_variable_stock'
+THREE_STOCK_GROUPS = 'gardeyn_three_stock_groups'
 MIXED_RECTANGLE = 'gardeyn4_variable_stock_stainless'
 VARIABLE_STOCK = {'gardeyn4_variable_stock':'gardeyn4_c', 'gardeyn7_variable_stock':'gardeyn7_c',
                   MIXED_RECTANGLE:'gardeyn4_c'}
 REMNANT = '2d-irregular-remnant-with-void'
-EXTERNAL = (*PUBLIC, *PUBLIC_CONTINUOUS, MIXED, MIXED_VARIABLE, *VARIABLE_STOCK, REMNANT)
+EXTERNAL = (*PUBLIC, *PUBLIC_CONTINUOUS, MIXED, MIXED_VARIABLE, THREE_STOCK_GROUPS, *VARIABLE_STOCK, REMNANT)
 CASES = (*LOCAL, *EXTERNAL)
 
 
@@ -87,10 +89,11 @@ def measure(case, seconds, datasets, quality='Dengeli'):
         project.options.gap = data['options']['partGap']
         project.options.kerf = 0
     else:
-        continuous = case in PUBLIC_CONTINUOUS or case in (MIXED,MIXED_VARIABLE) or case in VARIABLE_STOCK
+        variable_mixed = case in (MIXED_VARIABLE,THREE_STOCK_GROUPS)
+        continuous = case in PUBLIC_CONTINUOUS or case==MIXED or variable_mixed or case in VARIABLE_STOCK
         if continuous:
             project.options.angles = None
-        if case in (MIXED,MIXED_VARIABLE):
+        if case==MIXED or variable_mixed:
             groups = (('gardeyn4_c','S235JR'),('gardeyn7_c','AISI 304'))
         else:
             groups = ((VARIABLE_STOCK.get(case,case),'S235JR'),)
@@ -102,9 +105,9 @@ def measure(case, seconds, datasets, quality='Dengeli'):
             data = json.loads(raw)
             height = min(1500., data['strip_height'])
             scale = height / data['strip_height']
-            stainless = case==MIXED_VARIABLE and material=='AISI 304'
+            stainless = variable_mixed and material=='AISI 304'
             thickness = 3 if stainless else 2
-            if case in VARIABLE_STOCK or case==MIXED_VARIABLE:
+            if case in VARIABLE_STOCK or variable_mixed:
                 prefix = 'stainless-' if stainless else ''
                 project.sheets.extend(Sheet(prefix+key,key,height*ratio,height,material=material,
                                             thickness=thickness,stock=2)
@@ -122,6 +125,10 @@ def measure(case, seconds, datasets, quality='Dengeli'):
                 contour = affinity.translate(contour,-left,-bottom)
                 project.parts.append(Part.create(str(item['id']),contour,material=material,
                                                  thickness=thickness,quantity=item['demand']))
+        if case==THREE_STOCK_GROUPS:
+            project.parts += [replace(row,thickness=4) for row in project.parts if row.material=='S235JR']
+            project.sheets += [replace(row,id='steel-4mm-'+row.id,thickness=4)
+                               for row in project.sheets if row.material=='S235JR']
         if case==MIXED_RECTANGLE:
             project.parts.append(Part.create('Square',box(0,0,200,100),material='AISI 304',thickness=3,quantity=10))
             project.sheets.append(Sheet('stainless','Stainless',1250,1500,material='AISI 304',thickness=3,stock=1))
@@ -160,7 +167,7 @@ def measure(case, seconds, datasets, quality='Dengeli'):
                   demand=sum(p.quantity for p in project.parts),
                   score=layout_score(project,result),elapsed=result.elapsed,timeout=result.timed_out,
                   engine_version=result.engine_version)
-    if case in (MIXED,MIXED_VARIABLE,'variable-stock') or case in VARIABLE_STOCK:
+    if case in (MIXED,MIXED_VARIABLE,THREE_STOCK_GROUPS,'variable-stock') or case in VARIABLE_STOCK:
         sheet_keys = {(p.sheet_id,p.sheet_number) for p in result.placements}
         report['sheets_by_stock'] = dict(Counter(key for key,_ in sheet_keys))
         if source_files is not None:
