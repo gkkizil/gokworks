@@ -2,8 +2,10 @@ PackingSolver irregular for Windows x64
 
 Source revision: 51ea17c173b9fe9e4ba810ede538c7cc885d05f2
 https://github.com/fontanf/packingsolver/tree/51ea17c173b9fe9e4ba810ede538c7cc885d05f2
-Release asset: https://api.github.com/repos/fontanf/packingsolver/releases/assets/810290037
-Archive SHA-256: 18d0019e8484c2b22f3d39f59daf7c1386d23bb8834d4da9f756969032be82ba
+Original release asset (retired): https://api.github.com/repos/fontanf/packingsolver/releases/assets/810290037
+Original archive SHA-256: 18d0019e8484c2b22f3d39f59daf7c1386d23bb8834d4da9f756969032be82ba
+Repository archive: packaging/dependencies/packingsolver-irregular-51ea17c-win-x64.zip
+Repository archive SHA-256: 17495f8fd0a690e71e09a0212f14a8ae10260377e74be83e455d4681416a45eb
 Executable SHA-256: a2b3813e4a86f2ece95760a6be680c0233ec1e8486e7941421fda4a6b7239d22
 
 The original executable is redistributed without modifications and is a separate
