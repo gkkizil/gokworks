@@ -636,11 +636,14 @@ def search(project, deadline, stop=None):
                             cardinal = _cardinal_request(payload,parts,checkpoint) if probe_cap>=1.5 and free_angles else None
                             if cardinal is None:
                                 job = launch(payload,'full',parts,stocks,origins,cap)
-                                resources.callback(_reap,job.process)
                                 if len(stocks)>1:
-                                    job = _GroupPortfolio(None,Event(),[job])
-                                    resources.callback(job.close)
-                                    launch_stock_probe('stock',parts,payload,stocks,origins,allowance,checkpoint,job)
+                                    portfolio_job = _GroupPortfolio(None,Event(),[job])
+                                    resources.callback(portfolio_job.close)
+                                    if launch_stock_probe('stock',parts,payload,stocks,origins,
+                                                          allowance,checkpoint,portfolio_job) is not None:
+                                        job = portfolio_job
+                                else:
+                                    resources.callback(_reap,job.process)
                             else:
                                 first = launch(cardinal,'cardinal',parts,stocks,origins,probe_cap)
                                 resources.callback(_reap,first.process)
