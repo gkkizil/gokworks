@@ -236,6 +236,12 @@ QScrollBar::handle:hover { background: %(muted)s; }
 QScrollBar::add-line, QScrollBar::sub-line, QScrollBar::add-page, QScrollBar::sub-page { height: 0; width: 0; background: none; }
 QProgressBar { border: 0; background: %(input)s; border-radius: 2px; max-height: 6px; }
 QProgressBar::chunk { background: %(accent)s; border-radius: 2px; }
+QLabel[tone="success"] { color: %(success)s; font-weight: 600; }
+QLabel[tone="danger"] { color: %(danger)s; font-weight: 600; }
+QLabel[tone="warning"] { color: %(warning)s; font-weight: 600; }
+QProgressBar[tone="success"]::chunk { background: %(success)s; }
+QProgressBar[tone="danger"]::chunk { background: %(danger)s; }
+QProgressBar[tone="warning"]::chunk { background: %(warning)s; }
 QSplitter::handle { background: %(bg)s; }
 QSplitter::handle:horizontal { width: 5px; }
 QSplitter::handle:vertical { height: 5px; }

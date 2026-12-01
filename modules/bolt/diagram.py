@@ -3,7 +3,7 @@
 from math import cos, sin, pi
 
 from shared.theme import UI_FONT
-from gui_qt.diagrams import CANVAS as PANEL, PART as INPUT, TEXT, MUTED, BORDER, ACCENT, ACCENT_BG, WARNING as AMBER
+from gui_qt.diagrams import CANVAS as PANEL, PART as INPUT, TEXT, MUTED, BORDER, BORDER_STRONG, ACCENT, WARNING as AMBER
 from modules.bolt.rules import fmt, force_text
 from modules.bolt.dimensions import dimensions
 
@@ -68,11 +68,11 @@ def draw_dimensions(canvas, result, appearance, scale, metric='M10', grade='8.8'
     line((cx-flat_half, cy+radius+8, cx-flat_half, cy+radius+21), ACCENT)
     line((cx+flat_half, cy+radius+8, cx+flat_half, cy+radius+21), ACCENT)
     text(cx, cy+radius+33, f's={fmt(d.across_flats, 1)} mm', ACCENT, 11)
-    canvas.create_rectangle(250*sx, 196*sy, 410*sx, 264*sy,
-                            fill=color(ACCENT_BG), outline=color(ACCENT), width=scale)
-    text(cx, 210, 'KILAVUZ DELİĞİ', MUTED, 9)
-    text(cx, 231, f'≈ Ø{fmt(d.tapping_hole, 2)} mm', ACCENT, 15)
-    text(cx, 251, 'Yaklaşık d − P', MUTED, 10)
+    # Plain note with a hairline frame: the accent stays for dimensions, not decoration.
+    canvas.create_rectangle(250*sx, 196*sy, 410*sx, 264*sy, fill='', outline=color(BORDER), width=scale)
+    text(cx, 212, 'Kılavuz deliği', MUTED, 10)
+    text(cx, 231, f'≈ Ø{fmt(d.tapping_hole, 2)} mm', TEXT, 13)
+    text(cx, 250, 'Yaklaşık d − P', MUTED, 10)
     standard = 'İnce diş · baş şematik' if thread_series == 'İnce diş' else 'ISO 4017'
     text(12, 15, f'{metric} × {fmt(d.pitch, 2)} · {standard}', ACCENT, 11, anchor='w')
     text(12, 276, ('Temsili' if thread_series == 'İnce diş' else 'Nominal')
@@ -87,6 +87,8 @@ def draw(canvas, result, appearance, scale):
     if width < 10 or height < 10:
         return
     sx, sy = width/440, height/270
+    # Flat steel tones from the theme: light face, body, shaded face, edge.
+    LIGHT, METAL, SHADE, EDGE = color(BORDER), color(BORDER_STRONG), color(MUTED), color(MUTED)
     def line(points, **kw):
         return canvas.create_line(*[v*(sx if i % 2 == 0 else sy) for i, v in enumerate(points)], **kw)
     def rect(box, **kw):
@@ -105,31 +107,31 @@ def draw(canvas, result, appearance, scale):
         tilt = .36 if mounted else .65
         vertices = [(cx+radius*cos(pi/6+i*pi/3), cy+tilt*radius*sin(pi/6+i*pi/3)) for i in range(6)]
         flatten = lambda points: tuple(v for point in points for v in point)
-        for index, fill in ((0, '#9AA9B4'), (1, '#708492'), (2, '#536775')):
+        for index, fill in ((0, LIGHT), (1, METAL), (2, SHADE)):
             a, b = vertices[index], vertices[(index+1) % 6]
             poly(flatten((a, b, (b[0], b[1]+depth), (a[0], a[1]+depth))),
-                 fill=fill, outline='#526775', width=1.1*scale, tags='nut_flat')
-        poly(flatten(vertices), fill='#CAD4DB', outline='#647985', width=1.2*scale)
+                 fill=fill, outline=EDGE, width=1.1*scale, tags='nut_flat')
+        poly(flatten(vertices), fill=LIGHT, outline=EDGE, width=1.2*scale)
         r = radius*.77
-        oval((cx-r, cy-r*tilt, cx+r, cy+r*tilt), fill='#AEBFC8', outline='#E9F0F3', width=1.4*scale)
+        oval((cx-r, cy-r*tilt, cx+r, cy+r*tilt), fill=METAL, outline=EDGE, width=1.4*scale)
         r = radius*.52
-        oval((cx-r, cy-r*tilt, cx+r, cy+r*tilt), fill='#304752', outline='#526976', width=1.2*scale)
+        oval((cx-r, cy-r*tilt, cx+r, cy+r*tilt), fill=color(PANEL), outline=EDGE, width=1.2*scale)
         for offset in (2, 5, 8):
             canvas.create_arc((cx-r)*sx, (cy-r*tilt+offset)*sy, (cx+r)*sx, (cy+r*tilt+offset)*sy,
-                              start=0, extent=180, style='arc', outline='#B6C7CF', width=1.1*scale, tags='nut_thread')
+                              start=0, extent=180, style='arc', outline=METAL, width=1.1*scale, tags='nut_thread')
         if mounted:
             # The shaft enters the bore and is occluded by the front of the nut.
-            rect((cx-20, cy-17, cx+20, cy+3), fill='#9BADBF', outline='')
+            rect((cx-20, cy-17, cx+20, cy+3), fill=METAL, outline='')
             for y in range(round(cy-14), round(cy+2), 6):
-                line((cx-20, y+3, cx+20, y-3), fill='#60768D', width=scale)
+                line((cx-20, y+3, cx+20, y-3), fill=EDGE, width=scale)
         else:
             # Open centre and dark internal wall; no solid "head" surface.
-            oval((cx-r*.78, cy-r*tilt*.35, cx+r*.78, cy+r*tilt), fill=color(INPUT), outline='#405965')
+            oval((cx-r*.78, cy-r*tilt*.35, cx+r*.78, cy+r*tilt), fill=color(INPUT), outline=EDGE)
     if result is None:
         text(220, 125, 'Hesabı görmek için alanları tamamlayın.', MUTED,
              width=max(80, width-32*scale))
         return
-    text(18, 20, 'YÜK GÖSTERİMİ', MUTED, 10, anchor='w')
+    text(18, 20, 'Yük gösterimi', MUTED, 10, anchor='w')
     text(422, 20, f'{result.metric} × {fmt(result.pitch, 2)}', ACCENT, 12, anchor='e')
     line((220, 32, 220, 250), fill=color(BORDER), dash=(4, 4))
     # Plates in section, offset edges give depth without a bitmap asset.
@@ -142,18 +144,18 @@ def draw(canvas, result, appearance, scale):
     # Metallic shank, turned highlights and visible thread flanks.
     # The threaded end projects beyond the nut, so it cannot read as a second head.
     poly((199, 78, 241, 78, 241, 234, 236, 239, 204, 239, 199, 234),
-         fill='#9BADBF', outline='#657B92', tags='bolt_body')
-    rect((205, 80, 214, 236), fill='#D5E1EC', outline='')
-    rect((232, 80, 240, 233), fill='#7B91A8', outline='')
+         fill=METAL, outline=EDGE, tags='bolt_body')
+    rect((205, 80, 214, 236), fill=LIGHT, outline='')
+    rect((232, 80, 240, 233), fill=SHADE, outline='')
     thread_start = 88 if result.section == 'Dişli kesit' else 174
     for y in range(thread_start, 233, 7):
-        line((200, y+5, 240, y-2), fill='#60768D', width=1.2*scale)
-    rect((184, 83, 256, 91), fill='#ABBAC9', outline='#657B92')
+        line((200, y+5, 240, y-2), fill=EDGE, width=1.2*scale)
+    rect((184, 83, 256, 91), fill=METAL, outline=EDGE)
     poly((184, 57, 196, 48, 244, 48, 256, 57, 256, 79, 184, 79),
-         fill='#B7C7D7', outline='#657B92', width=1.5)
-    line((185, 58, 255, 58), fill='#EAF1F7', width=2*scale)
-    text(220, 68, result.grade, paint=('#243348', '#243348'), size=11)
-    rect((181, 177, 259, 182), fill='#ABBAC9', outline='#657B92')
+         fill=LIGHT, outline=EDGE, width=1.5)
+    line((185, 58, 255, 58), fill=METAL, width=2*scale)
+    text(220, 68, result.grade, TEXT, size=11)
+    rect((181, 177, 259, 182), fill=METAL, outline=EDGE)
     nut(220, 192, 42, 21, mounted=True)
     text(83, 172, 'Somun detayı', MUTED, 10)
     nut(83, 203, 38, 23)
