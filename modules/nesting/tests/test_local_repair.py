@@ -53,6 +53,8 @@ def test_native_partition_offers_the_verified_local_repair(monkeypatch,tmp_path)
     order.options.quality = 'Dengeli'
     monkeypatch.setattr(packing_solver,'executable_path',lambda:tmp_path/'testing.exe')
     launches = []
+    weighted = {}
+    first_widths = {}
 
     class Completed:
         returncode = 0
@@ -62,10 +64,18 @@ def test_native_partition_offers_the_verified_local_repair(monkeypatch,tmp_path)
     def start(command, *, cwd, **options):
         name = command[command.index('--input')+1]
         launches.append(name)
+        if name in ('partition-0-first-input.json','partition-2-first-input.json'):
+            request = json.loads((cwd/name).read_text(encoding='utf-8'))
+            weighted[name] = [item['profit'] for item in request['item_types']]
+            first_widths[name] = request['bin_types'][0]['width']
         if name=='partition-0-first-input.json':
             rows = zip((1,2),seed.placements[:2])
         elif name=='partition-0-second-input.json':
             rows = [(1,seed.placements[2])]
+        elif name=='partition-1-first-input.json':
+            rows = [(3,seed.placements[2])]
+        elif name=='partition-1-second-input.json':
+            rows = zip((1,2),seed.placements[:2])
         else:
             return Completed()
         items = [dict(id=index,x=row.x,y=row.y,angle=row.angle,mirror=False) for index,row in rows]
@@ -80,3 +90,7 @@ def test_native_partition_offers_the_verified_local_repair(monkeypatch,tmp_path)
         result = worker.contender(empty,None)
     assert validate_result(order,result)
     assert {'partition-0-first-input.json','partition-0-second-input.json'}<=set(launches)
+    first = weighted['partition-0-first-input.json']
+    retry = weighted['partition-2-first-input.json']
+    assert retry==pytest.approx([first[0]*1.35,*first[1:]])
+    assert first_widths['partition-2-first-input.json']==54

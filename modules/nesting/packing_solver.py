@@ -535,14 +535,13 @@ def search(project, deadline, stop=None):
         _reap(worker.process)
         return True
 
-    def split_stock(parts, sheets, finished, allowance):
+    def split_stock(job, parts, sheets, allowance):
         until = min(deadline,time.monotonic()+allowance)
         seconds = min(2.8,(allowance-.8)/4)
-        layouts = []
 
         def check():
             checkpoint(.8)
-            if finished.is_set() or time.monotonic()>=until-.8:
+            if job.finished.is_set() or time.monotonic()>=until-.8:
                 raise InterruptedError()
 
         def pack(name, demand, sheet, profits):
@@ -555,11 +554,28 @@ def search(project, deadline, stop=None):
             worker = launch(request,name,demand,stock,origins,duration,minimum=.8,deadline_fraction=1.)
             try:
                 limit = min(until,time.monotonic()+duration+PARTITION_EXIT_GRACE)
-                if finish_stock_probe(worker,finished,limit) and (worker.process.returncode==0 or worker.stage_expired):
+                if finish_stock_probe(worker,job.finished,limit) and (worker.process.returncode==0 or worker.stage_expired):
                     return worker._certificate_result(stopping=worker.stage_expired)
             finally:
                 _reap(worker.process)
             return None
+
+        def make_layout(index, first, second, profits, area_value):
+            prefix = f'partition-{index}'
+            packed = pack(prefix+'-first',parts,first,profits)
+            if packed is None:
+                return None
+            rows,counts = packed
+            needed = [replace(p,quantity=p.quantity-counts[p.id]) for p in parts if p.quantity>counts[p.id]]
+            if needed:
+                rest = pack(prefix+'-second',needed,second,[p.area if area_value else 1. for p in needed])
+                if rest is not None:
+                    extra,more = rest
+                    rows += [replace(row,instance=row.instance+counts[row.part_id]) for row in extra]
+                    counts += more
+            layout = _NativeLayout(project,parts,rows,counts)
+            job.layouts.append(layout)
+            return layout
 
         try:
             # Preserve a complete incumbent while partitioning hard orders with
@@ -571,34 +587,35 @@ def search(project, deadline, stop=None):
                 left,bottom,right,top = part.polygon.bounds
                 profits.append(math.sqrt(part.area)*max(right-left,top-bottom))
             small,large = sorted(sheets,key=lambda sheet:sheet.area)
+            winner = None
             for index,(first,second) in enumerate(((large,small),(small,large))):
-                prefix = f'partition-{index}'
-                packed = pack(prefix+'-first',parts,first,profits)
-                if packed is None:
+                layout = make_layout(index,first,second,profits,index==1)
+                if layout is None:
                     continue
-                rows,counts = packed
-                needed = [replace(p,quantity=p.quantity-counts[p.id]) for p in parts if p.quantity>counts[p.id]]
-                if needed:
-                    rest = pack(prefix+'-second',needed,second,[p.area if index else 1. for p in needed])
-                    if rest is not None:
-                        extra,more = rest
-                        rows += [replace(row,instance=row.instance+counts[row.part_id]) for row in extra]
-                        counts += more
-                layouts.append(_NativeLayout(project,parts,rows,counts))
-                if all(counts[part.id]==part.quantity for part in parts):
-                    break
+                if all(layout.counts[part.id]==part.quantity for part in parts):
+                    return
+                # A larger second plate gives the remaining copies more room.
+                rank = len(layout.placements),second.area
+                if winner is None or rank>winner[0]:
+                    winner = rank,index,first,second,layout
+            if winner is not None and until-time.monotonic()>=2*seconds:
+                _,index,first,second,layout = winner
+                # Correct the value of the items left out by the best split.
+                # The original certificates remain available to the caller.
+                boosted = [value*1.35 if layout.counts[p.id]<p.quantity else value
+                           for value,p in zip(profits,parts)]
+                make_layout(2,first,second,boosted,index==1)
         except InterruptedError:
             pass
         except (OSError,ValueError,GEOSException) as error:
             LOGGER.warning('PackingSolver two-sheet search could not continue: %s',error)
-        return tuple(layouts)
 
     def two_stock_portfolio(job, parts, sheets, payload, stocks, origins, allowance):
         until = min(deadline,time.monotonic()+allowance)
         # Two native irregular searches can exhaust the same CPU cores before
         # either writes a layout. Give the individual plates their own time
         # first, then use the remaining native time for the full request.
-        job.layouts.extend(split_stock(parts,sheets,job.finished,allowance-1.8))
+        split_stock(job,parts,sheets,allowance-1.8)
         now = time.monotonic()
         repair_limit = min(until-1.8,now+(4. if options.quality=='Yüksek' else 2.4))
         if job.layouts and repair_limit-now>=.5 and not job.finished.is_set():
@@ -856,7 +873,7 @@ def search(project, deadline, stop=None):
                                         if not paired and probe_cap>=1.5 and free_angles else None)
                             if paired:
                                 job = _GroupPortfolio(None,Event(),[])
-                                partition_allowance = min(max(cap,20.),.75*(deadline-time.monotonic()))
+                                partition_allowance = min(max(cap,22.5),.75*(deadline-time.monotonic()))
                                 job.future = probe_executor.submit(two_stock_portfolio,job,parts,sheets,
                                                                   payload,stocks,origins,partition_allowance)
                                 resources.callback(job.close)
