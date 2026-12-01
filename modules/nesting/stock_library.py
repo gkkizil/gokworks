@@ -4,7 +4,8 @@ Project files remain independent. Only explicit stock/material edits update
 the library; loading a historical project never replaces it.
 """
 from copy import deepcopy
-from dataclasses import asdict
+from dataclasses import replace
+import re
 
 from .materials import new_project
 from .models import Material,Project,Sheet,number
@@ -14,12 +15,21 @@ KEY = 'nesting_stock_library'
 _MISSING = object()
 
 
+def receipts(value):
+    keys = value.get('cut_receipts',[])
+    if (not isinstance(keys,list) or any(not isinstance(key,str) or not re.fullmatch('[0-9a-f]{32}',key)
+                                        for key in keys) or len(set(keys))!=len(keys)):
+        raise ValueError('Kesim fişi listesi geçersiz.')
+    return keys
+
+
 def decode(value):
     try:
         if (not isinstance(value,dict) or type(value.get('version')) is not int or value['version']!=1
                 or not isinstance(value.get('materials'),list) or not isinstance(value.get('sheets'),list)
                 or len(value['materials'])>10000 or len(value['sheets'])>10000):
             raise ValueError('Stok kayıt biçimi geçersiz.')
+        receipts(value)
         materials=[Material(**row) for row in value['materials']]
         sheets=[Sheet(**row) for row in value['sheets']]
         for material in materials:
@@ -44,7 +54,7 @@ class StockLibrary:
     def __init__(self,settings):self.settings=settings
 
     def read(self):
-        value=self.settings.get(KEY,_MISSING)
+        value=self.settings.current(KEY,_MISSING)
         return None if value is _MISSING else decode(value)
 
     def new_project(self):
@@ -57,22 +67,76 @@ class StockLibrary:
         project.sheets=saved.sheets
         return project
 
-    def remember(self,project,*,sheet=None,removed=None,material=None):
-        saved=self.read()
-        if saved is None:
-            saved=Project(materials=deepcopy(project.materials),sheets=deepcopy(project.sheets))
+    def _snapshot(self,project):
+        value = self.settings.current(KEY,_MISSING)
+        if value is _MISSING:
+            return Project(materials=deepcopy(project.materials),sheets=deepcopy(project.sheets)), []
+        return decode(value),value.get('cut_receipts',[])
+
+    def _payload(self,saved,keys):
+        data = saved.to_data()
+        value = dict(version=1,materials=data['materials'],sheets=data['sheets'])
+        if keys:
+            value['cut_receipts'] = keys
+        decode(value)
+        return value
+
+    def remember(self,project,*,sheet=None,removed=None,material=None,previous=None):
+        saved,keys = self._snapshot(project)
         if removed is not None:saved.sheets=[s for s in saved.sheets if s.id!=removed]
         if sheet is not None:
             for index,item in enumerate(saved.sheets):
-                if item.id==sheet.id:saved.sheets[index]=deepcopy(sheet);break
+                if item.id!=sheet.id:
+                    continue
+                if previous is not None:
+                    changes = {name:value for name,value in vars(sheet).items()
+                               if value!=getattr(previous,name)}
+                    if 'stock' in changes and item.stock not in (previous.stock,sheet.stock):
+                        raise ValueError('Stok adedi değişti. Güncel stoğu yeni projede açın.')
+                    sheet = replace(item,**changes)
+                saved.sheets[index] = deepcopy(sheet)
+                break
             else:saved.sheets.append(deepcopy(sheet))
             material=project.material(sheet.material)
         if material is not None:
             for index,item in enumerate(saved.materials):
                 if item.id==material.id:saved.materials[index]=deepcopy(material);break
             else:saved.materials.append(deepcopy(material))
-        payload=dict(version=1,materials=[asdict(m) for m in saved.materials],sheets=[asdict(s) for s in saved.sheets])
-        decode(payload)  # Validate before replacing even the in-memory setting.
-        self.settings.set(KEY,payload)
+        self.settings.set(KEY,self._payload(saved,keys))
         if not self.settings.flush():
             raise OSError(self.settings.last_error or 'Ayar dosyası kaydedilemedi.')
+
+    def has_cut(self,key,*,refresh=False):
+        values = self.settings.current(KEY,{}) if refresh else self.settings.get(KEY,{})
+        if not isinstance(values,dict):
+            return False
+        keys = receipts(values) if refresh else values.get('cut_receipts',[])
+        return isinstance(keys,list) and key in keys
+
+    def confirm_cut(self,project,plan,selected):
+        """Debit occupied physical plates and add selected remnants in one write."""
+        if plan.digest!=project.fingerprint():
+            raise ValueError('Proje değişti. Kesim kaydını yeniden hazırlayın.')
+        saved,keys = self._snapshot(project)
+        if plan.key in keys:
+            raise ValueError('Bu yerleşim stoğa işlendi.')
+        candidates = {sheet.id:sheet for sheet in plan.remnants}
+        selected = set(selected)
+        if not selected.issubset(candidates):
+            raise ValueError('Seçilen artık sac bulunamadı.')
+        library = {sheet.id:sheet for sheet in saved.sheets}
+        if selected.intersection(library):
+            raise ValueError('Artık sac kimliği stokta zaten var.')
+        for sheet_id,quantity in plan.consumed:
+            source = project.sheet(sheet_id)
+            current = library.get(sheet_id)
+            if (type(quantity) is not int or not 0<quantity<=source.stock or current is None
+                    or current.stock<quantity or current.material!=source.material
+                    or current.thickness!=source.thickness or current.geometry_error!=source.geometry_error
+                    or not current.polygon.equals(source.polygon)):
+                raise ValueError(f'{source.name} · güncel stok adedi veya sac konturu kesim kaydıyla uyuşmuyor.')
+            current.stock -= quantity
+        saved.sheets.extend(deepcopy(sheet) for sheet in plan.remnants if sheet.id in selected)
+        updated = self._payload(saved,[*keys,plan.key])
+        if not self.settings.commit(KEY,updated):
+            raise OSError(self.settings.last_error or 'Kesim stoğa işlenemedi.')

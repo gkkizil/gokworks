@@ -31,6 +31,14 @@ değiştirme ve yeniden dağıtma hakları korunur.
 Kaynaklar: https://github.com/JeroenGar/sparrow,
 https://github.com/PaulDL-RS/spyrrow ve https://crates.io/crates/jagua-rs/1.0.0 .
 
+## PackingSolver sonlu levha araması · 30 Kasım 2026
+
+Windows Nesting paketi, `51ea17c173b9fe9e4ba810ede538c7cc885d05f2` revizyonundaki
+[PackingSolver irregular](https://github.com/fontanf/packingsolver/tree/51ea17c173b9fe9e4ba810ede538c7cc885d05f2)
+programını MIT lisansıyla ayrı bir Windows süreç olarak çalıştırabilir. Çalıştırılan
+ikili, doğrulanmış upstream yayın arşivinden alınır. Kaynak ve bağlı kütüphane
+bildirimleri `licenses/packingsolver` altında dağıtılır.
+
 ## Sac açınımı ve büküm matematiği · 6 Kasım 2026
 
 `hermes98761234/sheet-metal-unfold`, commit

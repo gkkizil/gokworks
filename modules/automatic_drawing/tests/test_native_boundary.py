@@ -331,6 +331,9 @@ def test_center_marks_are_inserted_on_iview_with_ten_arguments_and_counted_as_an
     plan = plan_sheet(plan_views(case.info, case.options), case.options)
     case.native.create('fake.drwdot', plan); case.native.create_views(plan)
     annotated_views(case, existing=0)
+    current = {'sheet': 'Kesit A-A'}
+    case.drawing.methods['ActivateSheet'] = lambda name: current.update(sheet=name) is None
+    case.drawing.methods['ActivateView'] = lambda name: current['sheet'] == plan.name
     case.native.center_marks(plan.name)
     calls = [(view.name, args) for view in case.views.values() for name, flags, args in view.calls
              if name == 'AutoInsertCenterMarks2']
@@ -358,6 +361,50 @@ def test_saved_path_string_is_not_enough_when_referenced_model_cannot_be_resolve
     assert any(f.code == 'resolved_source' and f.severity == 'FAIL' for f in findings)
 
 
+def test_sheet_scale_change_reapplies_absolute_detail_scale_for_its_label(case):
+    from modules.automatic_drawing.models import DerivedView, ViewPlan
+
+    plan = plan_sheet(plan_views(case.info, case.options), case.options)
+    case.native.create('fake.drwdot', plan)
+    case.native.create_views(plan)
+    detail = RawDispatch('IView', properties={'UseParentScale': True, 'UseSheetScale': 1, 'ScaleRatio': (4., 1.)})
+    case.native.pages[plan.name]['views']['detail'] = detail
+    plan.views.append(ViewPlan('detail', '', (5., 5.), derived=DerivedView('B', (0., 0., 0.), scale=2.)))
+
+    case.native.set_scale(plan.name, .5)
+
+    assert detail.properties == {'UseParentScale': False, 'UseSheetScale': 0, 'ScaleRatio': (2., 1.)}
+
+
+def test_dimension_import_returns_to_main_sheet_after_derived_sheet_creation(case):
+    plan = plan_sheet(plan_views(case.info, case.options), case.options)
+    case.native.create('fake.drwdot', plan)
+    case.native.create_views(plan)
+    current = {'sheet': 'Kesit A-A'}
+    case.drawing.methods['ActivateSheet'] = lambda name: current.update(sheet=name) is None
+    case.drawing.methods['ActivateView'] = lambda name: current['sheet'] == plan.name
+
+    case.native.import_dimensions(plan.name)
+
+    assert current['sheet'] == plan.name
+    assert any(name == 'InsertModelAnnotations3' for name, flags, args in case.drawing.calls)
+
+
+def test_imported_part_dimension_is_read_from_the_exact_referenced_model_and_view(case):
+    dimension = RawDispatch('IDimension')
+    requests = []
+    model = RawDispatch('IModelDoc2', methods={'GetPathName': lambda: case.info.source.path,
+        'Parameter': lambda name: requests.append(name) or dimension})
+    view = RawDispatch('IView', methods={'GetName2': lambda: 'Üst'},
+                      properties={'ReferencedDocument': model})
+    assert case.native.part_dimension(view, 'D1@Ekstrüzyon@p-2@Üst') is dimension
+    assert case.native.part_dimension(view, 'D1@Ekstrüzyon@p-2@Başka') is None
+    assert case.native.part_dimension(view, 'D1@Ekstrüzyon@q-2@Üst') is None
+    model.methods['GetPathName'] = lambda: 'C:/other/p.sldprt'
+    assert case.native.part_dimension(view, 'D1@Ekstrüzyon@p-2@Üst') is None
+    assert requests == ['D1@Ekstrüzyon']
+
+
 def test_missing_model_title_property_clears_stale_template_value_instead_of_reusing_it(case):
     case.constants.update(swCustomInfoText=30, swCustomPropertyReplaceValue=2,
                           swCustomInfoAddResult_AddedOrChanged=0)
@@ -371,6 +418,36 @@ def test_missing_model_title_property_clears_stale_template_value_instead_of_reu
     case.native.title_properties()
     assert written == {'PartNumber': ''}
     assert any(f.code == 'title_property' for f in case.result.findings)
+
+
+def test_only_the_stock_paper_size_label_is_corrected_to_match_a4(case):
+    page = {'plan': SimpleNamespace(paper='A4', width_mm=297.)}
+    def stock_note(x):
+        pos = RawDispatch('IAnnotation', methods={'GetPosition': lambda: (x, .022, 0.)})
+        return RawDispatch('INote', methods={'GetAnnotation': lambda: pos, 'GetText': lambda: 'A3'},
+                           properties={'PropertyLinkedText': 'A3'})
+    field, unrelated = stock_note(.278), stock_note(.070)
+    case.native.set_standard_paper_label(page, 'size', field)
+    case.native.set_standard_paper_label(page, 'unrelated', unrelated)
+    assert field.properties['PropertyLinkedText'] == 'A4'
+    assert unrelated.properties['PropertyLinkedText'] == 'A3'
+    assert page['paper_label_notes'] == {'size': 'A4'}
+
+
+@pytest.mark.parametrize(('width_per_mm', 'expected'), [(15., [.0035]), (20., [.0035, .0025])])
+def test_stock_drawing_number_uses_largest_fitting_height(case, width_per_mm, expected):
+    heights = []
+    style = RawDispatch('ITextFormat', properties={'CharHeight': .005})
+    annotation = RawDispatch('IAnnotation', methods={
+        'GetTextFormat': lambda index: style,
+        'SetTextFormat': lambda index, default, fmt: heights.append(fmt.properties['CharHeight']) or True})
+    note = RawDispatch('INote', methods={
+        'GetAnnotation': lambda: annotation,
+        'GetExtent': lambda: (.2, .02, 0., .2 + heights[-1]*width_per_mm, .02 + heights[-1], 0.)})
+
+    case.native.fit_standard_drawing_number(note)
+
+    assert heights == expected
 
 
 def test_rejected_reads_retry_in_sta_but_mutating_calls_never_retry(monkeypatch):
@@ -475,6 +552,44 @@ def test_created_drawing_close_is_owned_and_verified_without_closing_user_docume
     else:
         session.close_created(model)
         assert not session.created
+    assert ('CloseDoc', 1, ('C:/out/Generated.SLDDRW',)) in app.calls
+
+
+def test_unsaved_owned_drawing_with_sheet_in_title_closes_only_when_active():
+    drawing = RawDispatch('IModelDoc2', methods={'GetTitle': lambda: 'Teknik Resim3 - Genel görünüşler',
+                                                'GetPathName': lambda: ''})
+    user = RawDispatch('IModelDoc2', methods={'GetTitle': lambda: 'Parça1', 'GetPathName': lambda: ''})
+    documents = [user, drawing]
+    app = RawDispatch('ISldWorks', methods={'CloseDoc': lambda name: documents.pop() if name == '' else None,
+                                           'GetDocuments': lambda: tuple(documents)},
+                      properties={'ActiveDoc': drawing})
+    session = Session()
+    session.owner_thread, session.app, session.created = get_ident(), app, [drawing]
+    session.close_created(drawing)
+    assert documents == [user] and not session.created
+
+
+@pytest.mark.parametrize('fails', (False, True))
+def test_dxf_scale_override_restores_the_users_setting_even_after_export_error(fails):
+    key, settings = 136, {136: 1}
+    def change(option, value):
+        settings[option] = value
+        return True
+
+    session = Session()
+    session.owner_thread = get_ident()
+    session.constants = {'swDxfOutputNoScale': key}
+    session.app = RawDispatch('ISldWorks', methods={'GetUserPreferenceIntegerValue': settings.get,
+                                                   'SetUserPreferenceIntegerValue': change})
+    if fails:
+        with pytest.raises(ApiError, match='export'):
+            with session.dxf_sheet_scale():
+                assert settings[key] == 0
+                raise ApiError('export failed')
+    else:
+        with session.dxf_sheet_scale():
+            assert settings[key] == 0
+    assert settings[key] == 1
 
 
 def test_isometric_with_its_own_scale_leaves_the_sheet_scale_and_reads_back(case):

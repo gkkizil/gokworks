@@ -4,6 +4,35 @@ Bu belge, otomatik teknik resim modülünün **gerçek SolidWorks** üzerinde na
 kabul edileceğini tanımlar. Kabul betiği:
 `modules/automatic_drawing/live_acceptance.py`.
 
+## 30 Kasım 2026 doğrulaması
+
+Windows 11 ve Türkçe SolidWorks 2025 SP5 (33.5.0) üzerinde güvenli test
+kopyalarıyla SLDDRW ve PDF doğrulandı. Önceden açık, salt okunur kontrol
+belgesinin etkinliği, kaydetme bayrağı ve dosya özeti korundu.
+
+| Senaryo | Sonuç |
+|---|---|
+| Kademeli mil ve delikli plaka | A3 birinci açı. Yatay A4 üçüncü açı da delikli plakada doğrulandı. Örneklerde PDF sayfaları ve tek paftalı DXF denetlendi. |
+| Basit prizmatik parça | Antetli örnek DRWDOT ile A3 üçüncü açı, 1:1 ve üç görünüş. SLDDRW, PDF ve DXF doğrulandı. |
+| Tek ve çok gövdeli sac | Tek gövde için iki, iki gövdeli parça için üç pafta. Her kayıtlı açınım konfigürasyonuna bağlı görünüş yeniden açılışta bulundu. |
+| Konfigürasyonlu ve bastırılmış bileşenli montaj | BOM paftası ve adetler yeniden okundu. Balon yerleşimi ve ölçü bulunmayan görünüşler için kontrol bulguları kaydedildi. |
+| Eksik referans | İşlem gerekçesiyle reddedildi ve resim yayımlanmadı. |
+| İç kademeli mil kesiti | Ayrı paftada ana görünüşe bağlı A-A kesiti, tarama ve iç kademeler SLDDRW ve PDF'de bulundu. İmalat ölçüleri eksik olduğu için kontrol bulguları var. |
+| Küçük radyüs detayı | B detay görünüşü ve 2:1 ölçeği doğrulandı. Pafta ölçeği değişince detayın mutlak ölçeği yeniden uygulanır. |
+
+A4 PDF’de 297 × 210 mm, gerçek A4 etiketi, 1:2 pafta ölçeği ve 1:5 izometri
+etiketi görsel olarak kontrol edildi. A3 mil PDF’sinde 420 × 297 mm,
+1:1 pafta, 1:2 izometri ve üç model ölçüsü doğrulandı. Şablon
+alanlarının ve büküm notlarının üretim kabulü ayrıca yapılır.
+
+Montaj balonları ve sac ölçülerinde çakışma / görünüş üzerine gelme bulguları
+var. A4 örneğinde çap ölçülerinin liderleri kesişiyor. Bu çizimler işlem
+raporunda WARNING durumundadır. Firma şablonları, Hole Wizard delikleri ve
+SolidWorks 2026 canlı kabul bekliyor. Hole Wizard test parçası bu oturumda
+oluşturulamadığı için bu senaryoya başarı verilmedi.
+
+## 19 Kasım 2026 doğrulaması
+
 Durum (18 Kasım 2026, **gerçek SolidWorks 2025 SP5, revizyon 33.5.0, Türkçe arayüz**,
 Windows 11): 19 Kasım itibarıyla 7 senaryo **geçti**, 1 senaryo **çalıştırılmadı** (firma şablonu).
 (Çok gövdeli sac fixture'ında iki gövde de 3 mm çıktı; SolidWorks istenen 2 mm'yi uygulamadı.)
@@ -88,8 +117,8 @@ onaylamaz.
 | 11 | Küçük radyüs detayı | `GOKWORKS_LIVE_SMALL_RADIUS_DETAIL` | Ana görünüşte okunabilen 0,3–2,9 mm arası modellenmiş radyüs | 1:1 ana paftadan 2:1, 5:1 veya 10:1 ölçekli kayıtlı detay B |
 
 1–7 ve 9–11 numaralı senaryolar `GOKWORKS_DRAWING_LIVE_TEMPLATE` ile verilen DRWDOT'u kullanır.
-9–11 henüz gerçek SolidWorks'te çalıştırılmadı. 3 ve 4 numaralı senaryolar kayıtlı açınım
-konfigürasyonlarını kullanan yeni akışla tekrar çalıştırılmalıdır.
+9–11 için belirtilen geometriyi taşıyan ayrı test parçaları kullanılır.
+3 ve 4 numaralı senaryoların kayıtlı açınım konfigürasyonları önkoşuldur.
 
 ## Elle incelenecekler (rapora eklenmeli)
 

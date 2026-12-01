@@ -114,6 +114,26 @@ def test_conservative_boxes_cannot_replace_a_better_hole_nested_incumbent():
     assert asdict(initial) == before
 
 
+def test_partial_seed_keeps_its_hole_nesting_and_completes_on_unused_stock():
+    p = job()
+    p.sheets[0].width = p.sheets[0].height = 100
+    p.sheets[0].stock = 2
+    frame = Polygon(box(0,0,100,100).exterior,[box(10,10,90,90).exterior])
+    p.parts = [Part.create('Frame',frame), Part.create('Insert',box(0,0,35,35)),
+               Part.create('Tail',box(0,0,90,80))]
+    poses = [Placement(p.parts[0].id,1,'s',3,0,0,0), Placement(p.parts[1].id,1,'s',3,15,15,0)]
+    initial = Result(p.fingerprint(),poses,[p.parts[2].id],'fixture','1',0,1,'')
+    before = deepcopy(asdict(initial))
+    assert validate_result(p,initial,complete=False)
+
+    result = constructive.nest(p,initial=initial,deadline=time.monotonic()+2)
+
+    assert validate_result(p,result)
+    assert {(r.part_id,r.sheet_number,r.x,r.y) for r in result.placements} == {
+        (p.parts[0].id,1,0,0), (p.parts[1].id,1,15,15), (p.parts[2].id,2,0,0)}
+    assert asdict(initial) == before
+
+
 @pytest.mark.parametrize('interruption', ['cancel','timeout'])
 def test_no_proposals_after_interruption_and_complete_seed_is_retained(monkeypatch,interruption):
     p = job(); initial = baseline(p); before = deepcopy(asdict(initial)); stop = Event()

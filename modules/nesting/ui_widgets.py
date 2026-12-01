@@ -10,7 +10,8 @@ from gui_qt.components import ValueForm, label, scroll
 from gui_qt.models import TableModel
 from gui_qt.theme import COLORS
 from modules.nesting.geometry import placed
-from modules.nesting.render import painter_path, PALETTE, CANVAS_PALETTE
+from modules.nesting.marking import part_mark, placement_mark
+from modules.nesting.render import painter_path, marking_path, PALETTE, CANVAS_PALETTE
 
 
 class Values(dict):
@@ -174,14 +175,21 @@ class NestingCanvas(QGraphicsView):
         colors = self._colors()
         self.setBackgroundBrush(QColor(colors['canvas']))
         pen = QPen(QColor(colors['muted']),1.5); pen.setCosmetic(True)
-        item = self.scene().addRect(QRectF(0,-sheet.height,sheet.width,sheet.height),pen,QColor(colors['panel']))
+        if sheet.geometry is None:
+            item = self.scene().addRect(QRectF(0,-sheet.height,sheet.width,sheet.height),pen,QColor(colors['panel']))
+        else:
+            item = self.scene().addPath(painter_path(sheet.polygon),pen,QColor(colors['panel']))
         item.setZValue(-3); item.setToolTip(f'{sheet.width:g} × {sheet.height:g} mm · Sac sınırı')
         margin = project.options.margin if margin is None else margin
-        if margin and margin > 0:
+        reserved = margin if sheet.geometry is None else margin+project.options.kerf/2+sheet.geometry_error
+        if reserved > 0:
             edge = QPen(QColor(colors['border_strong']),1,Qt.DashLine); edge.setCosmetic(True)
-            item = self.scene().addRect(QRectF(margin,-sheet.height+margin,max(0,sheet.width-2*margin),
-                                               max(0,sheet.height-2*margin)),edge)
-            item.setZValue(-2); item.setToolTip(f'Kullanılabilir alan · kenar payı {margin:g} mm')
+            if sheet.geometry is None:
+                item = self.scene().addRect(QRectF(margin,-sheet.height+margin,max(0,sheet.width-2*margin),
+                                                   max(0,sheet.height-2*margin)),edge)
+            else:
+                item = self.scene().addPath(painter_path(sheet.polygon.buffer(-reserved)),edge)
+            item.setZValue(-2); item.setToolTip(f'Kullanılabilir alan · kenar payı {reserved:g} mm')
         # Width under the bottom edge, height left of the plate, in screen px.
         width = self._caption(f'{sheet.width:g} mm',colors['muted'])
         bounds = width.boundingRect()
@@ -198,6 +206,13 @@ class NestingCanvas(QGraphicsView):
         self.scene().setSceneRect(self.content_rect)
         self.fit()
 
+    def _show_mark(self, part, mark, tooltip):
+        pen = QPen(QColor('#fbbf24' if self.theme == 'dark' else '#9a3412'),1.2)
+        pen.setCosmetic(True)
+        item = self.scene().addPath(marking_path(mark.strokes),pen)
+        item.setData(0,part.id); item.setZValue(2)
+        item.setToolTip(f'{tooltip}\nMarkalama: {mark.text}')
+
     def render_part(self,project,part):
         self.project,self.result,self.key = project,None,None; self.mode = 'part'
         self._clear_scene(); self.empty_label.hide()
@@ -206,6 +221,13 @@ class NestingCanvas(QGraphicsView):
         pen = QPen(outline,1.5); pen.setCosmetic(True)
         item = self.scene().addPath(painter_path(part.polygon),pen,fill)
         item.setData(0,part.id); item.setToolTip(f'{part.code}\n{part.area:.3f} mm² · {part.thickness:g} mm\nKaynak kontur önizlemesi; yerleşim sonucu değil.')
+        try:
+            mark = part_mark(project,part,1)
+        except ValueError as error:
+            item.setToolTip(f'{item.toolTip()}\n{error}')
+        else:
+            if mark is not None:
+                self._show_mark(part,mark,item.toolTip())
         self.part_items[part.id] = [item]; self.part_styles[part.id] = (pen,QBrush(fill))
         bounds = item.path().boundingRect()
         x0,y0,x1,y1 = part.polygon.bounds; colors = self._colors()
@@ -227,6 +249,7 @@ class NestingCanvas(QGraphicsView):
         part_lookup = {part.id:(part,*part_colors(index,self.theme),part.area)
                        for index,part in enumerate(project.parts)}
         font = QFont(self.font()); font.setPixelSize(11)
+        marks = {}
         for p in result.placements:
             if (p.sheet_id, p.sheet_number) != key:
                 continue
@@ -237,6 +260,14 @@ class NestingCanvas(QGraphicsView):
             self.part_items.setdefault(part.id,[]).append(item); self.part_styles[part.id] = (pen,QBrush(fill))
             item.setToolTip(f'{part.code} #{p.instance}\n{area:,.2f} mm² · {part.thickness:g} mm\n'
                             f'X={p.x:.3f}; Y={p.y:.3f}; {p.angle:g}°')
+            try:
+                mark = placement_mark(project,part,p,cache=marks)
+            except ValueError as error:
+                item.setToolTip(f'{item.toolTip()}\n{error}')
+            else:
+                if mark is not None:
+                    self._show_mark(part,mark,item.toolTip())
+                    continue
             # Keep long file names out of neighbouring parts. The full code
             # and instance remain available on hover, including with names off.
             caption = part.code if len(part.code) <= 18 else part.code[:15]+'…'

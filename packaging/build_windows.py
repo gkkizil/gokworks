@@ -110,6 +110,10 @@ def main():
     collect_licenses()
     libredwg = fetch_libredwg()
     verify_libredwg(libredwg)
+    from fetch_packingsolver import fetch_packingsolver
+    finite_solver = fetch_packingsolver()
+    if finite_solver is None:
+        print('Doğrulanmış PackingSolver arşivi bulunamadı. Paket Sparrow ve GOKWORKS ile oluşturuluyor.')
     from shared.app_info import source_revision
     info=ROOT/'build/application-info.json';info.parent.mkdir(parents=True,exist_ok=True)
     # revision: the commit actually compiled. source_commit: the application code it was
@@ -140,8 +144,10 @@ def main():
             '--add-data', f'{info};build',
             '--add-binary', f'{libredwg / "dwg2dxf.exe"};tools/libredwg',
             '--add-binary', f'{libredwg / "libredwg-0.dll"};tools/libredwg',
+            *(['--add-binary', f'{finite_solver};tools/packingsolver'] if finite_solver else []),
             '--add-data', f'{ROOT / "packaging/licenses"};licenses',
             '--add-data', f'{ROOT / "docs/THIRD_PARTY_NOTICES.md"};licenses',
+            '--add-data', f'{ROOT / "modules/nesting/fonts/rowmans.jhf"};modules/nesting/fonts',
             '--add-data', f'{ROOT / "docs/unfolding/source_inventory.json"};docs/unfolding',
             '--add-data', f'{ROOT / "docs/unfolding/examples/source_models.json"};docs/unfolding/examples',
             '--add-data', f'{ROOT / "assets/GOK_logo_light_UI_1024.png"};assets',
@@ -192,6 +198,8 @@ def main():
             result = json.loads(scaled_report.read_text(encoding='utf-8'))
             if result.get('status') != 'passed' or result.get('distribution') != mode:
                 raise RuntimeError(f'Paket açılış kontrolü başarısız: {result}')
+            if finite_solver and not result.get('packing_solver_verified'):
+                raise RuntimeError('Paketlenmiş PackingSolver sonlu stok kontrolü başarısız.')
             if scale == '1.5' and not result.get('external_qt_verified'):
                 raise RuntimeError('Harici Qt kitaplıklarıyla çalıştırma kontrolü başarısız.')
             if scale == '1.5' and not result.get('external_cad_verified'):

@@ -3,9 +3,10 @@
 from dataclasses import asdict, dataclass, field
 import math
 from pathlib import Path
+from typing import Literal
 
 SCHEMA_VERSION = 3
-SCALES = (5., 2., 1., .5, .4, .2, .1, .05, .02, .01)
+SCALES = (5., 2., 1., .5, .2, .1, .05, .02, .01)
 PAPERS = {'A4': (297., 210.), 'A3': (420., 297.), 'A2': (594., 420.),
           'A1': (841., 594.), 'A0': (1189., 841.)}
 STAGES = ('Ön kontrol', 'Model açılıyor', 'Geometri inceleniyor', 'Parça sınıflandırılıyor',
@@ -201,7 +202,7 @@ class Options:
                            ('Material', 'Material'), ('Revision', 'Revision'),
                            ('DrawnBy', 'DrawnBy'))
     margin_mm: float = 10.
-    title_height_mm: float = 40.
+    title_height_mm: float = 55.
     annotation_padding_mm: float = 15.
     gap_mm: float = 16.
     hole_table_template: str = ''
@@ -316,6 +317,13 @@ class Finding:
     view: str = ''
 
 
+@dataclass(frozen=True)
+class OutputCheck:
+    status: Literal['UNVERIFIED', 'VERIFIED', 'SKIPPED', 'FAIL']
+    detail: str = ''
+    evidence: dict = field(default_factory=dict)
+
+
 @dataclass
 class DrawingResult:
     source: Source
@@ -330,6 +338,7 @@ class DrawingResult:
     elapsed_s: float = 0.
     api_revision: str = ''
     schema_version: int = SCHEMA_VERSION
+    output_checks: dict[str, OutputCheck] = field(default_factory=dict)
 
     def warn(self, code, text, sheet='', view=''):
         self.findings.append(Finding('WARNING', code, text, sheet, view))

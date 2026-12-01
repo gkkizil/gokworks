@@ -21,6 +21,7 @@ from shapely.strtree import STRtree
 
 from .dxf_import import (ANNOTATIONS, SUPPORTED, MissingUnits, check_cancel,
                          flatten_entity, open_dxf, plane_height, read_dxf)
+from .marking import layer_names
 from .models import integer, number
 
 
@@ -145,7 +146,8 @@ def _is_frame(polygon, epsilon):
 
 
 def read_drawing(filename, *, material='S235JR', thickness=2, quantity=1, unit=None,
-                 tolerance=.02, join_tolerance=.001, excluded_layers=None, grouped=False, stop=None):
+                 tolerance=.02, join_tolerance=.001, excluded_layers=None, marking_layers=None,
+                 grouped=False, stop=None):
     check_cancel(stop)
     if grouped:
         raise ValueError('Çerçeveli toplu çizimde tek grup seçimini kapatın; her çerçeve ayrı parçadır.')
@@ -170,11 +172,16 @@ def read_drawing(filename, *, material='S235JR', thickness=2, quantity=1, unit=N
     epsilon = join_tolerance / scale
     excluded = set(excluded_layers or [])
     excluded.update(layer.dxf.name for layer in doc.layers if layer.is_off() or layer.is_frozen())
+    active_marks = layer_names(marking_layers)
     records, labels, straight = [], [], []
+    marks = []
     plane = None
     point_count = 0
     for entity in _entities(doc.modelspace(), excluded, stop):
+        is_mark = entity.dxf.layer.casefold() in active_marks
         if entity.dxftype() not in SUPPORTED:
+            if is_mark:
+                raise ValueError(f'{entity.dxf.layer}: {entity.dxftype()} markalama nesnesini çizgi veya eğriye dönüştürün.')
             label = _quantity(entity)
             if label is not None:
                 labels.append(label)
@@ -187,14 +194,19 @@ def read_drawing(filename, *, material='S235JR', thickness=2, quantity=1, unit=N
         if closed:
             points[-1] = points[0]
         line = LineString(points)
+        point_count += len(points)
+        if point_count > 20000:
+            raise ValueError('DXF, 20000 kontur noktası sınırını aşıyor. Eğri toleransını gözden geçirin.')
+        if is_mark:
+            if line.length <= 0:
+                raise ValueError(f'{entity.dxf.layer}: sıfır uzunluklu markalama izi bulundu.')
+            marks.append((entity,line))
+            continue
         if line.length <= epsilon or not line.is_simple:
             raise ValueError('Sıfır uzunluklu veya kendi kendini kesen kontur bulundu.')
         records.append((entity, line))
         if not curved:
             straight.append(line)
-        point_count += len(points)
-        if point_count > 20000:
-            raise ValueError('DXF, 20000 kontur noktası sınırını aşıyor. Eğri toleransını gözden geçirin.')
     if not labels:
         raise ValueError('Toplu çizimde adet yazısı bulunamadı. TEXT/MTEXT/ATTRIB olarak ör. “7 adet” yazın; '
                          'normal parçalar için çerçeveli toplu çizim seçimini kapatın.')
@@ -259,6 +271,15 @@ def read_drawing(filename, *, material='S235JR', thickness=2, quantity=1, unit=N
         layers = ', '.join(sorted({records[i][0].dxf.layer for i in unassigned}))
         raise ValueError(f'{len(unassigned)} geometri nesnesi adetli bir çerçeveye atanamadı. '
                          f'Eksik adet/çerçeveyi düzeltin veya yardımcı katmanı dışlayın. Katmanlar: {layers}.')
+    marks_by_frame = defaultdict(list)
+    if marks:
+        chosen_tree = STRtree([frames[i] for i in chosen])
+        for entity,line in marks:
+            check_cancel(stop)
+            owners = chosen_tree.query(line,predicate='within')
+            if len(owners) != 1:
+                raise ValueError('DXF markalama izi tek bir adetli çerçevenin içinde kalmalı.')
+            marks_by_frame[chosen[int(owners[0])]].append(entity)
     result = []
     for n, i in enumerate(chosen, 1):
         check_cancel(stop)
@@ -268,9 +289,12 @@ def read_drawing(filename, *, material='S235JR', thickness=2, quantity=1, unit=N
             entity = records[index][0].copy()
             entity.dxf.layer = '0'
             extracted.modelspace().add_entity(entity)
+        for entity in marks_by_frame[i]:
+            extracted.modelspace().add_entity(entity.copy())
         try:
             parts = read_dxf(filename, material=material, thickness=thickness, quantity=selected[i][0],
-                             tolerance=tolerance, join_tolerance=join_tolerance, stop=stop, _document=extracted)
+                             tolerance=tolerance, join_tolerance=join_tolerance, marking_layers=marking_layers,
+                             stop=stop, _document=extracted)
         except ValueError as error:
             raise ValueError(f'Çerçeve {n} ({selected[i][1]}): {error}') from error
         if len(parts) != 1:

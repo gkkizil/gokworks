@@ -6,12 +6,12 @@ from types import SimpleNamespace
 
 import pytest
 
-from modules.automatic_drawing.hole_annotations import hole_groups, hole_table_tags, rim_match, wizard_text
+from modules.automatic_drawing.hole_annotations import dimensioned_holes, hole_groups, hole_table_tags, rim_match, wizard_text
 from modules.automatic_drawing.layout import crosses_box, plan_drawing, place_texts
 from modules.automatic_drawing.models import Box, DerivedView, Detail, Hole, ModelInfo, Options, Source, ViewPlan
 from modules.automatic_drawing.part_features import apply_wizard_data, cylinder_hole, wizard_definition
 from modules.automatic_drawing.rules import derived_views, plan_views
-from modules.automatic_drawing.validation import validate_annotation_obstacles, validate_views
+from modules.automatic_drawing.validation import same_dimensions, validate_annotation_obstacles, validate_views
 
 from .test_native_boundary import RawDispatch, case
 
@@ -63,6 +63,28 @@ def test_cylinder_evidence_requires_inner_face_full_circumference_and_two_rims()
     assert cylinder_hole(inward, area/2, axis, radius) is None
     inward.methods['FaceInSurfaceSense'] = lambda: False
     assert cylinder_hole(inward, area, axis, radius) is None
+
+
+def test_existing_model_diameter_never_covers_a_different_equal_sized_hole():
+    axis = (0., 0., 1.)
+    first = Hole(axis, ((10., 10., 0.), (10., 10., 5.)), 8.)
+    other = replace(first, rims_mm=((20., 10., 0.), (20., 10., 5.)))
+    curve = RawDispatch('ICurve', methods={'IsCircle': lambda: True},
+                        properties={'CircleParams': (.01, .01, 0., *axis, .004)})
+    arc = RawDispatch('ISketchArc', methods={'GetCurve': lambda: curve})
+    annotation = RawDispatch('IAnnotation', methods={'GetAttachedEntities3': lambda: (arc,)})
+    dimension = dict(key='existing', kind='diameter', value=8., dangling=False)
+    native = SimpleNamespace(dimensions=lambda *a, **kw: [dimension], annotations={'existing': annotation})
+    assert dimensioned_holes(native, 'Pafta', 'main', [first, other]) == {first}
+    dimension['dangling'] = True
+    assert not dimensioned_holes(native, 'Pafta', 'main', [first, other])
+
+
+@pytest.mark.parametrize('change', [dict(owner='top'), dict(name='RD2'), dict(value=10.5), dict(reference=False)])
+def test_equal_dimension_count_does_not_hide_changes_to_saved_dimensions(change):
+    before = dict(owner='main', name='RD1', kind='diameter', reference=True, annotation_kind='', value=8.)
+    assert same_dimensions([before], [dict(before, value=8.00000000001)])
+    assert not same_dimensions([before], [dict(before, **change)])
 
 
 def test_native_hole_table_readback_counts_unique_non_header_tags_only():

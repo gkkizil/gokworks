@@ -124,6 +124,25 @@ def test_stock_bound_does_not_certify_mixed_size_or_ambiguous_groups():
     assert uniform_stock_floor(p) is None
 
 
+def test_proven_stock_polish_expires_without_a_timeout_and_extends_on_real_strip_gains():
+    p = project()
+    budget = for_project(p,0)
+    floor = uniform_stock_floor(p)
+    budget.arm_polish((1,1,10000.,6000.),floor,1,'Dengeli')
+    assert budget.polish_until is None
+    budget.arm_polish((0,1,10000.,6000.),floor,1,'Dengeli')
+    assert budget.polish_until==4
+    budget.note_polish_score((0,1,10000.,5999.99),2)
+    assert budget.polish_until==4
+    budget.note_polish_score((0,1,10000.,5800.),2)
+    assert budget.polish_until==5 and budget.allow_work(4)
+    assert not budget.allow_work(5) and budget.hard_deadline==45
+    p.options.seconds=6.
+    fixed = for_project(p,0)
+    fixed.arm_polish((0,1,10000.,5800.),floor,1,'Dengeli')
+    assert fixed.polish_until is None and fixed.deadline==6
+
+
 def test_large_material_areas_require_distinct_usable_plates_without_rectangle_assumptions():
     p=project(20);p.parts[0]=Part.create('Large',box(0,0,35,35),quantity=20)
     p.sheets[0].width=p.sheets[0].height=60

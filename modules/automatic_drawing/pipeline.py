@@ -1,15 +1,15 @@
 """Sequential, cancellable native drawing jobs on the existing JobManager worker."""
 
 from collections import deque
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from dataclasses import replace
 import logging
 from pathlib import Path
 import time
 
 from modules.cad_converter.api import ApiError, RestoreError
-from .models import (Cancelled, DrawingResult, Options, Source, STAGES, checkpoint, identity)
-from .outputs import ExistingOutput, OutputTransaction, check_file, fingerprint
+from .models import (Cancelled, DrawingResult, Options, OutputCheck, Source, STAGES, checkpoint, identity)
+from .outputs import ExistingOutput, OutputTransaction, check_file, fingerprint, verify_dxf, verify_pdf
 from .rules import CLASS_TITLES, recommendations, unique_sources
 from .layout import plan_drawing
 from .solidworks import Session, call, error_text
@@ -82,9 +82,25 @@ def _tree_problems(root):
     return problems
 
 
+def requested_checks(options: Options) -> dict[str, OutputCheck]:
+    return {kind: OutputCheck('UNVERIFIED')
+            for kind, requested in (('slddrw', True), ('pdf', options.pdf), ('dxf', options.dxf)) if requested}
+
+
+@contextmanager
+def output_step(result: DrawingResult, kind: str):
+    try:
+        yield
+    except Cancelled:
+        raise
+    except Exception as error:
+        result.output_checks[kind] = OutputCheck('FAIL', error_text(error))
+        raise
+
+
 def generate_one(session, source, options, events, stop, *, native_factory=NativeDrawing):
     """A mockable orchestration boundary; the production factory is native COM only."""
-    result = DrawingResult(source, api_revision=session.revision)
+    result = DrawingResult(source, api_revision=session.revision, output_checks=requested_checks(options))
     progress = Progress(result, events, stop)
     started = time.monotonic()
     model = native = None
@@ -124,7 +140,7 @@ def generate_one(session, source, options, events, stop, *, native_factory=Nativ
             plan = plans[0]
         with progress.phase(5):
             template = resolve_template(session, options)
-        with OutputTransaction(info, options) as transaction:
+        with OutputTransaction(info, options) as transaction, ExitStack() as cleanup:
             # Restore the source BEFORE committing a successful package/report.
             with session.configuration(model, configuration):
                 memory_stamp = session.memory_stamp(model)
@@ -132,6 +148,7 @@ def generate_one(session, source, options, events, stop, *, native_factory=Nativ
                     result.warn('memory_stamp', 'Kaynağın bellek güncelleme damgası okunamadı; '
                                 'işlem sırasında SolidWorks’te kaynak düzenlenmediğini kontrol edin.')
                 native = native_factory(session, info, options, result, stop)
+                cleanup.callback(native.close)
                 with progress.phase(6):
                     native.create(template, plan)
                 with progress.phase(7):
@@ -158,11 +175,13 @@ def generate_one(session, source, options, events, stop, *, native_factory=Nativ
                     for page in plans:
                         native.arrange_dimensions(page.name)
                         native.fit(page.name, include_dimensions=True)
+                        native.arrange_dimensions(page.name, align=False)
                 with progress.phase(11):
                     native.center_marks(plan.name)
                     flat_page(native, model)
                     bom_page(native)
-                    native.title_properties()
+                    native.title_properties(transaction.targets['slddrw'].stem)
+                    native.scale_labels()
                     for note in recommendations(info):
                         result.warn('engineering_review', note)
                 with progress.phase(12):
@@ -174,29 +193,44 @@ def generate_one(session, source, options, events, stop, *, native_factory=Nativ
                     if any(f.severity == 'FAIL' for f in findings):
                         raise ApiError('Teknik resim yapısal doğrulamayı geçemedi; çıktı yayımlanmadı.')
                 with progress.phase(14):
-                    native.save(transaction.staged['slddrw'], 'slddrw')
+                    with output_step(result, 'slddrw'):
+                        native.save(transaction.staged['slddrw'], 'slddrw')
                 with progress.phase(15):
                     for kind in ('pdf', 'dxf'):
                         if kind not in transaction.staged:
                             continue
                         checkpoint(stop)
                         if kind == 'dxf' and len(snapshots) != 1:
-                            result.warn('multipage_dxf', 'Çok paftalı resim DXF’e tek pafta olarak aktarılmadı. '
-                                        'Tüm paftalar SLDDRW / PDF içinde korundu.')
+                            detail = 'DXF aktarımı tek paftalı teknik resimleri destekler.'
+                            result.warn('multipage_dxf', detail)
+                            result.output_checks[kind] = OutputCheck('SKIPPED', detail)
                             transaction.discard(kind)
                             continue
-                        native.save(transaction.staged[kind], kind)
-                        check_file(transaction.staged[kind], kind)
+                        with output_step(result, kind):
+                            native.save(transaction.staged[kind], kind)
                 with progress.phase(16):
-                    native.close()
-                    check_file(transaction.staged['slddrw'], 'slddrw')
-                    reopened_findings, reread = native.verify_saved(transaction.staged['slddrw'], snapshots)
-                    # The saved/reopened geometry is the delivered evidence.
-                    result.findings = [f for f in result.findings if f not in findings]
-                    result.findings.extend(reopened_findings)
-                    result.sheets = reread
-                    if any(f.severity == 'FAIL' for f in reopened_findings):
-                        raise ApiError('Kaydedilen SLDDRW yeniden açılıp doğrulanamadı.')
+                    with output_step(result, 'slddrw'):
+                        native.close()
+                        cleanup.pop_all()
+                        check_file(transaction.staged['slddrw'], 'slddrw')
+                        reopened_findings, reread = native.verify_saved(transaction.staged['slddrw'], snapshots)
+                        result.findings = [f for f in result.findings if f not in findings]
+                        result.findings.extend(reopened_findings)
+                        result.sheets = reread
+                        if (not reread or any(not sheet.get('views') for sheet in reread)
+                                or any(f.severity == 'FAIL' for f in reopened_findings)):
+                            raise ApiError('Kaydedilen SLDDRW yeniden açılıp doğrulanamadı.')
+                        result.output_checks['slddrw'] = OutputCheck('VERIFIED', evidence=dict(
+                            sheets=len(reread), views=sum(len(sheet['views']) for sheet in reread),
+                            dimensions=sum(len(sheet['dimensions']) for sheet in reread)))
+                    if 'pdf' in transaction.staged:
+                        with output_step(result, 'pdf'):
+                            evidence = verify_pdf(transaction.staged['pdf'], reread, stop)
+                            result.output_checks['pdf'] = OutputCheck('VERIFIED', evidence=evidence)
+                    if 'dxf' in transaction.staged:
+                        with output_step(result, 'dxf'):
+                            evidence = verify_dxf(transaction.staged['dxf'], reread[0], stop)
+                            result.output_checks['dxf'] = OutputCheck('VERIFIED', evidence=evidence)
                 # Flat-pattern creation may switch the native model configuration;
                 # its read-only file/configuration checks remain mandatory.
                 if not result.measurements.get('flat_pattern') and memory_stamp is not None:
@@ -204,19 +238,23 @@ def generate_one(session, source, options, events, stop, *, native_factory=Nativ
                         raise ApiError('Kaynak modelin bellekteki geometrisi işlem sırasında değişti; çıktı yayımlanmadı.')
             if fingerprint(source.path) != stamp:
                 raise ApiError('Kaynak dosya işlem sırasında değişti; çıktı paketi yayımlanmadı.')
+            # Drop the STA's source pointer before asking SolidWorks to close
+            # its owned source window and reactivate the previous document.
+            model = None
             with progress.phase(17):
                 session.restore_before_publish(source)
                 result.classify()
                 result.elapsed_s = time.monotonic()-started
-                result.outputs = {k: str(v) for k, v in transaction.targets.items()}
                 # Include the final completed phase in the persisted ledger.
-                persisted = replace(result, completed_stages=[*result.completed_stages, STAGES[17]])
+                persisted = replace(result, outputs={k: str(v) for k, v in transaction.targets.items()},
+                                    completed_stages=[*result.completed_stages, STAGES[17]])
                 transaction.write_report(persisted)
                 result.outputs = transaction.commit()
         return result
     except ExistingOutput as error:
         result.status = 'SKIPPED'
         result.warn('existing_output', str(error))
+        result.output_checks = {kind: OutputCheck('SKIPPED', str(error)) for kind in result.output_checks}
         return result
     except Cancelled:
         result.status = 'CANCELLED'
@@ -232,13 +270,6 @@ def generate_one(session, source, options, events, stop, *, native_factory=Nativ
             result.measurements['stop_batch'] = True
         return result
     finally:
-        if native is not None:
-            try:
-                native.close()
-            except Exception as error:
-                result.fail('cleanup', 'Oluşturulan teknik resim kapatılamadı: '+str(error))
-                result.status = 'FAIL'
-                result.measurements['stop_batch'] = True
         result.elapsed_s = time.monotonic()-started
         model = native = None
 
@@ -305,7 +336,7 @@ def generate(sources, options, events, stop, *, session_factory=Session, native_
         events.put(('drawing_notice', 'SolidWorks oturum hatası: '+error_text(error)))
         if not results:
             for source in sources:
-                result = DrawingResult(source)
+                result = DrawingResult(source, output_checks=requested_checks(options))
                 result.fail('session', str(error))
                 results.append(result)
                 events.put(('drawing_result', result))

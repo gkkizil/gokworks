@@ -1,0 +1,18 @@
+Hershey Roman Simplex, rowmans.jhf
+
+The Hershey Fonts were originally created by Dr. A. V. Hershey while working
+at the U. S. National Bureau of Standards.
+
+The format of the Font data in this distribution was originally created by
+James Hurt, Cognition, Inc., 900 Technology Park Drive, Billerica,
+MA 01821 (mit-eddie!ci-dandelion!hurt).
+
+The original distribution allows commercial and other use with the above
+acknowledgements and with no conversion to the U.S. NTIS font data format.
+GOKWORKS distributes the JHF data unchanged.
+
+Sources:
+https://github.com/kamalmostafa/hershey-fonts/blob/1356bf2f83d380fcef68c887e88675eb9d445d86/hershey-fonts/rowmans.jhf
+https://github.com/kamalmostafa/hershey-fonts/blob/1356bf2f83d380fcef68c887e88675eb9d445d86/hershey-fonts/hershey.txt
+
+SHA-256: 8718fb129c0f6bce89c84fe41bc467e39534d215a6f7c3220cc5789a8a7d8618

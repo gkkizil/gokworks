@@ -260,6 +260,7 @@ def native_flat_case(case, *, ignore_body_filter=False, new_config=False, wrong_
     native = case.native
     native.info, native.session = info, c.session
     c.session.constants['swAttachAnnotationOption_Sheet'] = 0
+    c.session.constants['swMM'] = case.constants['swMM']
     c.session.constants.update(swAutodimEntitiesAll=1, swAutodimSchemeBaseline=1, swAutodimHorizontalPlacementAbove=1,
                                swAutodimVerticalPlacementRight=2)
     # Recorded on SolidWorks 2025 SP5: AutoDimension on a flat view returns 1 (BadOptionValue)

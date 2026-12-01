@@ -519,12 +519,15 @@ class Session(ReadSession):
         return [folder for folder in dict.fromkeys(found) if Path(folder).is_dir()]
 
     def standard_sheet_format(self, paper, template=''):
-        """The installed ISO sheet format of a standard paper ('a3 - iso.slddrt'), or ''."""
+        """The installed sheet format matching the planned landscape paper, or ''."""
         from .models import PAPERS
         if paper not in PAPERS:
             return ''
+        # The installed A4 ISO format is portrait. Applying it to an A4 landscape
+        # sheet can rotate the sheet or leave the frame in the wrong orientation.
+        filename = 'a4 - landscape.slddrt' if paper == 'A4' else f'{paper.casefold()} - iso.slddrt'
         for folder in self.sheet_format_folders(template):
-            path = Path(folder, f'{paper.casefold()} - iso.slddrt')
+            path = Path(folder, filename)
             if path.is_file():
                 return str(path)
         return ''
@@ -551,9 +554,20 @@ class Session(ReadSession):
         if not title:
             raise RestoreError('Oluşturulan teknik resmin başlığı okunamadı.')
         path = str(call(model, 'GetPathName') or '')
-        call(self.app, 'CloseDoc', title)
-        remaining = call(self.app, 'GetOpenDocumentByName', path or title)
-        if remaining is not None:
+        if path:
+            call(self.app, 'CloseDoc', path)
+            remaining = call(self.app, 'GetOpenDocumentByName', path) is not None
+        else:
+            # The unsaved drawing's window title may include its sheet name.
+            # SolidWorks' empty-name close is safe only for that exact active drawing.
+            active = as_interface(get(self.app, 'ActiveDoc'), MODEL_IID)
+            is_active = (active is not None and not call(active, 'GetPathName')
+                         and call(active, 'GetTitle') == title)
+            call(self.app, 'CloseDoc', '' if is_active else title)
+            remaining = any(not call(doc, 'GetPathName') and call(doc, 'GetTitle') == title
+                            for item in values(call(self.app, 'GetDocuments'))
+                            if (doc := as_interface(item, MODEL_IID)) is not None)
+        if remaining:
             raise RestoreError('SolidWorks oluşturulan teknik resmi kapatmadı; kaynak belgeleri kapatılmadı.')
         self.created = [item for item in self.created if item is not model]
 
@@ -569,11 +583,41 @@ class Session(ReadSession):
             if previous is None:
                 raise RestoreError('Önceki aktif belge bulunamadı.')
             self.activate(as_interface(previous, MODEL_IID))
-            active = as_interface(get(self.app, 'ActiveDoc'), MODEL_IID)
-            if active is None or identity(call(active, 'GetPathName') or call(active, 'GetTitle')) != identity(self.previous):
-                raise RestoreError('Önceki aktif belgenin kimliği doğrulanamadı.')
+            # ActivateDoc3 can return the requested model before its window is
+            # available as ActiveDoc. Allow SolidWorks to finish the switch.
+            for delay in (0., .03, .07, .15, .25):
+                if delay:
+                    self.pythoncom.PumpWaitingMessages()
+                    time.sleep(delay)
+                active = as_interface(get(self.app, 'ActiveDoc'), MODEL_IID)
+                if active is not None and identity(call(active, 'GetPathName') or call(active, 'GetTitle')) == identity(self.previous):
+                    return
+            raise RestoreError('Önceki aktif belgenin kimliği doğrulanamadı.')
         except Exception as error:
             raise RestoreError('Yayın öncesi SolidWorks belge durumu geri yüklenemedi.') from error
+
+    @contextmanager
+    def dxf_sheet_scale(self):
+        """Disable 1:1 model-scale adjustment only during the drawing export."""
+        self.assert_thread()
+        key = self.c('swDxfOutputNoScale')
+        original = call(self.app, 'GetUserPreferenceIntegerValue', key)
+        if original == 0:
+            yield
+            return
+        try:
+            if (call(self.app, 'SetUserPreferenceIntegerValue', key, 0) is not True
+                    or call(self.app, 'GetUserPreferenceIntegerValue', key) != 0):
+                raise ApiError('DXF pafta ölçeği SolidWorks’te ayarlanamadı.')
+            yield
+        finally:
+            try:
+                if call(self.app, 'GetUserPreferenceIntegerValue', key) != original:
+                    if (call(self.app, 'SetUserPreferenceIntegerValue', key, original) is not True
+                            or call(self.app, 'GetUserPreferenceIntegerValue', key) != original):
+                        raise ApiError('DXF ölçek ayarı geri alınamadı.')
+            except Exception as error:
+                raise RestoreError('SolidWorks DXF ölçek ayarı geri yüklenemedi.') from error
 
     def open_drawing(self, path):
         self.assert_thread()

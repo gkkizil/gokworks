@@ -5,6 +5,7 @@ import inspect
 from pathlib import Path
 import subprocess
 import sys
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
@@ -63,6 +64,7 @@ def test_windows_builder_copies_resources_to_their_actual_runtime_locations(mode
     with patch.object(builder.sys,'platform','win32'),patch.object(builder.sys,'argv',argv), \
          patch.object(builder,'collect_licenses'),patch.object(builder.subprocess,'run',side_effect=capture), \
          patch.object(builder,'fetch_libredwg',return_value=ROOT/'packaging/vendor/libredwg'), \
+         patch.dict(sys.modules, {'fetch_packingsolver': SimpleNamespace(fetch_packingsolver=lambda: None)}), \
          patch.object(builder,'verify_libredwg'):
         with pytest.raises(CapturedBuild):builder.main()
     command=calls[0]

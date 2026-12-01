@@ -11,6 +11,7 @@ import pytest
 from modules.cad_converter.api import ApiError, RestoreError
 from modules.automatic_drawing import pipeline
 from modules.automatic_drawing.models import ModelInfo, Options, Source, STAGES
+from .test_outputs import TEST_VIEW, write_test_pdf
 
 
 class Sink:
@@ -73,12 +74,18 @@ class FakeNative:
     fail_reopen = False
     cancel_at_save = False
     change_memory = False
+    broken_pdf = False
+    missing_views = False
+    multipage = False
 
     def __init__(self, session, info, options, result, stop):
         self.session, self.info, self.result, self.stop = session, info, result, stop
         self.options = options
         self.closed = False
-        self.snapshots = [{'name': 'FAKE offline sheet'}]
+        self.snapshots = [dict(name='FAKE offline sheet', width_mm=420., height_mm=297.,
+                               views=[dict(name='Ana', outline=TEST_VIEW)], dimensions=[])]
+        if self.multipage:
+            self.snapshots.append(dict(self.snapshots[0], name='FAKE second sheet'))
     def create(self, template, plan):
         if Path(self.info.source.path).stem == 'bad':
             raise ApiError('simulated document creation failure')
@@ -88,9 +95,10 @@ class FakeNative:
     def import_dimensions(self, *args): pass
     def dimensions(self, *args): return []
     def geometry_dimensions(self, *args): pass
-    def arrange_dimensions(self, *args): pass
+    def arrange_dimensions(self, *args, **kwargs): pass
     def center_marks(self, *args): pass
-    def title_properties(self): pass
+    def title_properties(self, published_stem): pass
+    def scale_labels(self): pass
     def rebuild(self): pass
     def validate(self): return [], self.snapshots
     def close(self): self.closed = True
@@ -98,8 +106,10 @@ class FakeNative:
     def save(self, path, kind):
         if kind == 'slddrw':
             Path(path).write_bytes(bytes.fromhex('d0cf11e0a1b11ae1')+b'FAKE NOT A SOLIDWORKS DRAWING'*8)
-        else:
+        elif self.broken_pdf:
             Path(path).write_bytes(b'%PDF-1.7\nFAKE PDF NOT RENDERABLE\n%%EOF\n')
+        else:
+            write_test_pdf(path, pages=len(self.snapshots))
         if self.cancel_at_save:
             self.stop.set()
 
@@ -112,15 +122,18 @@ class FakeNative:
             Path(self.info.source.path).write_bytes(b'externally modified source')
         if self.change_memory:
             self.session.models[self.info.source.path].update_stamp = 2
+        if self.missing_views:
+            return [], [dict(snapshots[0], views=[])]
         return [], snapshots
 
 
 @pytest.fixture
-def setup(tmp_path, monkeypatch):
+def setup(tmp_path, monkeypatch, qapp):
     template = tmp_path/'test.drwdot'; template.write_bytes(b'FAKE template')
     options = Options(template=str(template), output_dir=str(tmp_path/'out'), model_dimensions=False,
                       geometry_dimensions=False, center_marks=False, flat_pattern=False, bom=False)
-    for name in ('change_source', 'fail_reopen', 'cancel_at_save', 'change_memory'):
+    for name in ('change_source', 'fail_reopen', 'cancel_at_save', 'change_memory', 'broken_pdf', 'missing_views',
+                 'multipage'):
         monkeypatch.setattr(FakeNative, name, False)
     monkeypatch.setattr(FakeNative, 'calls', [])
     return options, template
@@ -148,6 +161,8 @@ def test_twenty_documents_isolate_one_failure_keep_sources_and_finish_actual_pha
             report = json.loads(Path(result.outputs['report']).read_text(encoding='utf-8'))
             assert report['completed_stages'] == list(STAGES)
             assert report['api_revision'].startswith('FAKE')
+            assert set(report['output_checks']) == {'slddrw', 'pdf'}
+            assert all(check['status'] == 'VERIFIED' for check in report['output_checks'].values())
         else:
             assert not result.outputs and result.stage == STAGES[6]
     assert {s.path: Path(s.path).read_bytes() for s in sources} == original
@@ -163,6 +178,43 @@ def test_failed_native_reopen_prevents_publication_even_with_existing_staged_fil
         session_factory=lambda: FakeSession(template), native_factory=FakeNative)[0]
     assert result.status == 'FAIL' and not result.outputs and result.stage == STAGES[16]
     assert list((tmp_path/'out').iterdir()) == []
+
+
+@pytest.mark.parametrize('failure, kind', [('broken_pdf', 'pdf'), ('missing_views', 'slddrw')])
+def test_missing_output_evidence_rolls_back_the_drawing_package(tmp_path, setup, monkeypatch, failure, kind):
+    options, template = setup
+    monkeypatch.setattr(FakeNative, failure, True)
+    result = pipeline.generate([source(tmp_path, 'part')], options, Sink(), Event(),
+        session_factory=lambda: FakeSession(template), native_factory=FakeNative)[0]
+    assert result.status == 'FAIL' and result.output_checks[kind].status == 'FAIL'
+    assert not result.outputs and list((tmp_path/'out').iterdir()) == []
+
+
+def test_output_race_does_not_report_another_process_file_as_published(tmp_path, setup, monkeypatch):
+    options, template = setup
+    original = pipeline.OutputTransaction.write_report
+
+    def write_and_race(transaction, result):
+        original(transaction, result)
+        transaction.targets['slddrw'].write_bytes(b'another job owns this file')
+
+    monkeypatch.setattr(pipeline.OutputTransaction, 'write_report', write_and_race)
+    result = pipeline.generate([source(tmp_path, 'part')], options, Sink(), Event(),
+        session_factory=lambda: FakeSession(template), native_factory=FakeNative)[0]
+    assert result.status == 'SKIPPED' and not result.outputs
+    assert all(check.status == 'SKIPPED' for check in result.output_checks.values())
+    remaining, = (tmp_path/'out').iterdir()
+    assert remaining.read_bytes() == b'another job owns this file'
+
+
+def test_multisheet_dxf_request_is_explicitly_skipped_with_verified_other_outputs(tmp_path, setup, monkeypatch):
+    options, template = setup
+    monkeypatch.setattr(FakeNative, 'multipage', True)
+    result = pipeline.generate([source(tmp_path, 'part')], replace(options, dxf=True), Sink(), Event(),
+        session_factory=lambda: FakeSession(template), native_factory=FakeNative)[0]
+    assert result.status == 'WARNING' and result.output_checks['dxf'].status == 'SKIPPED'
+    assert result.output_checks['pdf'].evidence['page_count'] == 2
+    assert set(result.outputs) == {'slddrw', 'pdf', 'report'}
 
 
 def test_active_document_restore_failure_prevents_publication(tmp_path, setup, monkeypatch):

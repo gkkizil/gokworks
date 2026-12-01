@@ -1,12 +1,14 @@
 """Millimetre-only domain model, independent of Qt and SolidWorks."""
 
-from dataclasses import dataclass, field, asdict
+from dataclasses import dataclass, field, asdict, replace
 import hashlib
 import json
 import math
 import uuid
 
-from shapely.geometry import shape, mapping
+from shapely import affinity
+from shapely.errors import GEOSException
+from shapely.geometry import box, shape, mapping
 
 
 def uid():
@@ -39,6 +41,16 @@ class Material:
 
 
 @dataclass
+class Marking:
+    text: str = '{parca}'
+    height: float = 4.0
+    clearance: float = 1.0
+    angle: float = 0.0
+    x: float | None = None
+    y: float | None = None
+
+
+@dataclass
 class Part:
     id: str
     code: str
@@ -56,6 +68,8 @@ class Part:
     notes: list[str] = field(default_factory=list)
     grain_locked: bool = False
     endpoint_error: float = 0
+    marking: Marking | None = None
+    source_marking: dict | None = None
 
     @property
     def polygon(self):
@@ -68,6 +82,10 @@ class Part:
     @property
     def geometry_error(self):
         return self.curve_tolerance+self.endpoint_error
+
+    @property
+    def has_marking(self):
+        return self.marking is not None or self.source_marking is not None
 
     @classmethod
     def create(cls, code, polygon, material='S235JR', thickness=2, **kwargs):
@@ -86,6 +104,23 @@ class Sheet:
     price_kg: float = 0
     price_sheet: float = 0
     pricing: str = 'kg'
+    geometry: dict | None = None
+    geometry_error: float = 0.
+
+    @property
+    def polygon(self):
+        return box(0,0,self.width,self.height) if self.geometry is None else shape(self.geometry)
+
+    @property
+    def area(self):
+        return self.width*self.height if self.geometry is None else self.polygon.area
+
+    def with_outline(self, polygon, *, geometry_error=0.):
+        if polygon.geom_type!='Polygon' or polygon.is_empty or not polygon.is_valid or polygon.has_z:
+            raise ValueError('Artık sac için tek bir kapalı dış kontur ve varsa iç boşluklar gerekli.')
+        x0,y0,x1,y1 = polygon.bounds
+        normalized = affinity.translate(polygon,-x0,-y0)
+        return replace(self,width=x1-x0,height=y1-y0,geometry=mapping(normalized),geometry_error=geometry_error)
 
 
 @dataclass
@@ -135,6 +170,7 @@ class Result:
     timestamp: str
     stopped: bool = False
     timed_out: bool = False
+    production_id: str | None = None
 
 
 @dataclass
@@ -146,8 +182,21 @@ class Project:
     options: Options = field(default_factory=Options)
     operations: Operations = field(default_factory=Operations)
 
-    def fingerprint(self):
+    def to_data(self):
         data = asdict(self)
+        for part in data['parts']:
+            for key in ('marking','source_marking'):
+                if part[key] is None:
+                    part.pop(key)
+        for sheet in data['sheets']:
+            if sheet['geometry'] is None:
+                sheet.pop('geometry')
+            if not sheet['geometry_error']:
+                sheet.pop('geometry_error')
+        return data
+
+    def fingerprint(self):
+        data = self.to_data()
         # Preserve hashes of existing version-1 projects and their verified results.
         if self.options.engine == 'GOKWORKS NFP': data['options'].pop('engine')
         return hashlib.sha256(json.dumps(data, ensure_ascii=False, sort_keys=True,
@@ -155,11 +204,11 @@ class Project:
 
     def placement_fingerprint(self):
         """Costs, labels and densities do not change where contours may be placed."""
-        data = asdict(self)
+        data = self.to_data()
         if self.options.engine == 'GOKWORKS NFP': data['options'].pop('engine')
         data.pop('name'); data.pop('operations'); data['materials'] = [m.id for m in self.materials]
         for part in data['parts']:
-            for key in ('code','description','notes','source','source_sha256','source_unit'):
+            for key in ('code','description','notes','source','source_sha256','source_unit','marking','source_marking'):
                 part.pop(key,None)
         for sheet in data['sheets']:
             for key in ('name','price_kg','price_sheet','pricing'):
@@ -204,6 +253,12 @@ class Project:
             number(p.endpoint_error,'Uç birleştirme hata payı')
             if not math.isfinite(p.geometry_error):
                 raise ValueError(p.code + ': toplam kontur hata payı hesaplama aralığını aşıyor.')
+            if p.marking is not None:
+                from .marking import validate_settings
+                validate_settings(p.marking)
+            if p.source_marking is not None:
+                from .marking import source_strokes
+                source_strokes(p)
         if sum(p.quantity for p in self.parts) > 10000:
             raise ValueError('Bir projede en fazla 10000 parça örneği desteklenir.')
         for s in self.sheets:
@@ -213,6 +268,21 @@ class Project:
                 number(getattr(s, name), 'Sac ölçüsü', positive=True)
             if not math.isfinite(s.width*s.height):
                 raise ValueError('Sac alanı hesaplama aralığını aşıyor.')
+            if type(s.geometry_error) not in (float,int):
+                raise ValueError('Sac konturu hata payı sayı olmalı.')
+            number(s.geometry_error,'Sac konturu hata payı')
+            if s.geometry is not None:
+                try:
+                    outline = s.polygon
+                except (TypeError,ValueError,AttributeError,IndexError,KeyError,GEOSException) as error:
+                    raise ValueError(s.name+': artık sac konturu okunamadı.') from error
+                if (outline.geom_type!='Polygon' or outline.has_z or outline.is_empty or not outline.is_valid
+                        or not math.isfinite(outline.area) or outline.area<=0
+                        or any(not math.isclose(v,expected,rel_tol=0,abs_tol=1e-7)
+                               for v,expected in zip(outline.bounds,(0,0,s.width,s.height)))):
+                    raise ValueError(s.name+': artık sac konturu veya zarf ölçüsü geçersiz.')
+            elif s.geometry_error:
+                raise ValueError(s.name+': kontur hata payı için bir artık sac konturu gerekli.')
             integer(s.stock, 'Stok adedi', minimum=0)
             number(s.price_kg, 'TL/kg'); number(s.price_sheet, 'TL/levha')
             if s.pricing not in ('kg', 'sheet'):

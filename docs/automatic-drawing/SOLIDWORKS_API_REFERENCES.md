@@ -1,5 +1,44 @@
 # SolidWorks API sözleşmeleri ve doğrulama kaydı
 
+## 30 Kasım 2026 pazar ve standart incelemesi
+
+| Ürün veya depo | İncelenen davranış ve GOKWORKS karşılığı |
+|---|---|
+| SOLIDWORKS 2025 ve 2026 | Pafta izdüşümü, ana görünüş ve bağlı izdüşümler üzerinden tanımlanıyor. DXF dışa aktarımında pafta ölçeği ve 1:1 geometri seçenekleri var. GOKWORKS, pafta ölçeğinde mm cinsinden teknik resim DXF’i yayımlıyor. [İzdüşüm](https://help.solidworks.com/2025/english/SolidWorks/sldworks/c_first_angle_and_third_angle_projection.htm?format=P&value=) · [Çizim oluşturma](https://help.solidworks.com/2026/english/swtutorialonline/t_Creating_Drawing_from_Dimensioned_Part.htm?id=8.1.5) · [DXF/DWG ayarları](https://help.solidworks.com/2025/english/SolidWorks/sldworks/HIDD_EXPORT_OPTION_DXF.htm?id=4.26.4.5) |
+| Autodesk Inventor 2026 | Pafta ve model boyutuna göre başlangıç ölçeği seçiliyor. Bağlı görünüşler ana görünüşü izliyor. Görünüşe uygun model ölçüsü paftada bir kez kullanılıyor. GOKWORKS, geometrik çap eklemeden önce aynı deliğe bağlı mevcut ölçüyü arıyor. [Görünüş stilleri](https://help.autodesk.com/cloudhelp/2026/ENU/Inventor-Help/files/GUID-D0BD2CE8-0FC8-47FC-9C6B-77E453092C0B.htm) · [Model ölçüleri](https://help.autodesk.com/cloudhelp/2026/ENU/Inventor-Help/files/GUID-C1DBAFF2-52C6-4E86-9E44-F124BF7AAC41.htm) · [Şablonlar](https://help.autodesk.com/cloudhelp/2026/ENU/Inventor-Help/files/GUID-6450DA22-2432-4C40-B9D0-16EB44B340A5.htm) |
+| FreeCAD TechDraw, LGPL-2.1-or-later | İzdüşüm grubu ana görünüşe bağlanıyor, paftanın izdüşüm ayarını devralabiliyor ve görünüş aralıklarını ayrı tutuyor. Ölçü değeri hesaplanırken pafta ölçeği geri alınıyor. [İzdüşüm grubu](https://github.com/FreeCAD/FreeCAD/blob/e8ae83ac2f36d568d1335ba9a9ffada961142a2f/src/Mod/TechDraw/App/DrawProjGroup.cpp) · [Ölçü kaynağı](https://github.com/FreeCAD/FreeCAD/blob/main/src/Mod/TechDraw/App/DrawViewDimension.cpp) |
+| xCAD, MIT | `SwSheet` pafta türünü, ölçülerini ve ölçeğini ayrı okuyor. GOKWORKS de geçerli pafta boyutunu API sonucu üzerinden tekrar ölçüyor. [SwSheet](https://github.com/xarial/xcad/blob/f9feb293f74576a6a5dbb3ffcca99502e0a257ed/src/SolidWorks/Documents/SwSheet.cs) · [Lisans](https://github.com/xarial/xcad/blob/f9feb293f74576a6a5dbb3ffcca99502e0a257ed/docs/_legal/license.md) |
+| STEP2PDF ve Draftwright | STEP2PDF A4 yatay şablonunda izdüşüm grubuna ve antete yer ayırıyor. Draftwright ölçek, pafta ve kullanıcı tarafından eklenen mühendislik bilgilerinin ayrı temsilini gösteriyor. STEP2PDF ağacında açık bir lisans dosyası bulunamadı. Draftwright AGPL-3.0 veya ayrı ticari lisansla sunuluyor. [STEP2PDF kaynak dosyası](https://github.com/maowiz/step2pdf/blob/f9f3d06b341b0e305e2a6f8016b63819a97cdf18/src/drawing.py) · [Draftwright veri modeli](https://github.com/pzfreo/draftwright/blob/cddb6f0417a16468782421e6a880c4b1e3865b18/docs/model.md) · [Draftwright lisansı](https://github.com/pzfreo/draftwright/blob/main/LICENSE) |
+
+Depolardan davranış ve API kullanımı incelendi. Ürün kodu, çizim şablonu veya
+örnek varlık aktarılmadı. Ticari ürünlerin resmî yardım sayfalarındaki kullanıcı
+ve API davranışları esas alındı.
+
+| Standart | Uygulanan ve denetlenen davranış |
+|---|---|
+| ISO 128-1:2020 ve ISO 128-2/-3:2022 | Ana görünüş, izdüşüm, uygun geometride kesit ve detay. Varsayılan çizgi türü ve kalınlıkları SolidWorks belge şablonundan gelir. Özel çizgi eşleşmeleri ayrıca incelenir. [128-1](https://www.iso.org/standard/65296.html) · [128-2](https://www.iso.org/standard/83355.html) · [128-3](https://www.iso.org/standard/83356.html) |
+| ISO 129-1:2018 ve Amd 1:2020 | Model ölçülerinin kimliği ve nominal değeri kayıttan sonra doğrulanır. Aynı deliğe ikinci çap eklenmez. Geometrik referans ölçüsünden tolerans çıkarılmaz. [129-1](https://www.iso.org/standard/64007.html) · [Amd 1](https://www.iso.org/standard/75971.html) |
+| ISO 5455:1979 | Otomatik seçim tavsiye edilen oranların bir alt kümesini kullanır. Manuel oranlar ve kullanıcı ölçek listeleri kullanılabilir. Paftadan farklı ölçekli izometri etiketlenir ve yeniden açıldığında ölçeği okunur. [ISO kataloğu](https://www.iso.org/standard/11500.html) · [SIST önizlemesi](https://cdn.standards.iteh.ai/samples/17994/e98a395b99e6409da2f99173fe268cc8/SIST-EN-ISO-5455-1998.pdf) |
+| ISO 5456-2:1996 | Birinci ve üçüncü açı seçimi, paftadaki ayar, izdüşümün ana görünüşle ilişkisi ve yerleştiği taraf doğrulanır. Antetteki grafik izdüşüm sembolü kullanılan pafta biçimine bağlıdır. [5456-2](https://www.iso.org/standard/11502.html) |
+| ISO 5457:1999 ve Amd 1:2010 | A serisinin pafta boyutu ve yatay A4 seçeneği uygulanır. PDF fiziksel sayfa boyutu yeniden açılan paftayla ölçülür. Firma paftasının antet ve kenar çizgileri görsel olarak incelenir. [5457](https://www.iso.org/standard/29017.html) · [Amd 1](https://www.iso.org/standard/46218.html) · [DIN açıklaması](https://www.dinmedia.de/en/standard/din-en-iso-5457/278410251) |
+| ISO 7200:2004 ve ISO 1101:2017 | Antet alanları şablondan ve modelin kayıtlı özelliklerinden gelir. Revizyon, malzeme ve hazırlayan eksikse rapora yazılır. Geometriye bakarak geometrik tolerans, datum ya da yüzey gereksinimi atanmaz. [7200](https://www.iso.org/standard/35446.html) · [1101](https://www.iso.org/standard/66777.html) |
+
+ISO kataloğu, erişilebilen önizlemeler ve yayıncıların kapsam açıklamaları
+incelendi. Tam normatif metni erişilemeyen hükümler ile kullanıcı şablonlarına
+bağlı bütünleşik uygunluk, yapısal doğrulamanın kapsamı dışındadır.
+
+DXF doğrulaması için `GetPolylines7` çıkış dizisinin XY noktaları
+`GetXform` ile pafta koordinatlarına taşınır. Dışa aktarılan çizgi, yay ve
+eğri sınırları bu ölçülerle karşılaştırılır. PDF sayfaları QtPdf ile açılır
+ve native görünüş alanlarında çizim izi aranır. Antette dosya adına bağlı
+notlar, yayımlanacak SLDDRW adıyla çözümlenir. Hazır antetteki metin alanı
+`INote.GetExtent` ile ölçülür. Görünmez belgede bu çağrı kullanılamadığında
+görüntü verisinin genişliği veya muhafazakâr tahmini kullanılır.
+[Görünüş çizgileri](https://help.solidworks.com/2023/english/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.IView~GetPolylines7.html) ·
+[Pafta dönüşümü](https://help.solidworks.com/2022/English/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.IView~GetXform.html) ·
+[Antet notu bağlantısı](https://help.solidworks.com/2025/english/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.INote~PropertyLinkedText.html) ·
+[Antet notunun pafta sınırı](https://help.solidworks.com/2025/English/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.INote~GetExtent.html)
+
 15 Kasım 2026. Uygulama yalnız kurulu SolidWorks COM API’sini kullanır.
 Enum değerleri çalışan kurulumun swconst tür kitaplığından okunur.
 Drawing ve ModelDoc2 dual arayüzleri açıkça ayrılır; ITableAnnotation
@@ -39,6 +78,7 @@ bilgisini rapora yazar; bulunmayan enum / metot sessizce tahmin edilmez.
 | NewSheet4 | 16 argüman; SetupSheet6’daki RemoveModifiedNotes argümanı burada yok |
 | GetProperties2 | Pafta genişlik / yükseklik indeksleri 5 / 6; ölçek 2 / 3; izdüşüm 4 |
 | SetScale | Sayfa oranı; annotation position ölçeklenebilir, metin yüksekliği küçültülmez |
+| IView.ScaleRatio / UseParentScale | SolidWorks 2025 SP5'te pafta ölçeği değiştikten sonra detay etiketinde eski oran kalabilir. Detayın bağımsız mutlak oranı yeniden uygulanır ve görünüş tekrar oluşturulur. [Ölçek oranı](https://help.solidworks.com/2024/english/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.IView~ScaleRatio.html) |
 | CreateDrawViewFromModelView3 | Kaynak dosya, standart model yönü, üç metre koordinatı |
 | CreateUnfoldedViewAt3 | Seçili parent görünüş; dört argüman; bağımsız kopya görünüş kullanılmaz |
 | IView.GetOutline | Gerçek sheet-space sınırlar; metre → mm dönüşümü |

@@ -47,6 +47,33 @@ def test_real_import_nest_invalidate_and_source_preserved(window,qtbot,tmp_path)
     assert 'yeniden' in page.status_text
 
 
+def test_marking_editor_updates_a_verified_layout_without_running_nesting_again(window,qtbot,tmp_path,monkeypatch):
+    from copy import deepcopy
+    from modules.nesting.validation import validate_result
+
+    page = load_parts(window,qtbot,tmp_path)
+    page.form.set_value('quality','Hızlı'); page.start_nest()
+    qtbot.waitUntil(lambda:not window.jobs.busy,timeout=8000)
+    before = deepcopy(page.result)
+    assert before and page.marking_action.isEnabled()
+
+    def apply_marking(dialog):
+        dialog.form.set_value('enabled', True)
+        dialog.form.set_value('text', 'İŞ-{sira}')
+        dialog.form.set_value('height', '3')
+        dialog.submit()
+        return dialog.result()
+
+    monkeypatch.setattr(Editor,'exec',apply_marking)
+    page.marking_action.trigger()
+
+    assert page.project.parts[0].marking.text == 'İŞ-{sira}'
+    assert page.result.placements == before.placements and page.result.digest != before.digest
+    assert validate_result(page.project,page.result)
+    assert any('Markalama: İŞ-1' in item.toolTip() for item in page.canvas.scene().items())
+    assert not window.jobs.busy and page.dxf_button.isEnabled()
+
+
 def test_steps_and_result_stay_accessible_without_clipping_after_resize_and_themes(window,qtbot,tmp_path):
     page = load_parts(window,qtbot,tmp_path)
     page.form.set_value('quality','Hızlı'); page.start_nest()
