@@ -13,6 +13,7 @@
 | `gardeyn4_c`, `gardeyn7_c` | 80 ve 160 parçalı serbest dönüş işlerinin aynı levha düzeninde çözülmesi |
 | `gardeyn_mixed_c` | 240 parçanın S235JR ve AISI 304 stoklarında tek iş süresi içinde çözülmesi |
 | `gardeyn4_variable_stock`, `gardeyn7_variable_stock` | 80 ve 160 düzensiz parçanın üç farklı ölçüdeki sınırlı stokla çözülmesi |
+| `gardeyn4_variable_stock_stainless`, `gardeyn_mixed_variable_stock` | Farklı malzeme ve kalınlıkta 90 ve 240 parçanın sınırlı stokla tek işte çözülmesi |
 | `2d-irregular-remnant-with-void` | Dört parçanın delikli, L biçimli artık levhaya yerleşmesi |
 
 Program konturları orantılı olarak en çok 1.500 mm şerit yüksekliğine ölçekler ve genişliği yüksekliğin iki katı olan levhalar kullanır. Bu fiziksel levha uyarlamasında 10 mm kenar payı, 3 mm parça aralığı ve 0,2 mm kerf kullanılır. Verilerin SHA-256 değerleri çıktı dosyasına yazılır. JSON dosyaları bu revizyondan alınabilir. [ESICUP Gardeyn verileri](https://github.com/ESICUP/datasets/tree/9131270c2ca7db6b40782cd286097c5dddda5d6a/2d_irregular/gardeyn)
@@ -25,6 +26,7 @@ python packaging/benchmark_nesting.py --baseline ../gokworks-nesting-1.15-final 
 python packaging/benchmark_nesting.py --baseline ../gokworks-nesting-1.16-release --cases variable-stock --seconds 8 --repeat 3 --output nesting-variable-stock.json
 python packaging/benchmark_nesting.py --baseline ../gokworks-nesting-1.17-release --datasets ../gokworks-nesting-public --cases gardeyn4_variable_stock --seconds 12 --repeat 3 --output nesting-gardeyn-stock.json
 python packaging/benchmark_nesting.py --baseline ../gokworks-nesting-1.18-verified --datasets ../gokworks-nesting-public --cases gardeyn4_variable_stock gardeyn7_variable_stock --seconds auto --quality Hızlı --repeat 3 --output nesting-gardeyn-fast.json
+python packaging/benchmark_nesting.py --baseline ../gokworks-nesting-1.19-release --datasets ../gokworks-nesting-public --cases gardeyn4_variable_stock_stainless gardeyn_mixed_variable_stock --seconds auto --quality Hızlı --repeat 3 --output nesting-fast-mixed.json
 ```
 
 Çıktıdaki puan sırasıyla yerleşmeyen parça adedini, kullanılan levha adedini, kullanılan levhaların toplam alanını ve kenardan ayrılabilen dikdörtgen şerit hesabında kaplanan alanı verir. Son ölçüt kullanılabilir artık alan için bir tahmindir. Süre sınırı ve ölçülen çalışma süresi ayrı alanlardadır.
@@ -48,6 +50,8 @@ Windows paketinde PackingSolver, Sparrow ve GOKWORKS ile aynı iş süresi için
 Farklı ölçülü dikdörtgen levhalarda motor, eldeki adetler ve kullanılabilir alan üzerinden en düşük levha sayısını ve bu sayıdaki en düşük toplam sac alanını hesaplar. Süre yeterliyse bu stok kombinasyonuyla kısa bir yerleşim denemesi tam stok aramasıyla eş zamanlı yürütülür. İlk deneme tam ve geçerli bir yerleşim üretmezse aynı sayıda, kullanılabilir alanı daha yüksek levhalar denenir. Ölçü, dönüş ve kesim aralıkları özgün konturlarla doğrulanır. Otomatik aramada tüm parçalar hem levha sayısı hem toplam alan alt sınırına ulaştığında kısa iyileştirme penceresi açılır. [PackingSolver alan alt sınırı](https://fontanf.github.io/packingsolver/internals/irregular.html#one-dimensional-bound)
 
 Hızlı modda geniş stok tek ölçüdeyse ve diğer aramalar hedef levha sayısını doğrulayamadıysa, kalan süreyle yalnız levha sayısını hedefleyen bir PackingSolver denemesi çalışır. Diğer aramalardan gelen doğrulanmış sonuçlar da karşılaştırmaya girer. [PackingSolver algoritma seçimi](https://fontanf.github.io/packingsolver/internals/algorithm_selection.html)
+
+Otomatik Hızlı modda bağımsız malzeme ve kalınlık gruplarının kısa stok denemeleri, ana grup aramalarıyla paralel ve kendi aralarında sırayla yapılır. Bir yardımcı süreç kendi süre sınırını aşarsa sıradaki deneme için yeri açılır. Süre dolmadan dosyaya yazılmış yerleşimler geometri doğrulamasından geçerek karşılaştırmaya katılabilir. [PackingSolver sonuç yazma ve süre ayarları](https://github.com/fontanf/packingsolver/blob/51ea17c173b9fe9e4ba810ede538c7cc885d05f2/src/irregular/main.cpp)
 
 Parça alanı bir levhanın kullanılabilir alanını aşıyorsa, seçilen stok tek ölçüdeyse ve serbest dönebilen her parça 90° adımlarıyla levhaya sığıyorsa PackingSolver kısa bir ek arama yapar. Bu arama 0°, 90°, 180° ve 270° yönlerini dener. Ardından ayrılan sürenin kalanı tam açılı aramaya verilir. Her deneme ayrı bir sonuç dosyası üretir. Hadde yönü ve siparişte tanımlanan açılar her denemede uygulanır.
 

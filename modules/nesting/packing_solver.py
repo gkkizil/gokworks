@@ -1,6 +1,6 @@
 """Independently verified finite-stock contender from a pinned native release."""
 
-from collections import Counter, defaultdict
+from collections import Counter, defaultdict, deque
 from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass, field, replace
@@ -35,6 +35,7 @@ REVISION = '51ea17c173b9fe9e4ba810ede538c7cc885d05f2'
 EXECUTABLE = 'packingsolver_irregular.exe'
 EXECUTABLE_SHA256 = 'a2b3813e4a86f2ece95760a6be680c0233ec1e8486e7941421fda4a6b7239d22'
 CERTIFICATE_LIMIT = 64 * 1024 * 1024
+STOCK_PROBE_EXIT_GRACE = .9
 CONTINUOUS_ROTATION = [dict(start=0,end=360)]
 CARDINAL_ROTATIONS = [dict(start=angle,end=angle) for angle in (0,90,180,270)]
 LOGGER = logging.getLogger(__name__)
@@ -323,15 +324,13 @@ class _Search:
             return None
         # At the deadline the native solver may have published an earlier
         # certificate. Reap the writer before opening its last snapshot.
-        if self.process.poll() is None:
+        stopping = self.process.poll() is None
+        if stopping:
             _reap(self.process)
-            stopping = True
         elif self.process.returncode and not self.stage_expired:
             LOGGER.warning('PackingSolver exited with code %s', self.process.returncode)
             return None
-        else:
-            stopping = self.stage_expired
-        certificate = self._certificate_result(stopping=stopping)
+        certificate = self._certificate_result(stopping=stopping or self.stage_expired)
         if certificate is None:
             return None
         try:
@@ -487,7 +486,18 @@ def search(project, deadline, stop=None):
             LOGGER.warning('PackingSolver limited stock search could not start: %s',error)
             return None
 
-    def widen_stock(first, primary, target, name, finished, workers, cap, until, first_limit):
+    def finish_stock_probe(worker, finished, limit):
+        if await_exit(worker,finished,limit):
+            return True
+        if finished.is_set() or time.monotonic()>=deadline or (stop is not None and stop.is_set()):
+            return False
+        # PackingSolver can finish an internal operation beyond its CPU time
+        # allowance. Reclaim this optional slot and retain any complete file.
+        worker.stage_expired = True
+        _reap(worker.process)
+        return True
+
+    def widen_stock(first, primary, target, name, finished, workers, cap, until, first_limit, bounded):
         def check(limit=until):
             checkpoint(.8)
             if finished.is_set() or limit-time.monotonic()<.8:
@@ -501,10 +511,8 @@ def search(project, deadline, stop=None):
                     and len({(p.sheet_id,p.sheet_number) for p in candidate.placements})<=max_sheets)
 
         try:
-            if not await_exit(first,finished,first_limit):
-                check()
-                first.stage_expired = True
-                _reap(first.process)
+            if not finish_stock_probe(first,finished,first_limit) or target is None:
+                return
             check()
             # Confirm the cheaper plan before omitting the larger plates.
             missing = [p.id for p in project.parts for _ in range(p.quantity)]
@@ -522,7 +530,8 @@ def search(project, deadline, stop=None):
                 wider = launch_stock(name,first.parts,(cardinal or restricted,selected),first.origins,seconds)
                 if wider is not None:
                     workers.append(wider)
-                    if not await_exit(wider,finished):
+                    limit = min(until,time.monotonic()+seconds+STOCK_PROBE_EXIT_GRACE) if bounded else deadline
+                    if not finish_stock_probe(wider,finished,limit):
                         return
 
             # Saving a plate outranks improving the edge strip. The alternate
@@ -539,13 +548,14 @@ def search(project, deadline, stop=None):
                 worker = launch_stock(name+'-count',first.parts,(count_request,selected),first.origins,seconds)
                 if worker is not None:
                     workers.append(worker)
-                    await_exit(worker,finished)
+                    limit = min(retry_until,time.monotonic()+seconds+STOCK_PROBE_EXIT_GRACE) if bounded else deadline
+                    finish_stock_probe(worker,finished,limit)
         except InterruptedError:
             pass
         except (OSError,ValueError,GEOSException) as error:
             LOGGER.warning('PackingSolver larger stock search could not start: %s',error)
 
-    def launch_stock_probe(name, parts, payload, stocks, origins, cap, check, job, primary):
+    def launch_stock_probe(name, parts, payload, stocks, origins, cap, check, job, primary, *, bounded=False):
         seconds = min(1.8, cap * .24)
         if seconds < .9:
             return None
@@ -559,17 +569,17 @@ def search(project, deadline, stop=None):
         probe = launch_stock(name,parts,target,origins,seconds)
         if probe is not None:
             job.workers.append(probe)
-            if plan.largest_first != plan.copies:
-                wider = _stock_request(payload,stocks,plan.largest_first)
-                if wider is not None:
-                    until = min(deadline,started+cap)
-                    first_limit = min(until,time.monotonic()+seconds+.9)
-                    task = probe_executor.submit(widen_stock,probe,primary,wider,name+'-larger',
-                                                 job.finished,job.workers,cap,until,first_limit)
-                    job.probe_tasks.append(task)
+            wider = (_stock_request(payload,stocks,plan.largest_first)
+                     if plan.largest_first!=plan.copies else None)
+            if wider is not None or bounded:
+                until = min(deadline,started+cap)
+                first_limit = min(until,time.monotonic()+seconds+STOCK_PROBE_EXIT_GRACE) if bounded else deadline
+                task = probe_executor.submit(widen_stock,probe,primary,wider,name+'-larger',
+                                             job.finished,job.workers,cap,until,first_limit,bounded)
+                job.probe_tasks.append(task)
         return probe
 
-    def portfolio(groups, job, allowance):
+    def portfolio(groups, job, allowance, probe_budget):
         # Complete a first pass over independent stocks before spending
         # time on additional rotation searches for any one group.
         def probe_check():
@@ -584,7 +594,7 @@ def search(project, deadline, stop=None):
 
         fast_probes = options.quality=='Hızlı' and options.seconds is None
         active_probe = None
-        queued_probes = []
+        queued_probes = deque()
 
         def probe_slot_free():
             return ((active_probe is None or active_probe.process.poll() is not None)
@@ -594,8 +604,9 @@ def search(project, deadline, stop=None):
             nonlocal active_probe
             name,parts,payload,stocks,origins,worker = args
             probe_check()
-            seconds = min(5.,deadline-time.monotonic())
-            active_probe = launch_stock_probe(name,parts,payload,stocks,origins,seconds,probe_check,job,worker)
+            seconds = min(probe_budget,deadline-time.monotonic())
+            active_probe = launch_stock_probe(name,parts,payload,stocks,origins,seconds,probe_check,job,worker,
+                                              bounded=True)
 
         def run(name,payload,parts,stocks,origins,seconds,*,probe_name=None):
             nonlocal active_probe
@@ -605,11 +616,9 @@ def search(project, deadline, stop=None):
             job.workers.append(worker)
             if probe_name is not None and len(stocks)>1:
                 if fast_probes:
-                    args = (probe_name,parts,payload,stocks,origins,worker)
+                    queued_probes.append((probe_name,parts,payload,stocks,origins,worker))
                     if probe_slot_free():
-                        start_fast_probe(args)
-                    else:
-                        queued_probes.append(args)
+                        start_fast_probe(queued_probes.popleft())
                 elif probe_slot_free():
                     active_probe = launch_stock_probe(probe_name,parts,payload,stocks,origins,seconds,check,job,worker)
             if not await_exit(worker,job.finished):
@@ -669,6 +678,8 @@ def search(project, deadline, stop=None):
                 start_fast_probe(args)
             except InterruptedError:
                 break
+            except (OSError,ValueError,GEOSException) as error:
+                LOGGER.warning('PackingSolver queued stock search could not start: %s',error)
 
     with ExitStack() as resources:
         try:
@@ -689,7 +700,7 @@ def search(project, deadline, stop=None):
                             executor = resources.enter_context(ThreadPoolExecutor(max_workers=1))
                             allowance = min(cap,.75*(deadline-time.monotonic()))
                             job = _GroupPortfolio(None,Event(),[])
-                            job.future = executor.submit(portfolio,groups,job,allowance)
+                            job.future = executor.submit(portfolio,groups,job,allowance,cap)
                             resources.callback(job.close)
                         else:
                             (parts,sheets), = groups

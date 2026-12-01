@@ -486,3 +486,58 @@ def test_fast_stock_count_retry_only_follows_an_unproven_wider_plan(monkeypatch,
     assert launched.get('stock-larger-count-input.json')==(None if complete_worker else 'bin-packing')
     assert layout and validate_result(order,layout)
     assert {row.sheet_id for row in layout.placements}=={'large'}
+
+
+@pytest.mark.parametrize('snapshot',['valid','damaged','cancel'])
+def test_fast_group_probe_frees_its_slot_and_keeps_verified_work(monkeypatch,tmp_path,snapshot):
+    order = project([Part.create(str(t),box(0,0,40,40),thickness=t) for t in (2,3)],
+                    [Sheet(f'{kind}-{t}',kind,w,h,thickness=t,stock=1) for t in (2,3)
+                     for kind,w,h in (('small',65,65),('large',105,65))])
+    order.options.quality = 'Hızlı'
+    order.options.seconds = None
+    launched = []; retired = []
+    stop = Event(); next_group = Event()
+    monkeypatch.setattr(packing_solver,'executable_path',lambda:tmp_path/'test.exe')
+    monkeypatch.setattr(packing_solver,'STOCK_PROBE_EXIT_GRACE',.01)
+
+    class Process:
+        def __init__(self,name):
+            self.name = name
+            self.returncode = None if name=='g0-stock-input.json' else 0
+        def poll(self): return self.returncode
+        def kill(self):
+            retired.append(self.name)
+            self.returncode = 1
+        def wait(self,timeout=None): return self.returncode
+
+    def start(command, *, cwd, **options):
+        name = command[command.index('--input')+1]
+        launched.append(name)
+        if name=='g1-full-input.json':
+            next_group.set()
+        if name=='g1-stock-input.json':
+            assert retired==['g0-stock-input.json']
+        certificate = cwd/command[command.index('--certificate')+1]
+        if name=='g0-stock-input.json' and snapshot=='damaged':
+            certificate.write_text('{"bins":[',encoding='utf-8')
+        elif '-stock-' in name:
+            certificate.write_text(json.dumps(dict(bins=[dict(id=0,copies=1,items=[pose()])])),encoding='utf-8')
+        return Process(name)
+
+    monkeypatch.setattr(packing_solver.subprocess,'Popen',start)
+    with packing_solver.search(order,time.monotonic()+9,stop) as job:
+        assert next_group.wait(timeout=2) and not retired
+        if snapshot=='cancel':
+            stop.set()
+        job.future.result(timeout=6)
+        for task in job.probe_tasks:
+            task.result(timeout=6)
+        layout = job.contender(result(order,[]),stop)
+    assert retired==['g0-stock-input.json']
+    if snapshot=='cancel':
+        assert layout is None and 'g1-stock-input.json' not in launched
+    else:
+        assert layout and validate_result(order,layout)
+        assert {'small-3','small-2' if snapshot=='valid' else 'large-2'}=={
+            p.sheet_id for p in layout.placements}
+        assert ('g0-stock-larger-input.json' in launched)==(snapshot=='damaged')

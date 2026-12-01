@@ -202,6 +202,8 @@ def main():
                 raise RuntimeError('Paketlenmiş PackingSolver farklı ölçülü stok kontrolü başarısız.')
             if finite_solver and not result.get('packing_solver_larger_stock_verified'):
                 raise RuntimeError('Paketlenmiş PackingSolver daha geniş stok kontrolü başarısız.')
+            if finite_solver and not result.get('packing_solver_fast_group_stock_verified'):
+                raise RuntimeError('Paketlenmiş PackingSolver hızlı stok grubu kontrolü başarısız.')
             if scale == '1.5' and not result.get('external_qt_verified'):
                 raise RuntimeError('Harici Qt kitaplıklarıyla çalıştırma kontrolü başarısız.')
             if scale == '1.5' and not result.get('external_cad_verified'):

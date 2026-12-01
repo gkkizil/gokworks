@@ -13,9 +13,12 @@ LOCAL = ('repair', 'stock-limit', 'variable-stock', 'native-clearance', 'example
 PUBLIC = ('gardeyn0', 'gardeyn1', 'gardeyn4', 'gardeyn7')
 PUBLIC_CONTINUOUS = ('gardeyn4_c', 'gardeyn7_c')
 MIXED = 'gardeyn_mixed_c'
-VARIABLE_STOCK = {'gardeyn4_variable_stock':'gardeyn4_c', 'gardeyn7_variable_stock':'gardeyn7_c'}
+MIXED_VARIABLE = 'gardeyn_mixed_variable_stock'
+MIXED_RECTANGLE = 'gardeyn4_variable_stock_stainless'
+VARIABLE_STOCK = {'gardeyn4_variable_stock':'gardeyn4_c', 'gardeyn7_variable_stock':'gardeyn7_c',
+                  MIXED_RECTANGLE:'gardeyn4_c'}
 REMNANT = '2d-irregular-remnant-with-void'
-EXTERNAL = (*PUBLIC, *PUBLIC_CONTINUOUS, MIXED, *VARIABLE_STOCK, REMNANT)
+EXTERNAL = (*PUBLIC, *PUBLIC_CONTINUOUS, MIXED, MIXED_VARIABLE, *VARIABLE_STOCK, REMNANT)
 CASES = (*LOCAL, *EXTERNAL)
 
 
@@ -84,10 +87,10 @@ def measure(case, seconds, datasets, quality='Dengeli'):
         project.options.gap = data['options']['partGap']
         project.options.kerf = 0
     else:
-        continuous = case in PUBLIC_CONTINUOUS or case == MIXED or case in VARIABLE_STOCK
+        continuous = case in PUBLIC_CONTINUOUS or case in (MIXED,MIXED_VARIABLE) or case in VARIABLE_STOCK
         if continuous:
             project.options.angles = None
-        if case==MIXED:
+        if case in (MIXED,MIXED_VARIABLE):
             groups = (('gardeyn4_c','S235JR'),('gardeyn7_c','AISI 304'))
         else:
             groups = ((VARIABLE_STOCK.get(case,case),'S235JR'),)
@@ -99,8 +102,12 @@ def measure(case, seconds, datasets, quality='Dengeli'):
             data = json.loads(raw)
             height = min(1500., data['strip_height'])
             scale = height / data['strip_height']
-            if case in VARIABLE_STOCK:
-                project.sheets.extend(Sheet(key,key,height*ratio,height,material=material,stock=2)
+            stainless = case==MIXED_VARIABLE and material=='AISI 304'
+            thickness = 3 if stainless else 2
+            if case in VARIABLE_STOCK or case==MIXED_VARIABLE:
+                prefix = 'stainless-' if stainless else ''
+                project.sheets.extend(Sheet(prefix+key,key,height*ratio,height,material=material,
+                                            thickness=thickness,stock=2)
                                       for key,ratio in (('small',1.3),('medium',1.6),('large',2.)))
             else:
                 sheet_id,title,stock = (source,material,4) if case==MIXED else ('s','Levha',40)
@@ -113,9 +120,13 @@ def measure(case, seconds, datasets, quality='Dengeli'):
                 contour = affinity.scale(Polygon(shape['data']),scale,scale,origin=(0,0))
                 left,bottom,*_ = contour.bounds
                 contour = affinity.translate(contour,-left,-bottom)
-                project.parts.append(Part.create(str(item['id']),contour,material=material,quantity=item['demand']))
+                project.parts.append(Part.create(str(item['id']),contour,material=material,
+                                                 thickness=thickness,quantity=item['demand']))
+        if case==MIXED_RECTANGLE:
+            project.parts.append(Part.create('Square',box(0,0,200,100),material='AISI 304',thickness=3,quantity=10))
+            project.sheets.append(Sheet('stainless','Stainless',1250,1500,material='AISI 304',thickness=3,stock=1))
         source_hash = (hashlib.sha256(json.dumps(source_files,sort_keys=True).encode()).hexdigest()
-                       if case==MIXED else next(iter(source_files.values())))
+                       if len(source_files)>1 else next(iter(source_files.values())))
 
     project.options.seconds = seconds
     project.options.seed = 42
@@ -149,7 +160,7 @@ def measure(case, seconds, datasets, quality='Dengeli'):
                   demand=sum(p.quantity for p in project.parts),
                   score=layout_score(project,result),elapsed=result.elapsed,timeout=result.timed_out,
                   engine_version=result.engine_version)
-    if case in (MIXED,'variable-stock') or case in VARIABLE_STOCK:
+    if case in (MIXED,MIXED_VARIABLE,'variable-stock') or case in VARIABLE_STOCK:
         sheet_keys = {(p.sheet_id,p.sheet_number) for p in result.placements}
         report['sheets_by_stock'] = dict(Counter(key for key,_ in sheet_keys))
         if source_files is not None:
