@@ -8,6 +8,7 @@ from core.unfolding import UnfoldService,UnfoldRequest
 from core.unfolding.models import Material,ExportOptions
 from core.unfolding.source_models import inventory,model
 from core.unfolding.geometry import polygon
+from core.unfolding.dxf import FIT_TOLERANCE
 
 ROOT=Path(__file__).resolve().parents[2]
 EXAMPLES=json.loads((ROOT/'docs/unfolding/examples/source_models.json').read_text(encoding='utf-8'))['models']
@@ -23,6 +24,29 @@ def calculate(sid,**changes):
     result=UnfoldService(0).calculate(request(sid,**changes))
     assert result.status=='success',[(e.code,e.message) for e in result.errors]
     return result
+
+
+def dxf_deviation(path,part):
+    """Largest distance between the DXF cut contours and the engine contours as calculated (both directions)."""
+    import ezdxf
+    from ezdxf.entities import LWPolyline
+    from shapely.geometry import MultiLineString
+    from core.unfolding.dxf import contour_vertices
+    from core.unfolding.models import Circle2D
+    def flat(entity):
+        # Exact arcs (ezdxf paths turn bulges into Bézier curves: ~0.3 mm off on R1400 arcs).
+        if entity.dxftype()=='CIRCLE':return [(p.x,p.y) for p in entity.flattening(0.001)]
+        points=[]
+        for piece in entity.virtual_entities():
+            points+=[(p.x,p.y) for p in (piece.flattening(0.001) if piece.dxftype()=='ARC' else (piece.dxf.start,piece.dxf.end))]
+        return points
+    lines=[flat(e) for e in ezdxf.readfile(path).modelspace().query('LWPOLYLINE CIRCLE') if e.dxf.layer in ('CUT_OUTER','CUT_INNER')]
+    engine=[]
+    for contour in (part.geometry_2d.outer,*part.geometry_2d.holes):
+        if len(contour)==1 and isinstance(contour[0],Circle2D):continue     # circles are written as circles
+        raw=LWPolyline.new();raw.set_points(contour_vertices(contour),format='xyb');raw.closed=True;engine.append(flat(raw))
+    if not engine:return 0.
+    return MultiLineString([l for l in lines if l]).hausdorff_distance(MultiLineString(engine)) if len(engine)==len(lines) else math.inf
 
 
 def dxf_measure(path):
@@ -72,8 +96,12 @@ def test_every_source_model_has_valid_geometry_units_and_readback_dxf(sid,tmp_pa
         out=UnfoldService().export(r,ExportOptions(str(tmp_path/(part.id+'.dxf')),part_ids=(part.id,)))
         assert out.status=='complete',out.errors
         area,length=dxf_measure(out.files[0].path)
-        assert area==pytest.approx(part.metrics.cutting_area_mm2,rel=1e-8,abs=1e-5)
-        assert length==pytest.approx(part.metrics.cutting_length_mm,rel=1e-9,abs=1e-5)
+        # DXF cut contours are the engine contour refitted as lines/arcs (no 1000-point polylines):
+        # within 2 × FIT_TOLERANCE everywhere, so area and length agree closely but not bit-exactly.
+        band=2*FIT_TOLERANCE*part.metrics.cutting_length_mm        # area within a 2×tolerance strip along the cut
+        assert abs(area-part.metrics.cutting_area_mm2)<=band+1e-3
+        assert length==pytest.approx(part.metrics.cutting_length_mm,rel=1e-4,abs=1e-3)
+        assert dxf_deviation(out.files[0].path,part)<=2*FIT_TOLERANCE
     # Every model also has an invalid case which cannot yield exportable geometry.
     bad=dict(BY_ID[sid]['parameters']);bad[model(sid)['fields'][0]['id']]=0
     invalid=UnfoldService().calculate(replace(request(sid),parameters=bad))

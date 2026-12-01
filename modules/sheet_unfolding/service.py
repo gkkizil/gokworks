@@ -368,7 +368,8 @@ class EngineService:
                                 include_pdf=export_options.get('include_pdf', True),
                                 include_step=export_options.get('include_step', False),
                                 expected_revision=engine_result.revision, expected_input_hash=engine_result.input_hash,
-                                project_name=export_options.get('project_name', ''),development=export_options.get('development','current'))
+                                project_name=export_options.get('project_name', ''),development=export_options.get('development','current'),
+                                bend_lines=bool(export_options.get('bend_lines', True)))
         try:
             return self._files(self.engine.export(engine_result, options, cancel_token=cancel_token))
         except UnfoldCancelled as error:
@@ -384,8 +385,8 @@ class EngineService:
     def load_project(self, path):
         return self.engine.load_project(path)
 
-    def export_project(self, project, path, cancel_token=None):
-        options = ExportOptions(path=path, format='zip', overwrite=True, project_name=project.name)
+    def export_project(self, project, path, cancel_token=None, *, bend_lines=True):
+        options = ExportOptions(path=path, format='zip', overwrite=True, project_name=project.name, bend_lines=bool(bend_lines))
         try:
             return self._files(self.engine.export_project(project, options, cancel_token=cancel_token))
         except UnfoldCancelled as error:
