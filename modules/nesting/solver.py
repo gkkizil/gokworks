@@ -108,8 +108,8 @@ def nest(project, *, stop=None, progress=None):
                     floor = stock_floor(project,checkpoint=check_bound)
                 except InterruptedError:
                     pass
-            early = _EarlyNative(project,finite,floor,stop) if finite is not None and floor else None
-            seed = sparrow.nest(project,stop=early if early is not None else stop,
+            early = _EarlyNative(project,finite,floor,stop) if finite is not None else None
+            seed = sparrow.nest(project,stop=early if early is not None and floor is not None else stop,
                                 progress=report('İlk yerleşim',8 if fallback is not None else 0,
                                                 32 if fallback is not None else 40),
                                 deadline=first_deadline,allow_disconnected=True)

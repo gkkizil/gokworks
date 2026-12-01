@@ -18,6 +18,7 @@
 | `gardeyn_three_stock_groups` | 320 parçanın 2 ve 4 mm S235JR ile 3 mm AISI 304 stoklarında tek süre içinde çözülmesi |
 | `gardeyn4_two_plates`, `gardeyn7_two_plates` | 80 ve 160 düzensiz parçanın bir 2.400 × 1.500 mm ve bir 3.000 × 1.500 mm levhayla çözülmesi |
 | `gardeyn_mixed_two_plates` | 240 düzensiz parçanın iki malzemede çözülmesi. Her malzemede bir 2.400 × 1.500 mm ve bir 3.000 × 1.500 mm levha var. |
+| `gardeyn_three_two_plates` | 320 düzensiz parçanın üç malzeme ve kalınlık grubunda altı levhayla çözülmesi |
 | `2d-irregular-remnant-with-void` | Dört parçanın delikli, L biçimli artık levhaya yerleşmesi |
 | `2d-exact-square-grid`, `2d-steel-plate-grid`, `2d-wood-panel-grid`, `2d-stock-exhausted` | Tam sınırda sığma, gerçek ölçekte panel yerleşimi ve stok bittiğinde eksik kopyaların bildirilmesi |
 
@@ -52,7 +53,7 @@ Levha sayısını azaltma denemesinden sonra motor, aynı malzemedeki hazır yer
 
 `gardeyn_mixed_c` iki serbest dönüş dosyasını tek siparişte kullanır. Her malzeme için 3.000 × 1.500 mm ölçüsünde dört levha tanımlanır. Her iki malzemenin net parça alanı bir levhadan büyük olduğu için tam bir yerleşim en az dört levha gerektirir.
 
-`gardeyn_mixed_two_plates` aynı konturları her malzemede iki fiziksel levhayla sınırlar. Dengeli ve Yüksek modda motor, yeterli süre varsa her malzemenin ilk aramasında bu iki levhayı ayrı ayrı doldurur. İkinci levhada sığmayan parçalar için ilk dağılımı ve yerel boşlukları yeniden dener. Grup süreleri ve doğrulanmış yerleşimler ayrı tutulur.
+`gardeyn_mixed_two_plates` aynı konturları her malzemede iki fiziksel levhayla sınırlar. `gardeyn_three_two_plates` bu işe ikinci bir sac kalınlığı ekler. Dengeli ve Yüksek modda motor, yeterli süre varsa her grubun ilk aramasında iki levhayı ayrı ayrı doldurur. İlk aramalar bittikten sonra en çok parçası dışarıda kalan grupların dağılımı öncelikli olarak yeniden denenir. Doğrulanmış yerleşimler her grup için saklanır.
 
 `2d/v1` altındaki beş JSON dosyasını veri klasörüne kaydedin. Motor, bu işlerde kaynak geometrisini, stok adetlerini, dönüş kısıtlarını, parça aralıklarını ve kaynak tohum değerini kullanır. Kalite ve süre komuttan alınır. [Technodweep CutNesting v1.1.0 ölçüm verisi](https://github.com/technodweep/cutnesting-benchmarks/tree/v1.1.0/datasets/2d/v1/cases)
 
@@ -80,7 +81,7 @@ Otomatik Hızlı moddaki karma malzeme veya kalınlık işlerinde, native aramad
 
 Parça alanı bir levhanın kullanılabilir alanını aşıyorsa, seçilen stok tek ölçüdeyse ve serbest dönebilen her parça 90° adımlarıyla levhaya sığıyorsa PackingSolver kısa bir ek arama yapar. Bu arama 0°, 90°, 180° ve 270° yönlerini dener. Ardından ayrılan sürenin kalanı tam açılı aramaya verilir. Her deneme ayrı bir sonuç dosyası üretir. Hadde yönü ve siparişte tanımlanan açılar her denemede uygulanır.
 
-Otomatik **Hızlı** ve **Dengeli** ayarlarında motor, tamamlanan PackingSolver sonuçlarını ilk yerleşim ve kontur araması sırasında denetler. Hazır plan daha çok parça yerleştirirse, levha sayısını düşürürse veya aynı sayıda daha az stok alanı kullanırsa kontur araması o plan üzerinden devam eder. Tam bir sonuç levha adedi ve toplam levha alanı için hesaplanabilen alt sınıra ulaştığında, artık alanı iyileştirmek için sırasıyla 1,5 veya 3 saniyelik bir pencere kullanılır. Anlamlı bir iyileşme pencereyi yeniler. Alt sınırın hesaplanamadığı stoklarda, sabit saniyeli işlerde ve **Yüksek** ayarında normal arama bütçesi geçerlidir.
+Motor, tamamlanan PackingSolver sonuçlarını kontur aramasından önce ve arama sırasında denetler. Hazır plan daha çok parça yerleştirirse, levha sayısını düşürürse veya aynı sayıda daha az stok alanı kullanırsa kontur araması o plan üzerinden devam eder. Otomatik **Hızlı** ve **Dengeli** ayarlarında tam bir sonuç levha adedi ve toplam levha alanı için hesaplanabilen alt sınıra ulaştığında, artık alanı iyileştirmek için sırasıyla 1,5 veya 3 saniyelik bir pencere kullanılır. Anlamlı bir iyileşme pencereyi yeniler. Alt sınırın hesaplanamadığı stoklarda, sabit saniyeli işlerde ve **Yüksek** ayarında normal arama bütçesi geçerlidir.
 
 Sac ekleme penceresinde **DXF/DWG konturu** seçilerek tek dış sınır ve iç boşlukları olan bir artık sac tanımlanabilir. Kontur stok kütüphanesine ve projeye gömülür. PackingSolver stok sınırını ve boşluklarını işler. GOKWORKS adayları ayrıca özgün geometri, kerf, çizim toleransı ve kenar mesafesiyle doğrular. Levha ağırlığı, fiyatı ve verimi gerçek malzeme alanından hesaplanır. Nesting DXF çıktısında stok dış sınırı ve boşluklar `SHEET_BOUNDARY` operatör katmanındadır.
 

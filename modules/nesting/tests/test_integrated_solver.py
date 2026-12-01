@@ -282,10 +282,12 @@ def test_native_failure_is_explicit_and_not_hidden_by_refinement(monkeypatch):
 
 
 @pytest.mark.parametrize('complete',[False,True])
-def test_automatic_handoff_preserves_verified_native_work_and_requires_full_demand_to_shorten(
-        monkeypatch,complete):
+@pytest.mark.parametrize('seconds',[None,6])
+def test_handoff_preserves_verified_native_work_and_only_shortens_automatic_full_demand(
+        monkeypatch,complete,seconds):
     p = setup([Part.create('A',box(0,0,24,20),quantity=2)])
-    p.options.seconds = None
+    p.options.seconds = seconds
+    shortened = complete and seconds is None
     part = p.parts[0]
     empty = Result(p.fingerprint(),[],[part.id]*2,'test','',0.,0,'')
     rows = [Placement(part.id,i,p.sheets[0].id,1,i*30,5,0) for i in range(1,3 if complete else 2)]
@@ -302,13 +304,14 @@ def test_automatic_handoff_preserves_verified_native_work_and_requires_full_dema
         yield Completed()
 
     def strip(*args,**kw):
-        assert kw['stop'].is_set() is complete
+        assert kw['stop'].is_set() is shortened
         assert not stop.is_set()
-        return replace(empty,stopped=complete,timestamp='2026-11-30T14:00:00+00:00')
+        return replace(empty,stopped=shortened,timestamp='2026-11-30T14:00:00+00:00')
 
     def refine(*args,**kw):
         assert kw['initial'].placements==proposal.placements and kw['initial'].unplaced==proposal.unplaced
-        assert (kw['budget'].polish_until is not None) is complete
+        assert (kw['budget'].polish_until is not None) is shortened
+        assert kw['native_update'] is not None
         return replace(kw['initial'])
 
     monkeypatch.setattr(packing_solver,'search',finite)

@@ -37,6 +37,7 @@ EXECUTABLE_SHA256 = 'a2b3813e4a86f2ece95760a6be680c0233ec1e8486e7941421fda4a6b72
 CERTIFICATE_LIMIT = 64 * 1024 * 1024
 STOCK_PROBE_EXIT_GRACE = .9
 PARTITION_EXIT_GRACE = 2.
+PARTITION_START_SECONDS = 8.
 GROUP_EXIT_GRACE = 2.
 CONTINUOUS_ROTATION = [dict(start=0,end=360)]
 CARDINAL_ROTATIONS = [dict(start=angle,end=angle) for angle in (0,90,180,270)]
@@ -542,7 +543,7 @@ def search(project, deadline, stop=None):
         _reap(worker.process)
         return True
 
-    def split_stock(job, parts, sheets, allowance, prefix='partition'):
+    def split_stock(job, parts, sheets, allowance, prefix='partition', *, first_pass=False, previous=None):
         until = min(deadline,time.monotonic()+allowance)
         seconds = min(2.8,(allowance-.8)/2)
         layouts = []
@@ -618,9 +619,15 @@ def search(project, deadline, stop=None):
             # for the remainder and from rebalancing this split early.
             dense = demand_area >= .75*(small.area+large.area)
             profiles = ((1,small,large),(0,large,small)) if dense else ((0,large,small),(1,small,large))
+            if previous is not None:
+                index,first,second = profiles[0]
+                layout = retry(index,first,second,previous,profits)
+                if not complete(layout):
+                    repair_partition(job,layouts,parts,until)
+                return layout
             winner = None
             retried = False
-            for index,first,second in profiles:
+            for index,first,second in profiles[:1] if first_pass else profiles:
                 if winner is not None and until-time.monotonic()<2*seconds:
                     break
                 first_seconds = (max(seconds,min(4.,.42*allowance))
@@ -629,7 +636,9 @@ def search(project, deadline, stop=None):
                 if layout is None:
                     continue
                 if complete(layout):
-                    return
+                    return layout
+                if first_pass:
+                    break
                 if dense and index==1 and until-time.monotonic()>=4*seconds:
                     retried = True
                     if complete(retry(index,first,second,layout,profits)):
@@ -653,6 +662,7 @@ def search(project, deadline, stop=None):
             LOGGER.warning('PackingSolver two-sheet search could not continue: %s',error)
         if not offered_repair:
             repair_partition(job,layouts,parts,until)
+        return max(layouts,key=lambda layout:len(layout.placements),default=None)
 
     def repair_partition(job,layouts,parts,until):
         now = time.monotonic()
@@ -684,7 +694,9 @@ def search(project, deadline, stop=None):
                 if seed.placements and seed.unplaced:
                     for proposal in repair_unplaced(project,seed,check_repair,stop):
                         counts = Counter(p.part_id for p in proposal.placements)
-                        job.layouts.append(_NativeLayout(project,parts,proposal.placements,counts))
+                        improved = _NativeLayout(project,parts,proposal.placements,counts)
+                        job.layouts.append(improved)
+                        layouts.append(improved)
                         if all(counts[p.id]==p.quantity for p in parts):
                             return True
             except InterruptedError:
@@ -842,17 +854,23 @@ def search(project, deadline, stop=None):
                 raise InterruptedError()
             return worker,min(seconds,time.monotonic()-started)
 
-        retry = []; rescue = []
+        retry = []
+        rescue = []
+        corrections = []
         try:
             for index,(parts,sheets) in enumerate(groups):
                 check()
                 cap = min(allowance,max(.8,allowance/(len(groups)-index)))
                 try:
                     payload,stocks,origins = _request(project,parts,sheets,check)
-                    if cap>=8. and index in pairing:
+                    if cap>=PARTITION_START_SECONDS and index in pairing:
                         started = time.monotonic()
-                        split_stock(job,parts,sheets,cap,f'g{index}-partition')
+                        layout = split_stock(job,parts,sheets,cap,f'g{index}-partition',first_pass=True)
                         allowance -= min(cap,time.monotonic()-started)
+                        if layout is not None:
+                            missing = sum(p.quantity-layout.counts[p.id] for p in parts)
+                            if missing:
+                                corrections.append((missing,index,parts,sheets,layout))
                         retry.append((index,payload,parts,stocks,origins))
                         continue
                     cardinal = _cardinal_request(payload,parts,check) if free_angles else None
@@ -880,6 +898,16 @@ def search(project, deadline, stop=None):
                     raise
                 except OSError as error:
                     LOGGER.warning('PackingSolver group retry could not start: %s',error)
+            # Give every group a first layout before refining larger shortfalls.
+            corrections.sort(key=lambda item:item[0],reverse=True)
+            for offset,(_,index,parts,sheets,layout) in enumerate(corrections):
+                check()
+                if allowance<6.:
+                    break
+                cap = max(6.,allowance/(len(corrections)-offset))
+                started = time.monotonic()
+                split_stock(job,parts,sheets,cap,f'g{index}-partition',previous=layout)
+                allowance -= min(cap,time.monotonic()-started)
             for index,(group,payload,parts,stocks,origins) in enumerate(retry):
                 check()
                 cap = min(allowance,max(.8,allowance/(len(retry)-index)))
@@ -923,7 +951,12 @@ def search(project, deadline, stop=None):
                             executor = resources.enter_context(ThreadPoolExecutor(max_workers=1))
                             pairing = {i for i,(parts,sheets) in enumerate(groups)
                                        if options.quality!='Hızlı' and _stock_pair(parts,sheets)}
-                            allowance = min(max(cap,22.5) if pairing else cap,.75*(deadline-time.monotonic()))
+                            group_cap = cap
+                            if pairing:
+                                # Include time for every primary group and for
+                                # the second sheet of each restricted pair.
+                                group_cap = max(cap,min(45.,PARTITION_START_SECONDS*len(groups)+3.25*len(pairing)))
+                            allowance = min(group_cap,.75*(deadline-time.monotonic()))
                             job = _GroupPortfolio(None,Event(),[])
                             job.future = executor.submit(portfolio,groups,job,allowance,cap,pairing)
                             resources.callback(job.close)
@@ -934,7 +967,8 @@ def search(project, deadline, stop=None):
                             allowance = min(cap,.75*(deadline-now))
                             native_deadline = now+allowance
                             probe_cap = min(2.25,.55*allowance)
-                            paired = options.quality!='Hızlı' and allowance>=8. and _stock_pair(parts,sheets)
+                            paired = (options.quality!='Hızlı' and allowance>=PARTITION_START_SECONDS
+                                      and _stock_pair(parts,sheets))
                             cardinal = (_cardinal_request(payload,parts,checkpoint)
                                         if not paired and probe_cap>=1.5 and free_angles else None)
                             if paired:
