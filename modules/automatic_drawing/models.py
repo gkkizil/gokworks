@@ -285,6 +285,11 @@ class Box:
     def shifted(self, dx, dy):
         return Box(self.x+dx, self.y+dy, self.width, self.height)
 
+    def intersection(self, other):
+        left, bottom = max(self.x, other.x), max(self.y, other.y)
+        right, top = min(self.right, other.right), min(self.top, other.top)
+        return Box(left, bottom, right-left, top-bottom) if right > left and top > bottom else None
+
 
 @dataclass(frozen=True)
 class ViewPlan:

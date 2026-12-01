@@ -153,6 +153,24 @@ def test_annotation_lanes_avoid_text_and_leaders_and_detect_saved_collisions():
     assert {f.code for f in findings} == {'annotation_collision', 'annotation_leader_collision'}
 
 
+def test_a_bom_balloon_with_a_broken_geometry_attachment_fails_validation():
+    balloon = dict(name='Item1', kind='balloon', annotation_kind='balloon', box=Box(5., 5., 5., 5.),
+                   text='1', leaders=[], dangling=True)
+    findings = validate_annotation_obstacles([], [balloon], {}, Box(0., 0., 100., 100.), 'Pafta')
+    assert any(f.code == 'balloon_link' and f.severity == 'FAIL' for f in findings)
+
+
+def test_native_bend_note_is_allowed_on_its_flat_view_and_retains_attachment_checks():
+    note = dict(name='Bend1', kind='bend_note', annotation_kind='bend_note', box=Box(20., 20., 15., 4.),
+                text='UP 90 R2', leaders=[], dangling=False)
+    view = Box(10., 10., 50., 50.)
+    area = Box(0., 0., 100., 100.)
+    assert not validate_annotation_obstacles([], [note], {'flat': view}, area, 'Pafta')
+    note['dangling'] = True
+    findings = validate_annotation_obstacles([], [note], {'flat': view}, area, 'Pafta')
+    assert any(f.code == 'bend_note_link' and f.severity == 'FAIL' for f in findings)
+
+
 @pytest.mark.parametrize('role,method', [
     ('section', 'CreateSectionViewAt5'), ('detail', 'CreateDetailViewAt4')])
 def test_derived_view_native_calls_use_selected_sketch_and_official_dispatch_signature(case, role, method):
@@ -194,3 +212,32 @@ def test_wrong_saved_detail_scale_and_parent_are_errors():
                 parent='Other', main_name='Main')
     sheet = dict(name='Pafta', width_mm=100., height_mm=100., expected=['detail'])
     assert {f.code for f in validate_views(sheet, [view], info.source)} == {'detail_scale', 'projection_link'}
+
+
+def test_standard_projection_symbol_uses_sheet_sketch_transform_and_black_line_styles(case):
+    plan = plan_drawing(case.info, case.options)[0][0]
+    case.native.create('fake.drwdot', plan)
+    page = case.native.pages[plan.name]
+    page.update(format_frame=Box(20., 10., 390., 277.), format_title_top_mm=65.25)
+    case.constants.update(swLineCENTER=4, swLineCONTINUOUS=0, swLW_THIN=0, swLW_NORMAL=1)
+    sheet_sketch = RawDispatch('ISketch', properties={'ModelToSketchTransform': 'sheet'})
+    case.drawing.methods['GetFirstView'] = lambda: RawDispatch('IView', methods={'GetSketch': lambda: sheet_sketch})
+    created = []
+    def segment(*points):
+        item = RawDispatch('ISketchSegment', properties={'Color': -1, 'Style': 7, 'Width': 9})
+        created.append((points, item))
+        return item
+    manager = RawDispatch('ISketchManager', methods={'CreateLine': segment, 'CreateCircle': segment},
+                          properties={'AddToDB': False})
+    case.model.properties['SketchManager'] = manager
+    case.native.transform_point = lambda point, transform: tuple(2*v for v in point)
+    case.native.projection_segments = lambda: tuple(range(len(created)))
+    case.native.insert_sheet_note = lambda *args: (object(), 'Projection')
+    case.native.add_projection_symbol(plan.name)
+    assert len(created) == 8 and not manager.properties['AddToDB']
+    assert all(item.properties['Color'] == 0 for _, item in created)
+    assert sum(item.properties['Style'] == 4 for _, item in created) == 2
+    # A 10 mm end-view diameter must occupy 20 mm in a 1:2 sheet sketch.
+    center, radius_point = created[6][0][:3], created[6][0][3:]
+    assert math.dist(center, radius_point) == pytest.approx(.010)
+    assert len(page['projection_segments']) == 8 and page['notes'][0]['text'] == '1. AÇI'

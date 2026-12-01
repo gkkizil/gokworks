@@ -96,6 +96,8 @@ def body_flat_pages(native, source_model):
         plan.views = [replace(plan.views[0], center=plan.usable.center)]
         native.setup(plan, new=True)
         page = native.pages[plan.name]
+        whole = page.get('sheet_usable', whole)
+        header = Box(whole.x, whole.top-18., whole.width, 18.)
         page['flat_body'] = row
         x, y = (to_m(v) for v in plan.views[0].center)
         if multibody:
@@ -129,6 +131,9 @@ def body_flat_pages(native, source_model):
         native.set_scale(plan.name, plan.scale)
         native.fit(plan.name)
         native.flat_dimensions(plan.name)
+        native.arrange_dimensions(plan.name)
+        native.fit(plan.name, include_dimensions=True)
+        native.arrange_dimensions(plan.name, align=False)
         actual = native.actual_views(plan.name)[0]
         if actual.get('body_references') != (row.body_ref,) or actual.get('body_count') != 1:
             raise ApiError(row.label+': native açınım başka veya birden fazla gövde gösteriyor.')
@@ -203,13 +208,14 @@ def bom_page(native):
                       whole_area.width*.42, whole_area.height)
     plan.views = [replace(plan.views[0], center=plan.usable.center)]
     native.setup(plan, new=True)
+    whole_area = native.pages[plan.name].get('sheet_usable', whole_area)
     native.create_views(plan)
     native.fit(plan.name)
     view = native.pages[plan.name]['views']['main']
     c = session.c
     bom_type = c({'parts': 'swBomType_PartsOnly', 'top': 'swBomType_TopLevelOnly',
                   'indented': 'swBomType_Indented'}[options.bom_type])
-    table = call(view, 'InsertBomTable4', False, to_m(whole_area.x), to_m(whole_area.top),
+    table = call(view, 'InsertBomTable4', False, to_m(whole_area.x+2.), to_m(whole_area.top-2.),
                  c('swBOMConfigurationAnchor_TopLeft'), bom_type,
                  '' if options.bom_type == 'top' else info.source.configuration,
                  options.bom_template, False,
@@ -230,6 +236,11 @@ def bom_page(native):
         raise ApiError('BOM ayrılan alana sığmıyor; daha büyük pafta seçin veya BOM kapsamını azaltın.')
     native.pages[plan.name]['tables'].append(bounds)
     native.pages[plan.name]['validation_area'] = whole_area
+    left = bounds.right+options.gap_mm
+    if left >= whole_area.right:
+        raise ApiError('BOM tablosunun yanında görünüş için alan kalmadı.')
+    plan.usable = Box(left, whole_area.y, whole_area.right-left, whole_area.height)
+    native.fit(plan.name)
     rows, counts, unknown = [], Counter(), False
     columns = quantity_columns(generic_table, session)
     if len(columns) != 1:
@@ -306,3 +317,5 @@ def bom_page(native):
         result.warn('balloon_layout', 'Balonlar BOM’a bağlı oluşturuldu; lider çizgilerinin ve balon metinlerinin '
                     'yerleşimi ayrıca kontrol edilmeli.', plan.name)
     native.rebuild()
+    if options.balloons:
+        native.arrange_dimensions(plan.name, align=False)

@@ -4,6 +4,7 @@ IModelDoc2 and IDrawingDoc are distinct dual interfaces. Their pointers never
 leave this worker-owned adapter. See docs/automatic-drawing/SOLIDWORKS_API_REFERENCES.md.
 """
 
+from collections import Counter
 from contextlib import nullcontext
 from dataclasses import replace
 import math
@@ -14,7 +15,7 @@ from modules.cad_converter.api import ApiError, MODEL_IID, PART_IID
 from modules.tolerance_stack.solidworks_reader import nominal_value, DIMENSION_TYPES
 from .solidworks import call, get, put, prop, optional, values, variant, out_int, null_dispatch, as_interface
 from .models import Box, Finding, PAPERS, checkpoint, to_mm, to_m, degrees, identity
-from .layout import arrange, place_texts, text_box, union
+from .layout import arrange, format_bounds, place_texts, projection_symbol, text_box, union, usable_area
 from .validation import same_dimensions, validate_views, validate_annotations, validate_annotation_obstacles
 
 
@@ -91,7 +92,7 @@ def annotation_box(annotation):
     return union(boxes), estimated
 
 
-def annotation_leaders(annotation):
+def annotation_leaders(annotation, *, dimension=False):
     count = optional(annotation, 'GetLeaderCount')
     segments = []
     for index in range(count if type(count) is int and 0 < count <= 100 else 0):
@@ -99,7 +100,23 @@ def annotation_leaders(annotation):
         if len(raw) in (6, 9) and all(isinstance(x, (int, float)) and math.isfinite(x) for x in raw):
             points = [(to_mm(raw[i]), to_mm(raw[i+1])) for i in range(0, len(raw), 3)]
             segments.extend(zip(points, points[1:]))
-    return segments, type(count) is int and (count < 0 or count > 100 or count > len(segments))
+    unknown = type(count) is int and (count < 0 or count > 100 or count > len(segments))
+    if dimension:
+        # Display dimensions return GetLeaderCount=0 on SolidWorks 2025 SP5.
+        # Their dimension/extension lines remain available as display geometry.
+        data = optional(annotation, 'GetDisplayData')
+        line_count = optional(data, 'GetLineCount')
+        if type(line_count) is not int or not 0 <= line_count <= 1000:
+            return segments, True
+        for index in range(line_count):
+            raw = values(optional(data, 'GetLineAtIndex3', index, default=()))
+            if len(raw) != 10 or not all(isinstance(v, (int, float)) and math.isfinite(v) for v in raw):
+                unknown = True
+                continue
+            start, end = (to_mm(raw[4]), to_mm(raw[5])), (to_mm(raw[7]), to_mm(raw[8]))
+            if start != end and (start, end) not in segments:
+                segments.append((start, end))
+    return segments, unknown
 
 
 def derived_labels(view, planned):
@@ -235,7 +252,9 @@ class NativeDrawing:
                     self.result.warn('sheet_format', 'Şablonda antet / sayfa çerçevesi bulunamadı; firma .SLDDRT '
                                      'dosyası seçebilirsiniz.', plan.name)
                 return
-        zones = (to_m(self.options.margin_mm),)*4 + (4, 4)
+        inherited_zones = next(iter(self.pages.values())).get('zones') if new and self.pages else None
+        zones = (inherited_zones['margins']+(inherited_zones['rows'], inherited_zones['columns'])
+                 if inherited_zones else (to_m(self.options.margin_mm),)*4+(4, 4))
         scale1, scale2 = scale_ratio(plan.scale)
         def prefix(template, view_name, size=True):
             kind = c('swDwgTemplateCustom' if template else 'swDwgTemplateNone')
@@ -267,6 +286,16 @@ class NativeDrawing:
         else:
             raise ApiError('Pafta / şablon ayarı SolidWorks tarafından reddedildi. '
                            + self._sheet_arguments(prefix(template_name, ''), zones))
+        if inherited_zones:
+            sheet = call(self.drawing, 'GetCurrentSheet')
+            if (not call(sheet, 'SetZoneSizeDistribution', inherited_zones['distribution'],
+                         inherited_zones['rows'], inherited_zones['columns'])
+                    or not call(sheet, 'SetZoneSizeRegion', inherited_zones['region'])):
+                raise ApiError('Ek paftanın bölge dağılımı şablona göre korunamadı.')
+            for name, margin in zip(('Left', 'Right', 'Top', 'Bottom'), inherited_zones['margins']):
+                if not call(sheet, 'SetZoneMargin', c('swZone'+name+'Margin'), margin):
+                    raise ApiError('Ek paftanın bölge kenar boşlukları korunamadı.')
+            self.rebuild()
         self.result.measurements.setdefault('sheet_setup', {})[plan.name] = label
         if label != 'standard':
             self.result.warn('sheet_setup', f'Pafta ayarı ilk denemede reddedildi; "{label}" ayarıyla kuruldu.'
@@ -287,8 +316,58 @@ class NativeDrawing:
                 if note_type is not None and optional(annotation, 'GetType') == note_type}
 
     def register_page(self, plan, template_name):
+        sheet_area = usable_area(plan.width_mm, plan.height_mm, self.options)
+        frame, title_top = self.format_geometry(plan)
+        if frame is not None:
+            sheet_area = sheet_area.intersection(frame)
+            if sheet_area is None:
+                raise ApiError('Seçilen kenar boşlukları pafta biçiminin çerçevesiyle örtüşmüyor.')
+            bottom = max(sheet_area.y, title_top+2.)
+            if bottom >= sheet_area.top:
+                raise ApiError('Pafta biçiminin çerçevesi ve anteti görünüş alanı bırakmıyor.')
+            sheet_area = Box(sheet_area.x, bottom, sheet_area.width, sheet_area.top-bottom)
+        planned = plan.usable.intersection(sheet_area)
+        if planned is None:
+            raise ApiError('Görünüş için ayrılan alan pafta biçiminin çerçevesi dışında.')
+        plan.usable = planned
         self.pages[plan.name] = {'plan': plan, 'views': {}, 'format': template_name, 'tables': [],
-                                 'notes': [], 'format_notes': set(self.sheet_notes())}
+                                 'notes': [], 'format_notes': set(self.sheet_notes()), 'sheet_usable': sheet_area,
+                                 'format_frame': frame, 'format_title_top_mm': title_top,
+                                 'zones': self.sheet_zones()}
+        if frame is not None:
+            self.result.measurements.setdefault('format_bounds', {})[plan.name] = dict(
+                frame=frame, title_top_mm=title_top)
+
+    def sheet_zones(self):
+        # These APIs appeared in 2022. Earlier releases retain the existing setup fallback.
+        sheet = call(self.drawing, 'GetCurrentSheet')
+        rows, columns = out_int(), out_int()
+        distribution = optional(sheet, 'GetZoneSizeDistribution', rows, columns)
+        if isinstance(distribution, (tuple, list)) and len(distribution) == 3:
+            distribution, rows.value, columns.value = distribution
+        region = optional(sheet, 'GetZoneSizeRegion')
+        margins = tuple(optional(sheet, 'GetZoneMargin', self.session.constants.get('swZone'+name+'Margin', -1))
+                        for name in ('Left', 'Right', 'Top', 'Bottom'))
+        if (type(distribution) is not int or type(region) is not int or rows.value <= 0 or columns.value <= 0
+                or any(type(margin) not in (int, float) or not math.isfinite(margin) or margin < 0.
+                       for margin in margins)):
+            return None
+        return dict(distribution=distribution, rows=rows.value, columns=columns.value, region=region,
+                    margins=margins)
+
+    def format_geometry(self, plan):
+        sheet = call(self.drawing, 'GetCurrentSheet')
+        sketch = optional(sheet, 'GetTemplateSketch')
+        lines = []
+        line_type = self.session.constants.get('swSketchLINE')
+        for segment in values(optional(sketch, 'GetSketchSegments', default=())):
+            checkpoint(self.stop)
+            if line_type is None or optional(segment, 'GetType') != line_type:
+                continue
+            line = self.session.named_interface(segment, 'ISketchLine')
+            start, end = call(line, 'GetStartPoint2'), call(line, 'GetEndPoint2')
+            lines.append(tuple(tuple(to_mm(get(point, axis)) for axis in ('X', 'Y')) for point in (start, end)))
+        return format_bounds(lines, plan.width_mm, plan.height_mm)
 
     def standard_format(self, plan):
         """Read the installed landscape format when the drawing template has none."""
@@ -648,7 +727,7 @@ class NativeDrawing:
         for target in self.pages[name].get('notes', ()):
             note = target['handle']
             text = str(call(note, 'GetText') or '').replace('\r\n', '\n').replace('\r', '\n')
-            label = 'İzometrik ölçek etiketi' if target.get('scale_label') else 'Gövde kimliği'
+            label = target.get('label') or ('İzometrik ölçek etiketi' if target.get('scale_label') else 'Gövde kimliği')
             if text != target['text']:
                 code = 'scale_label_text' if target.get('scale_label') else 'body_heading'
                 findings.append(Finding('FAIL', code, label+' metni değişmiş.', name))
@@ -737,12 +816,11 @@ class NativeDrawing:
                     model_identity=(identity(self.info.source.path, configuration), model_name, kind, reference)
                                    if model_name else None,
                     position=tuple(float(v) for v in position)))
-                result[-1]['leaders'], result[-1]['leader_bounds_unknown'] = annotation_leaders(annotation)
+                result[-1]['leaders'], result[-1]['leader_bounds_unknown'] = annotation_leaders(annotation, dimension=True)
                 display = call(display, 'GetNext5')
         return result
 
     def annotation_obstacles(self, name):
-        from collections import Counter
         from .hole_annotations import hole_table_tags
         from .manufacturing import table_box
         page = self.pages[name]
@@ -776,8 +854,17 @@ class NativeDrawing:
                 if wizard_notes[content]:
                     wizard_notes[content] -= 1
                     kind = 'wizard_note'
+                if optional(specific, 'IsBendLineNote', property=True) is True:
+                    kind = 'bend_note'
                 if optional(specific, 'IsBomBalloon') is True:
                     kind = 'balloon'
+                    balloon = values(optional(specific, 'GetBalloonInfo', default=()))
+                    if len(balloon) == 7 and all(math.isfinite(v) for v in balloon) and balloon[6] > 0.:
+                        x, y, radius = to_mm(balloon[0]), to_mm(balloon[1]), to_mm(balloon[6])
+                        box = union([bounds for bounds in (box, Box(x-radius, y-radius, 2*radius, 2*radius))
+                                     if bounds is not None])
+                    else:
+                        estimated = True
                 if content and role in ('main', 'section', 'detail'):
                     labels = [v.derived.label for v in page['plan'].views if v.derived]
                     if any(content.strip() in (label, label+'-'+label, 'KESİT '+label+'-'+label,
@@ -789,8 +876,12 @@ class NativeDrawing:
                 record = dict(name=label, owner=role, kind=kind, annotation_kind=kind, box=box,
                                     estimated=estimated, leaders=leaders, leader_bounds_unknown=unreadable,
                                     text=content, dangling=optional(annotation, 'IsDangling'))
-                if kind == 'wizard_note' and role in page['views']:
-                    record['key'] = name, role, 'wizard_note', label
+                declared_note = next((note for note in page.get('notes', ())
+                                      if note['name'] == str(optional(specific, 'GetName') or label)), None)
+                if role == 'sheet' and declared_note is not None:
+                    record['area'] = declared_note['area']
+                if kind in ('wizard_note', 'balloon') and role in page['views']:
+                    record['key'] = name, role, kind, label
                     record['position'] = values(call(annotation, 'GetPosition'))
                     self.annotations[record['key']] = annotation
                 records.append(record)
@@ -1003,23 +1094,40 @@ class NativeDrawing:
                     self.result.warn('dimension_arrange', 'SolidWorks otomatik ölçü hizalamasını uygulayamadı.', name)
             call(self.model, 'ClearSelection2', True)
             self.rebuild()
-        records = self.dimensions(name)
-        outlines = {v['role']: v['outline'] for v in self.actual_views(name)}
-        extras = self.annotation_obstacles(name)
-        moving = [*records, *(record for record in extras if 'key' in record)]
-        fixed = [record for record in extras if 'key' not in record]
-        moves, unresolved = place_texts([(r['key'], r['owner'], r['box']) for r in moving],
-            outlines, self.pages[name]['plan'].usable,
-            obstacle_boxes=[record['box'] for record in fixed if record['box'] is not None],
-            obstacle_leaders=[line for record in fixed for line in record.get('leaders', ())])
-        for record in moving:
-            if record['key'] not in moves:
-                continue
-            dx, dy = moves[record['key']]
-            pos = record['position']
-            if len(pos) < 3 or not call(self.annotations[record['key']], 'SetPosition2',
-                                       pos[0]+to_m(dx), pos[1]+to_m(dy), pos[2]):
-                self.result.warn('dimension_move', 'Anotasyon konumu düzenlenemedi: '+record['name'], name)
+        for _ in range(8):
+            checkpoint(self.stop)
+            records = self.dimensions(name)
+            outlines = {v['role']: v['outline'] for v in self.actual_views(name)}
+            extras = self.annotation_obstacles(name)
+            moving = [*records, *(record for record in extras if 'key' in record)]
+            fixed = [record for record in extras if 'key' not in record]
+            anchors = {}
+            for record in records:
+                if record['kind'] not in ('diameter', 'radius'):
+                    continue
+                view = outlines[record['owner']]
+                points = Counter(point for segment in record.get('leaders', ()) for point in segment
+                                 if view.contains(Box(*point, 0., 0.)))
+                if points:
+                    anchors[record['key']] = points.most_common(1)[0][0]
+            moves, unresolved = place_texts([(r['key'], r['owner'], r['box']) for r in moving],
+                outlines, self.pages[name]['plan'].usable,
+                obstacle_boxes=[record['box'] for record in fixed if record['box'] is not None],
+                obstacle_leaders=[line for record in fixed for line in record.get('leaders', ())],
+                annotation_lines={record['key']: record.get('leaders', ()) for record in moving}, anchors=anchors)
+            if not moves:
+                break
+            for record in moving:
+                if record['key'] not in moves:
+                    continue
+                dx, dy = moves[record['key']]
+                pos = record['position']
+                if len(pos) < 3 or not call(self.annotations[record['key']], 'SetPosition2',
+                                           pos[0]+to_m(dx), pos[1]+to_m(dy), pos[2]):
+                    self.result.warn('dimension_move', 'Anotasyon konumu düzenlenemedi: '+record['name'], name)
+            # Moving a radial/diameter dimension can rotate its text. The
+            # following pass must use SolidWorks' new bounds and line geometry.
+            self.rebuild()
         if unresolved:
             self.result.warn('dimension_layout', f'{len(unresolved)} anotasyon metni için boş konum bulunamadı veya sınırlar okunamadı.',
                              name)
@@ -1114,6 +1222,80 @@ class NativeDrawing:
                     self.fit_standard_drawing_number(note)
                 page.setdefault('drawing_file_notes', {})[label] = (stable, published_stem)
                 page['standard_drawing_number'] = self.auto_format
+            if self.auto_format:
+                self.add_projection_symbol(name)
+
+    def projection_segments(self):
+        """A native sheet-sketch snapshot, independent of transient COM segment handles."""
+        sketch = call(call(self.drawing, 'GetFirstView'), 'GetSketch')
+        result = []
+        for segment in values(call(sketch, 'GetSketchSegments')):
+            kind = call(segment, 'GetType')
+            if kind == self.session.c('swSketchLINE'):
+                line = self.session.named_interface(segment, 'ISketchLine')
+                points = [tuple(round(float(get(point, axis)), 10) for axis in ('X', 'Y', 'Z'))
+                          for point in (call(line, 'GetStartPoint2'), call(line, 'GetEndPoint2'))]
+                geometry = tuple(sorted(points))
+            elif kind == self.session.c('swSketchARC'):
+                arc = self.session.named_interface(segment, 'ISketchArc')
+                center = call(arc, 'GetCenterPoint2')
+                geometry = tuple(round(float(get(center, axis)), 10) for axis in ('X', 'Y', 'Z'))
+                geometry += (round(float(call(arc, 'GetRadius')), 10),)
+            else:
+                continue
+            result.append((kind, geometry, get(segment, 'Color'), get(segment, 'Style'), get(segment, 'Width')))
+        return tuple(sorted(result))
+
+    def add_projection_symbol(self, name):
+        page = self.pages[name]
+        frame = page.get('format_frame')
+        if frame is None or page.get('projection_segments'):
+            return
+        # Only our installed standard formats use this free area left of their 180 mm title block.
+        area = Box(frame.x+5., frame.y+5., 36., 25.)
+        if area.right >= frame.right-180. or area.top >= page['format_title_top_mm']:
+            self.result.warn('projection_symbol', 'İzdüşüm sembolü için standart antetin yanında yer bulunamadı.', name)
+            return
+        if not call(self.drawing, 'ActivateView', ''):
+            raise ApiError('İzdüşüm sembolü için pafta eskizi etkinleştirilemedi.')
+        call(self.model, 'ClearSelection2', True)
+        sketch = call(call(self.drawing, 'GetFirstView'), 'GetSketch')
+        transform = get(sketch, 'ModelToSketchTransform')
+        manager = get(self.model, 'SketchManager')
+        before = self.projection_segments()
+        previous = get(manager, 'AddToDB')
+        def point(x, y):
+            return self.transform_point((to_m(x), to_m(y), 0.), transform)
+        lines, circles = projection_symbol(self.options.projection, area.x+3., area.y+16.)
+        try:
+            put(manager, 'AddToDB', True)
+            for start, end, center in lines:
+                segment = call(manager, 'CreateLine', *point(*start), *point(*end))
+                if segment is None:
+                    raise ApiError('İzdüşüm sembolünün çizgisi oluşturulamadı.')
+                self.projection_segment_style(segment, center)
+            for x, y, radius in circles:
+                segment = call(manager, 'CreateCircle', *point(x, y), *point(x+radius, y))
+                if segment is None:
+                    raise ApiError('İzdüşüm sembolünün çemberi oluşturulamadı.')
+                self.projection_segment_style(segment, False)
+        finally:
+            put(manager, 'AddToDB', previous)
+        self.rebuild()
+        after = self.projection_segments()
+        added = tuple(sorted((Counter(after)-Counter(before)).elements()))
+        if len(added) != 8:
+            raise ApiError('İzdüşüm sembolünün altı çizgi ve iki çemberi doğrulanamadı.')
+        page['projection_segments'] = added
+        label = ('1.' if self.options.projection == 'first' else '3.')+' AÇI'
+        note, note_name = self.insert_sheet_note(name, label, area.x+3., area.y+4.)
+        page['notes'].append(dict(handle=note, name=note_name, text=label, area=area, label='İzdüşüm yöntemi'))
+        self.result.measurements.setdefault('projection_symbols', {})[name] = self.options.projection
+
+    def projection_segment_style(self, segment, center):
+        put(segment, 'Color', 0)
+        put(segment, 'Style', self.session.c('swLineCENTER' if center else 'swLineCONTINUOUS'))
+        put(segment, 'Width', self.session.c('swLW_THIN' if center else 'swLW_NORMAL'))
 
     def fit_standard_drawing_number(self, note):
         # Keep the stock font family, alignment and property link.
@@ -1196,6 +1378,10 @@ class NativeDrawing:
                     verify_metadata(self.session, source, page['flat_body'], self.info)
                 source = None
             state = self.sheet_state(name)
+            if page.get('projection_segments'):
+                actual_segments = Counter(self.projection_segments())
+                if Counter(page['projection_segments'])-actual_segments:
+                    raise ApiError('İzdüşüm sembolünün geometrisi veya çizgi biçimi korunmamış: '+name)
             file_notes = page.get('drawing_file_notes', {})
             paper_notes = page.get('paper_label_notes', {})
             if file_notes or paper_notes:
@@ -1222,7 +1408,7 @@ class NativeDrawing:
             findings.extend(validate_annotations(records, {v['role']: v['outline'] for v in actual},
                                                   page['plan'].usable, name, bounds=bounds))
             findings.extend(validate_annotation_obstacles(records, extras, {v['role']: v['outline'] for v in actual},
-                                                          page['plan'].usable, name))
+                                                          page.get('sheet_usable', state['usable']), name))
             for record in [*records, *extras]:
                 if record.get('leader_bounds_unknown'):
                     findings.append(self._warning('annotation_leader_bounds', 'Lider çizgisi okunamadı.',
@@ -1309,6 +1495,16 @@ class NativeDrawing:
                 if set(handles) != set(state['expected']):
                     raise ApiError('SLDDRW yeniden açıldığında görünüşler eksik.')
                 original = self.pages[name]
+                if original.get('zones') is not None and check.sheet_zones() != original['zones']:
+                    raise ApiError('Kayıt sonrası pafta bölge dağılımı değişmiş.')
+                if original.get('format_frame') is not None:
+                    frame, title_top = check.format_geometry(original['plan'])
+                    expected_frame = original['format_frame']
+                    if frame is None or any(abs(getattr(frame, edge)-getattr(expected_frame, edge)) > .05
+                                            for edge in ('x', 'y', 'width', 'height')):
+                        raise ApiError('Kayıt sonrası pafta biçiminin çerçevesi korunmamış.')
+                    if abs(title_top-original['format_title_top_mm']) > .05:
+                        raise ApiError('Kayıt sonrası pafta biçiminin antet alanı değişmiş.')
                 if len(tables) != len(original['tables']):
                     raise ApiError('BOM tablosu kaydedilen teknik resimde bulunamadı veya tekrarlı.')
                 check.pages[name] = dict(original, views=handles, tables=tables, validation_area=state['usable'],
@@ -1325,15 +1521,15 @@ class NativeDrawing:
             for before, after in zip(snapshots, reread):
                 if not same_dimensions(before['dimensions'], after['dimensions']):
                     raise ApiError('Kayıt sonrası görünüşün ölçü kimliği, türü veya değeri değişmiş: '+after['name'])
-                def holes(state):
+                def manufacturing_annotations(state):
                     selected = [(r['kind'], r.get('text', ''), r.get('rows', 0), tuple(r.get('tags', ())))
                                 for r in state['annotations']
-                                if r['kind'] in ('hole_table', 'wizard_note')]
+                                if r['kind'] in ('hole_table', 'wizard_note', 'balloon', 'bend_note')]
                     selected.extend(('callout', str(r['value']), 0, ()) for r in state['dimensions']
                                     if r['annotation_kind'] == 'hole_callout')
                     return sorted(selected)
-                if holes(before) != holes(after):
-                    raise ApiError('Kayıt sonrası delik bilgisi / tablosu korunmamış.')
+                if manufacturing_annotations(before) != manufacturing_annotations(after):
+                    raise ApiError('Kayıt sonrası delik bilgisi, tablosu veya BOM balonları korunmamış.')
             if self.options.dxf and len(reread) == 1:
                 handles = check.pages[reread[0]['name']]['views']
                 for view in reread[0]['views']:
