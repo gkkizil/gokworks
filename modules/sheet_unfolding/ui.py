@@ -14,7 +14,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QButtonGroup, QCheckBox, QComb
                                QLineEdit, QListView, QListWidget, QListWidgetItem, QSplitter,
                                QTableWidget, QTableWidgetItem, QTabWidget, QVBoxLayout, QWidget, QStackedWidget, QTextBrowser)
 
-from gui_qt.components import AdaptiveRow, BasePage, Disclosure, button, label, scroll, section_header
+from gui_qt.components import AdaptiveRow, FlowRow, BasePage, Disclosure, button, label, scroll, section_header
 from gui_qt.theme import COLORS
 
 from .drawing import LAYERS, DevelopmentView, ReferenceSketch, SchemaSketch
@@ -917,13 +917,14 @@ class UnfoldPage(BasePage):
         self.flat_view = DevelopmentView(); self.flat_view.measured.connect(self.show_measure)
         self.flat_view.partClicked.connect(self.select_part)
         tools = QHBoxLayout(); tools.setSpacing(2)
-        tools.addWidget(button('Sığdır', self.flat_view.fit, flat=True)); tools.addWidget(button('1:1', self.flat_view.one_to_one, flat=True))
+        view_fit, view_one = button('Sığdır', self.flat_view.fit, flat=True), button('1:1', self.flat_view.one_to_one, flat=True)
         self.measure_button = button('Ölçüm', flat=True); self.measure_button.setCheckable(True)
         self.measure_button.toggled.connect(self.flat_view.set_measuring)
         self.measure_button.setToolTip('İki köşe/uç noktaya tıklayın; uzaklık servis geometrisinden hesaplanır.')
         self.focus_button = button('Yalnız seçili parça', flat=True); self.focus_button.setCheckable(True)
         self.focus_button.toggled.connect(self.flat_view.set_focus_selected)
-        tools.addWidget(self.measure_button); tools.addWidget(self.focus_button); tools.addStretch(1)
+        # Same view commands; in a narrow pane they stack instead of cutting "Yalnız seçili parça".
+        tools.addWidget(AdaptiveRow(view_fit, view_one, self.measure_button, self.focus_button, spacing=2), 1)
         layers = QVBoxLayout(); layers.setSpacing(2); self.layer_boxes = {}
         for key, title, token, style, width in LAYERS:
             box = QCheckBox(f'{title} {"━" if style == Qt.SolidLine else "╍" if style == Qt.DashLine else "┄" if style == Qt.DotLine else "─·"}')
@@ -997,14 +998,13 @@ class UnfoldPage(BasePage):
         self.messages = QTextBrowser()
         self.export_buttons = {key: button(title, lambda *_, k=key: self.export_current(k)) for key, title in EXPORTS}
         self.nesting_button = button("Nesting'e gönder", self.send_to_nesting)
-        exports = QWidget(); ebox = QHBoxLayout(exports); ebox.setContentsMargins(0, 0, 0, 0); ebox.setSpacing(4)
-        ebox.addWidget(label('Çıktı', 'muted'))
         self.export_development=QComboBox();self.export_development.setAccessibleName('Açınım çıktı türü')
         for title,value in (('Güncel açınım','current'),('Nominal açınım','nominal'),('Telafili açınım','compensated'),('Nominal / telafili karşılaştırma','comparison')):
             self.export_development.addItem(title,value)
         self.export_development.currentIndexChanged.connect(self.refresh_actions)
-        for widget in (*self.export_buttons.values(), self.nesting_button):
-            ebox.addWidget(widget)
+        exports = FlowRow(spacing=4, align_right=True)      # wraps in a narrow window instead of cutting labels
+        for widget in (label('Çıktı', 'muted'), *self.export_buttons.values(), self.nesting_button):
+            exports.add(widget)
         result_tab = QWidget(); rbox = QVBoxLayout(result_tab); rbox.setContentsMargins(0, 4, 0, 0)
         rbox.addWidget(self.part_table, 1); rbox.addWidget(self.method_label)
         self.bend_lines=QCheckBox('Büküm çizgilerini ekle');self.bend_lines.setAccessibleName('Büküm çizgilerini ekle')
@@ -1012,11 +1012,9 @@ class UnfoldPage(BasePage):
         self.bend_lines.setToolTip('Açık: DXF/DWG dosyasında büküm yerleri ayrı BEND katmanında çizgi olarak bulunur (abkant için işaret).\n'
                                    'Kapalı: dosyada yalnız kesilecek dış ve iç konturlar olur.')
         self.bend_lines.toggled.connect(lambda on:self.settings.set('unfold_bend_lines',bool(on)))
-        selection=QHBoxLayout();selection.addWidget(label('Açınım seçimi','muted'));selection.addWidget(self.export_development)
-        selection.addSpacing(12);selection.addWidget(self.bend_lines);selection.addStretch(1)
-        rbox.addLayout(selection)
+        rbox.addWidget(AdaptiveRow(label('Açınım seçimi','muted'),self.export_development,self.bend_lines,spacing=8))
         rbox.addWidget(label('DXF / DWG: kesim konturları düz çizgi ve yay olarak yazılır (spline yok); ölçü 1:1, mm.','muted'))
-        out = QHBoxLayout(); out.addStretch(1); out.addWidget(exports); rbox.addLayout(out)
+        rbox.addWidget(exports)
         messages_tab = QWidget(); mbox = QVBoxLayout(messages_tab); mbox.setContentsMargins(0, 4, 0, 0); mbox.addWidget(self.messages)
 
         self.project_table = _table(['Kod', 'Ad', 'Şekil / varyant', 'Rev.', 'Kalınlık', 'Malzeme', 'Adet', 'Durum'], stretch=1)
@@ -1035,7 +1033,7 @@ class UnfoldPage(BasePage):
         prow.addStretch(1); prow.addWidget(self.project_zip_button)
         pbox.addLayout(prow); pbox.addWidget(self.project_table, 1)
         self.result_tabs = QTabWidget(); self.result_tabs.setDocumentMode(True)
-        self.result_tabs.addTab(result_tab, 'Parçalar'); self.result_tabs.addTab(messages_tab, 'Uyarılar')
+        self.result_tabs.addTab(scroll(result_tab), 'Parçalar'); self.result_tabs.addTab(messages_tab, 'Uyarılar')
         self.result_tabs.addTab(project_tab, 'Proje')
         self.forming_results=QTextBrowser();self.forming_results.setAccessibleName('Şekillendirme hesap sonuçları')
         self.result_tabs.addTab(self.forming_results,'Telafi / yaylanma')

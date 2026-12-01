@@ -147,7 +147,7 @@ class WeightPage(CalculationPage):
         self.list_view.setEditTriggers(QAbstractItemView.DoubleClicked | QAbstractItemView.EditKeyPressed)
         self.list_view.setAccessibleName('Hesaplama listesi')
         self.list_view.setMinimumHeight(150); self.list_view.setMaximumHeight(280)
-        fit_columns(self.list_view, elastic=0, minimum=76, defaults={4: 70, 5: 46, 6: 72, 7: 82, 8: 86, 9: 76},
+        fit_columns(self.list_view, elastic=0, minimum=66, defaults={4: 70, 5: 46, 6: 72, 7: 82, 8: 86, 9: 72},
                     settings=self.settings, key='weight.list')
         self.right.insertWidget(self.right.count() - 1, self.list_view)
         tools = QWidget(); tools_layout = QHBoxLayout(tools); tools_layout.setContentsMargins(0, 0, 0, 0)

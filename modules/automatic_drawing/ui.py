@@ -11,7 +11,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QButtonGroup, QPushButton, QCh
     QVBoxLayout, QWidget)
 
 from gui_qt.components import empty_state, set_style_sheet
-from gui_qt.components import (BasePage, AdaptiveRow, Disclosure, NumberSpinBox, button,
+from gui_qt.components import (BasePage, AdaptiveRow, FlowRow, Disclosure, NumberSpinBox, button,
     configure_view, fit_columns, label, scroll)
 from gui_qt.theme import COLORS
 from .models import Options, PAPERS, SCALES, STAGES, Source
@@ -107,45 +107,6 @@ class Overlay(QWidget):
         if event.type() == QEvent.Resize:
             self.setGeometry(self.view.viewport().rect())
         return super().eventFilter(watched, event)
-
-
-class FlowRow(QWidget):
-    """Chips left to right, wrapping onto new lines instead of clipping."""
-
-    def __init__(self, spacing=6):
-        super().__init__(); self.spacing = spacing; self.chips = []
-        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
-
-    def add(self, widget):
-        widget.setParent(self); self.chips.append(widget); self.relayout()
-
-    def _place(self, width, apply=False):
-        x = y = line = 0
-        for chip in self.chips:
-            if chip.isHidden():
-                continue
-            size = chip.sizeHint()
-            if x and x+size.width() > width:
-                x, y, line = 0, y+line+self.spacing, 0
-            if apply:
-                chip.setGeometry(x, y, size.width(), size.height())
-            x += size.width()+self.spacing; line = max(line, size.height())
-        return y+line
-
-    def relayout(self):
-        self.updateGeometry(); self._place(self.width(), True)
-
-    def hasHeightForWidth(self):
-        return True
-
-    def heightForWidth(self, width):
-        return self._place(width)
-
-    def sizeHint(self):
-        return QSize(400, self._place(max(self.width(), 400)))
-
-    def resizeEvent(self, event):
-        super().resizeEvent(event); self._place(self.width(), True)
 
 
 class Reflow(QWidget):
@@ -283,10 +244,11 @@ class AutoDrawingPage(BasePage):
                 ('3 · Sonuçlar', 'Oluşturulan resimler, bulgular ve SolidWorks PDF’i.'))):
             step = QPushButton(title); step.setCheckable(True); step.setProperty('step', True)
             step.setToolTip(tip); step.setAccessibleName('Adım '+title)
-            self.step_group.addButton(step, index); steps_row.addWidget(step); self.step_buttons.append(step)
-        steps_row.addStretch()
+            self.step_group.addButton(step, index); self.step_buttons.append(step)
         self.help_button = button('Bu araç neyi yapar?', self.show_coverage, flat=True)
-        steps_row.addWidget(self.help_button)
+        # Steps left, help right; in a narrow column the row stacks instead of cutting the labels.
+        steps_row.addWidget(AdaptiveRow(*self.step_buttons, spacing=6), 1)
+        steps_row.addWidget(AdaptiveRow(self.help_button, align_right=True), 1)
         rl.addLayout(steps_row)
         guide = QFrame(); guide.setProperty('card', True); guide.setObjectName('drawingGuide')
         gl = QHBoxLayout(guide); gl.setContentsMargins(12, 8, 12, 8); gl.setSpacing(10)

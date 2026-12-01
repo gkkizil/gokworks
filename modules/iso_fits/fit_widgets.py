@@ -144,15 +144,15 @@ class InsightPanel(QFrame):
         self.setObjectName('fitInsight')
         self.appearance = appearance
         body = QVBoxLayout(self); body.setContentsMargins(12, 10, 12, 10); body.setSpacing(6)
-        metrics = QHBoxLayout(); metrics.setSpacing(24)
+        metrics = QVBoxLayout(); metrics.setSpacing(2)      # property rows: label left, value right
         self.metric_labels = {}
         for key, caption in (('min', 'En az boşluk · Cmin'), ('max', 'En çok boşluk · Cmax')):
             column = QHBoxLayout(); column.setSpacing(6)
-            title = label(caption, 'muted', wrap=False); column.addWidget(title)
+            title = label(caption, 'muted', wrap=False); column.addWidget(title); column.addStretch(1)
             value = QLabel(''); value.setTextInteractionFlags(Qt.TextSelectableByMouse); value.setProperty('pcValue', True)
-            column.addWidget(value)
+            value.setAlignment(Qt.AlignRight | Qt.AlignVCenter); column.addWidget(value)
             self.metric_labels[key] = value; metrics.addLayout(column)
-        metrics.addStretch(); body.addLayout(metrics)
+        body.addLayout(metrics)
         rule = QFrame(); rule.setProperty('separator', True); rule.setFixedHeight(1); body.addWidget(rule)
         self.meaning = label(''); body.addWidget(self.meaning)
         usage_title = label('Kullanım ve örnekler', 'section')

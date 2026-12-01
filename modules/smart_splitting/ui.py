@@ -206,7 +206,7 @@ class SmartSplittingPage(BasePage):
         toolbar=QHBoxLayout(); toolbar.setSpacing(10)
         self.original=QCheckBox('Orijinal konturu göster'); self.original.toggled.connect(self.redraw)
         toolbar.addWidget(self.original)
-        self.legend=label('Kesikli mavi: birleştirme çizgisi · sarı artı: bölme merkezi · kırmızı tarama: yasaklı bölge','muted',wrap=False)
+        self.legend=label('Kesikli mavi: birleştirme çizgisi · sarı artı: bölme merkezi · kırmızı tarama: yasaklı bölge','muted')
         toolbar.addWidget(self.legend,1)
         self.canvas=SplitCanvas(); toolbar.addWidget(button('Sığdır',self.canvas.fit))
         rl.addLayout(toolbar); rl.addWidget(self.canvas,3)
