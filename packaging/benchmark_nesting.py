@@ -20,7 +20,9 @@ MIXED_RECTANGLE = 'gardeyn4_variable_stock_stainless'
 VARIABLE_STOCK = {'gardeyn4_variable_stock':'gardeyn4_c', 'gardeyn7_variable_stock':'gardeyn7_c',
                   MIXED_RECTANGLE:'gardeyn4_c'}
 REMNANT = '2d-irregular-remnant-with-void'
-EXTERNAL = (*PUBLIC, *PUBLIC_CONTINUOUS, MIXED, MIXED_VARIABLE, THREE_STOCK_GROUPS, *VARIABLE_STOCK, REMNANT)
+CUTNESTING_2D = ('2d-exact-square-grid', '2d-steel-plate-grid', '2d-wood-panel-grid',
+                 REMNANT, '2d-stock-exhausted')
+EXTERNAL = (*PUBLIC, *PUBLIC_CONTINUOUS, MIXED, MIXED_VARIABLE, THREE_STOCK_GROUPS, *VARIABLE_STOCK, *CUTNESTING_2D)
 CASES = (*LOCAL, *EXTERNAL)
 
 
@@ -39,6 +41,7 @@ def measure(case, seconds, datasets, quality='Dengeli'):
     initial = None
     source_hash = None
     source_files = None
+    seed = 42
     method = 'integrated'
     if case == 'example':
         project, _ = load_project(Path('docs/nesting-example/Ornek.goknest.json'))
@@ -67,16 +70,17 @@ def measure(case, seconds, datasets, quality='Dengeli'):
         project.sheets = [Sheet(key,key,width,1035,stock=2)
                           for key,width in (('small',830),('medium',1035),('large',1285))]
         project.options.rotation = False
-    elif case == REMNANT:
+    elif case in CUTNESTING_2D:
         raw = (datasets / f'{case}.json').read_bytes()
         source_hash = hashlib.sha256(raw).hexdigest()
         reference = json.loads(raw)
         data = reference['input']
         part, = data['parts']
         sheet, = data['sheets']
-        if (reference['id']!=case or data['unit']!='mm' or not sheet['isRemnant']
-                or part['materialGroup']!=sheet['materialGroup']):
-            raise ValueError('Artık sac ölçüm verisi beklenen biçimde değil.')
+        if (reference['schemaVersion']!='cutnesting.benchmark.case.2d.v1' or reference['id']!=case
+                or data['unit']!='mm' or sheet['isRemnant']!=(case==REMNANT)
+                or part['materialGroup']!=sheet['materialGroup'] or data['lockedPlacements'] or part['priority']):
+            raise ValueError('CutNesting ölçüm verisi beklenen biçimde değil.')
         def outline(record):
             geometry = record['geometry']
             shell = [(p['x'],p['y']) for p in geometry['outer']]
@@ -86,10 +90,17 @@ def measure(case, seconds, datasets, quality='Dengeli'):
         thickness = float(material.rsplit('::',1)[-1])
         project.materials = [Material(material,material,7850)]
         project.parts = [Part.create(part['name'],outline(part),material,thickness,quantity=part['quantity'])]
-        project.sheets = [Sheet(sheet['id'],sheet['name'],material=material,thickness=thickness,
-                                stock=sheet['quantity']).with_outline(outline(sheet))]
-        if (project.sheets[0].width,project.sheets[0].height)!=(sheet['width'],sheet['height']):
-            raise ValueError('Artık sac konturu ve zarf ölçüsü uyuşmuyor.')
+        stock = Sheet(sheet['id'],sheet['name'],sheet['width'],sheet['height'],
+                      material=material,thickness=thickness,stock=sheet['quantity'])
+        geometry = outline(sheet)
+        if sheet['isRemnant']:
+            stock = stock.with_outline(geometry)
+            if (stock.width,stock.height)!=(sheet['width'],sheet['height']):
+                raise ValueError('Artık sac konturu ve zarf ölçüsü uyuşmuyor.')
+        elif not stock.polygon.equals(geometry):
+            raise ValueError('Dikdörtgen stok konturu ve levha ölçüsü uyuşmuyor.')
+        project.sheets = [stock]
+        seed = data['deterministicSeed']
         project.options.angles = part['allowedRotations']
         project.options.margin = data['options']['edgeMargin']
         project.options.gap = data['options']['partGap']
@@ -142,11 +153,11 @@ def measure(case, seconds, datasets, quality='Dengeli'):
                        if len(source_files)>1 else next(iter(source_files.values())))
 
     project.options.seconds = seconds
-    project.options.seed = 42
+    project.options.seed = seed
     project.options.quality = quality
     if case != 'example':
         project.name = case
-        if case != REMNANT:
+        if case not in CUTNESTING_2D:
             project.options.gap = 3.
             project.options.kerf = .2
         for i, part in enumerate(project.parts):
