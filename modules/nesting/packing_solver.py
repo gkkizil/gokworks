@@ -535,32 +535,62 @@ def search(project, deadline, stop=None):
         _reap(worker.process)
         return True
 
-    def split_stock(parts, sheets, finished, allowance):
+    def split_stock(job, parts, sheets, allowance):
         until = min(deadline,time.monotonic()+allowance)
         seconds = min(2.8,(allowance-.8)/4)
-        layouts = []
 
         def check():
             checkpoint(.8)
-            if finished.is_set() or time.monotonic()>=until-.8:
+            if job.finished.is_set() or time.monotonic()>=until-.8:
                 raise InterruptedError()
 
-        def pack(name, demand, sheet, profits):
+        def pack(name, demand, sheet, profits, allocated):
             check()
             request,stock,origins = _request(project,demand,[sheet],check)
             request['objective'] = 'knapsack'
             for spec,profit in zip(request['item_types'],profits):
                 spec['profit'] = profit
-            duration = min(seconds,until-time.monotonic())
+            duration = min(allocated,until-time.monotonic())
             worker = launch(request,name,demand,stock,origins,duration,minimum=.8,deadline_fraction=1.)
             try:
                 limit = min(until,time.monotonic()+duration+PARTITION_EXIT_GRACE)
-                if finish_stock_probe(worker,finished,limit) and (worker.process.returncode==0 or worker.stage_expired):
+                if finish_stock_probe(worker,job.finished,limit) and (worker.process.returncode==0 or worker.stage_expired):
                     return worker._certificate_result(stopping=worker.stage_expired)
             finally:
                 _reap(worker.process)
             return None
 
+        def make_layout(index, first, second, profits, area_value, first_seconds=seconds):
+            prefix = f'partition-{index}'
+            packed = pack(prefix+'-first',parts,first,profits,first_seconds)
+            if packed is None:
+                return None
+            rows,counts = packed
+            needed = [replace(p,quantity=p.quantity-counts[p.id]) for p in parts if p.quantity>counts[p.id]]
+            if needed:
+                rest = pack(prefix+'-second',needed,second,[p.area if area_value else 1. for p in needed],
+                            seconds)
+                if rest is not None:
+                    extra,more = rest
+                    rows += [replace(row,instance=row.instance+counts[row.part_id]) for row in extra]
+                    counts += more
+            layout = _NativeLayout(project,parts,rows,counts)
+            job.layouts.append(layout)
+            return layout
+
+        def retry(index, first, second, layout, profits):
+            boosted = [value*1.35 if layout.counts[p.id]<p.quantity else value
+                       for value,p in zip(profits,parts)]
+            return make_layout(2,first,second,boosted,index==1)
+
+        def complete(layout):
+            if layout is None or any(layout.counts[p.id]!=p.quantity for p in parts):
+                return False
+            missing = [p.id for p in project.parts for _ in range(p.quantity)]
+            empty = Result(project.fingerprint(),[],missing,'PackingSolver','',0.,0,'')
+            return layout.contender(empty,stop) is not None
+
+        offered_repair = False
         try:
             # Preserve a complete incumbent while partitioning hard orders with
             # independent single-sheet knapsacks. The first values favor hard
@@ -571,34 +601,90 @@ def search(project, deadline, stop=None):
                 left,bottom,right,top = part.polygon.bounds
                 profits.append(math.sqrt(part.area)*max(right-left,top-bottom))
             small,large = sorted(sheets,key=lambda sheet:sheet.area)
-            for index,(first,second) in enumerate(((large,small),(small,large))):
-                prefix = f'partition-{index}'
-                packed = pack(prefix+'-first',parts,first,profits)
-                if packed is None:
+            demand_area = sum(part.area*part.quantity for part in parts)
+            extended = allowance >= 16.
+            # A dense order benefits from having the larger plate available
+            # for the remainder and from rebalancing this split early.
+            dense = extended and demand_area >= .75*(small.area+large.area)
+            profiles = ((1,small,large),(0,large,small)) if dense else ((0,large,small),(1,small,large))
+            winner = None
+            retried = False
+            for index,first,second in profiles:
+                first_seconds = 4. if extended and not dense and index==0 else seconds
+                layout = make_layout(index,first,second,profits,index==1,first_seconds)
+                if layout is None:
                     continue
-                rows,counts = packed
-                needed = [replace(p,quantity=p.quantity-counts[p.id]) for p in parts if p.quantity>counts[p.id]]
-                if needed:
-                    rest = pack(prefix+'-second',needed,second,[p.area if index else 1. for p in needed])
-                    if rest is not None:
-                        extra,more = rest
-                        rows += [replace(row,instance=row.instance+counts[row.part_id]) for row in extra]
-                        counts += more
-                layouts.append(_NativeLayout(project,parts,rows,counts))
-                if all(counts[part.id]==part.quantity for part in parts):
-                    break
+                if complete(layout):
+                    return
+                if dense and index==1 and until-time.monotonic()>=4*seconds:
+                    retried = True
+                    if complete(retry(index,first,second,layout,profits)):
+                        return
+                if dense and index==1:
+                    offered_repair = True
+                    if repair_partition(job,parts,until):
+                        return
+                # A larger second plate gives the remaining copies more room.
+                rank = len(layout.placements),second.area
+                if winner is None or rank>winner[0]:
+                    winner = rank,index,first,second,layout
+            if not retried and winner is not None and until-time.monotonic()>=2*seconds:
+                _,index,first,second,layout = winner
+                # Correct the value of the items left out by the best split.
+                # The original certificates remain available to the caller.
+                retry(index,first,second,layout,profits)
         except InterruptedError:
             pass
         except (OSError,ValueError,GEOSException) as error:
             LOGGER.warning('PackingSolver two-sheet search could not continue: %s',error)
-        return tuple(layouts)
+        if not offered_repair:
+            repair_partition(job,parts,until)
+
+    def repair_partition(job,parts,until):
+        now = time.monotonic()
+        repair_limit = min(until,now+(4. if options.quality=='Yüksek' else 2.4))
+        if job.layouts and repair_limit-now>=.5 and not job.finished.is_set():
+            def check_repair():
+                if time.monotonic()>=repair_limit or job.finished.is_set() or (stop is not None and stop.is_set()):
+                    raise InterruptedError()
+
+            try:
+                from .local_repair import repair_unplaced
+                demand = [p.id for p in project.parts for _ in range(p.quantity)]
+                seed = Result(project.fingerprint(),[],demand,'PackingSolver','',0.,0,'')
+                areas = {p.id:p.area for p in parts}
+
+                def repair_rank(layout):
+                    # Keep every original plan for the final comparison. At
+                    # equal counts, repair the layout with an easier first gap.
+                    smallest = min((areas[p.id] for p in parts if layout.counts[p.id]<p.quantity),
+                                   default=0.)
+                    return -len(layout.placements),smallest
+
+                for layout in sorted(job.layouts,key=repair_rank):
+                    check_repair()
+                    proposal = layout.contender(seed,stop)
+                    if proposal is not None:
+                        seed = proposal
+                        break
+                if seed.placements and seed.unplaced:
+                    for proposal in repair_unplaced(project,seed,check_repair,stop):
+                        counts = Counter(p.part_id for p in proposal.placements)
+                        job.layouts.append(_NativeLayout(project,parts,proposal.placements,counts))
+                        if not proposal.unplaced:
+                            return True
+            except InterruptedError:
+                pass
+            except (OSError,ValueError,OverflowError,GEOSException) as error:
+                LOGGER.warning('PackingSolver local repair could not continue: %s',error)
+        return False
 
     def two_stock_portfolio(job, parts, sheets, payload, stocks, origins, allowance):
         until = min(deadline,time.monotonic()+allowance)
         # Two native irregular searches can exhaust the same CPU cores before
         # either writes a layout. Give the individual plates their own time
         # first, then use the remaining native time for the full request.
-        job.layouts.extend(split_stock(parts,sheets,job.finished,allowance-1.8))
+        split_stock(job,parts,sheets,allowance-1.8)
         remaining = until-time.monotonic()
         if remaining>=.8 and not job.finished.is_set():
             try:
@@ -829,7 +915,7 @@ def search(project, deadline, stop=None):
                                         if not paired and probe_cap>=1.5 and free_angles else None)
                             if paired:
                                 job = _GroupPortfolio(None,Event(),[])
-                                partition_allowance = min(max(cap,20.),.75*(deadline-time.monotonic()))
+                                partition_allowance = min(max(cap,22.5),.75*(deadline-time.monotonic()))
                                 job.future = probe_executor.submit(two_stock_portfolio,job,parts,sheets,
                                                                   payload,stocks,origins,partition_allowance)
                                 resources.callback(job.close)

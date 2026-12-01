@@ -39,6 +39,10 @@ python packaging/benchmark_nesting.py --baseline ../gokworks-nesting-1.21-releas
 
 İki farklı levhadan birer adet bulunan işlerde motor, süre elverdiğinde iki yerleşim sırasını da dener. İlk levha için parçaların alanı ve en uzun boyutu, ikinci levha için kalan kopya sayısı veya alanı ağırlıklandırılır. Motor iki levhadaki adetleri birleştirir ve sonucu özgün stok ve konturlarla doğrular. [PackingSolver sıralı knapsack araması](https://fontanf.github.io/packingsolver/internals/generic_algorithms.html)
 
+Motor, yoğun işlerde büyük levhayı kalan parçalara ayıran sırayı öne alır. Ek süre olduğunda ilk levha aramasında eksik kalan parça türlerinin ağırlığını artırır ve doğrulanmış planlar arasından en iyi sonucu seçer. [PackingSolver sıralı değer düzeltmesi](https://fontanf.github.io/packingsolver/internals/generic_algorithms.html#sequential-value-correction)
+
+İki levhalı aramadan eksik parçalar kalırsa doluluk haritası düşük çakışmalı konumları öne çıkarır. Motor bir konumu ancak gerçek kontur doğrulaması ve taşınan parçaların tamamının yeniden yerleşimi başarılı olduğunda kabul eder. [nesting2d doluluk haritası yaklaşımı](https://github.com/RaphaelMouallem/nesting2d)
+
 ```powershell
 python packaging/benchmark_nesting.py --baseline ../gokworks-nesting-1.22-integrated-release --datasets ../gokworks-nesting-public --cases gardeyn4_two_plates gardeyn7_two_plates --seconds 30 --repeat 3 --output nesting-two-plates.json
 ```
@@ -48,6 +52,8 @@ Levha sayısını azaltma denemesinden sonra motor, aynı malzemedeki hazır yer
 `gardeyn_mixed_c` iki serbest dönüş dosyasını tek siparişte kullanır. Her malzeme için 3.000 × 1.500 mm ölçüsünde dört levha tanımlanır. Her iki malzemenin net parça alanı bir levhadan büyük olduğu için tam bir yerleşim en az dört levha gerektirir.
 
 `2d/v1` altındaki beş JSON dosyasını veri klasörüne kaydedin. Motor, bu işlerde kaynak geometrisini, stok adetlerini, dönüş kısıtlarını, parça aralıklarını ve kaynak tohum değerini kullanır. Kalite ve süre komuttan alınır. [Technodweep CutNesting v1.1.0 ölçüm verisi](https://github.com/technodweep/cutnesting-benchmarks/tree/v1.1.0/datasets/2d/v1/cases)
+
+CutNesting'in yayımlanmış yerleşimleri aynı beş girişle adet, stok alanı ve yerleşen parça alanı üzerinden karşılaştırılabilir. Yayımlanmış süreler, kaynak makinedeki senkron Rust çağrısına aittir. [CutNesting Benchmarks and Sample Files, CC BY 4.0](https://cutnesting.com/benchmarks/2d-nesting/)
 
 ```powershell
 python packaging/benchmark_nesting.py --datasets ../gokworks-nesting-public --cases 2d-exact-square-grid 2d-steel-plate-grid 2d-wood-panel-grid 2d-irregular-remnant-with-void 2d-stock-exhausted --seconds 10 --repeat 3 --output nesting-cutnesting-2d.json

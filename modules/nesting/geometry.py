@@ -1,6 +1,6 @@
 """Rigid material transforms and filled outer envelopes for placement ordering."""
 
-from shapely import affinity, union_all
+from shapely import affinity, dwithin, union_all
 from shapely.geometry import Polygon
 from shapely.geometry.polygon import orient
 from collections import defaultdict,deque
@@ -23,6 +23,13 @@ def rotated(part, angle):
 
 def placed(part, placement):
     return affinity.translate(rotated(part, placement.angle), placement.x, placement.y)
+
+
+def violates_clearance(fixed, moving, gap):
+    if gap>1e-6:
+        # Intersecting material already violates positive clearance.
+        return dwithin(fixed,moving,gap) and moving.distance(fixed)+1e-6<gap
+    return fixed.intersects(moving) and moving.intersection(fixed).area>1e-6
 
 
 def rings(g):
