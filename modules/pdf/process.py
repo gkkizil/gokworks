@@ -66,6 +66,9 @@ def run_worker(request_path):
     for name in ('recursive', 'overwrite'):
         if type(config.get(name)) is not bool:
             raise ValueError('Geçersiz PDF aktarım seçeneği.')
+    listed = config.get('drawings')
+    if listed is not None and (not isinstance(listed, list) or not all(isinstance(d, str) for d in listed)):
+        raise ValueError('Geçersiz PDF teknik resim listesi.')
     folder = request_path.parent
     diagnostics.enable('pdf-worker', config.get('diagnostic_log'))
     context = {}
@@ -90,7 +93,8 @@ def run_worker(request_path):
         try:
             from modules.pdf.exporter import export_drawings
             export_drawings(config['source'], config['output'], config['recursive'],
-                            config['overwrite'], sink, _Stop(folder/'stop'), checkpoint=checkpoint)
+                            config['overwrite'], sink, _Stop(folder/'stop'), checkpoint=checkpoint,
+                            **({'drawings': listed} if listed is not None else {}))
         except Exception as error:
             sink.put(('done', dict(state='error', total=0, processed=0, succeeded=0,
                                    skipped=0, failed=0, error=str(error))))
@@ -118,7 +122,7 @@ def _cleanup_temporary(context, output):
 
 
 def export_drawings(source_folder, output_folder, include_subfolders,
-                    overwrite_existing, events, stop_event=None):
+                    overwrite_existing, events, stop_event=None, *, drawings=None):
     """Queue-compatible wrapper. The terminal event waits for clean worker exit.
 
     Cancellation is cooperative: finish an in-flight SaveAs, then stop. Never
@@ -189,6 +193,7 @@ def export_drawings(source_folder, output_folder, include_subfolders,
             request.write_text(json.dumps(dict(protocol=PROTOCOL, source=str(source_folder),
                 output=str(output_folder), recursive=bool(include_subfolders),
                 overwrite=bool(overwrite_existing),
+                drawings=None if drawings is None else [str(d) for d in drawings],
                 diagnostic_log=str(diagnostic_log) if diagnostic_log else None),
                 ensure_ascii=False), encoding='utf-8')
             event_path.touch()
