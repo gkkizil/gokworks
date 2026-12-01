@@ -239,7 +239,8 @@ class ProfileCuttingPage(BasePage):
         self.search = QLineEdit(); self.search.setPlaceholderText('Parça, profil veya malzeme ara…')
         self.search.setClearButtonEnabled(True)
         from gui_qt.icons import icon
-        self.search.addAction(icon('search', '#8A9099'), QLineEdit.LeadingPosition)
+        from gui_qt.theme import ICON_NEUTRAL
+        self.search.addAction(icon('search', ICON_NEUTRAL), QLineEdit.LeadingPosition)
         self.status_filter = QComboBox()
         for text, value in (('Profiller','!Hariç'),('Tüm satırlar',None),('Hazır','Hazır'),('Eksik bilgi','Eksik bilgi'),('Hariç','Hariç')):
             self.status_filter.addItem(text, value)

@@ -28,6 +28,9 @@ COLORS = {
                   canvas='#F7F8F9', grid='#E3E6EA'),
 }
 
+# Neutral grey for line-edit glyphs (search, clear) that read on both appearances.
+ICON_NEUTRAL = '#8A9099'
+
 # Categorical drawing colours: tell part types or bend steps apart on a drawing.
 # Never blue: the accent means selection. Tinted per appearance by the caller.
 CATEGORY_COLORS = ('#9d8ce0', '#e0a94f', '#4fb8a8', '#de7f93', '#8fbf5a', '#c99a6b', '#6fa3b8', '#c58bd0')
@@ -73,6 +76,7 @@ QLabel[role="success"] { color: %(success)s; }
 QLabel[role="section"] { font-size: %(size_section)spx; font-weight: 600; }
 QLabel[eyebrow="true"] { font-size: %(size_section)spx; font-weight: 600; padding: 4px 0 2px 0; }
 QFrame[separator="true"] { background: %(border)s; border: 0; max-height: 1px; min-height: 1px; }
+QFrame[separator="true"][vertical="true"] { max-height: 16777215px; min-height: 16px; }
 
 /* ---- Panes (flat, separated by 1 px rules, no shadows) ----------------- */
 QFrame#sidebar { background: %(sidebar)s; border: 0; border-right: 1px solid %(border)s; }
@@ -92,7 +96,7 @@ QFrame[stat="last"] { background: transparent; border: 0; border-radius: 0; }
 QLabel[statCaption="true"] { font-size: %(size_section)spx; font-weight: 600; }
 QLabel[statValue="true"] { font-size: %(size_result)spx; font-weight: 600; color: %(text)s; }
 QLabel[statDetail="true"] { font-size: %(size_caption)spx; color: %(muted)s; }
-QFrame[pcEntry="true"] { background: %(panel)s; border: 1px solid %(border)s; border-left: 3px solid %(accent)s; border-radius: %(panel_radius)spx; }
+QFrame[pcEntry="true"] { background: %(panel)s; border: 1px solid %(border)s; border-radius: %(panel_radius)spx; }
 QFrame[pcPanel="true"] { background: %(panel)s; border: 1px solid %(border)s; border-radius: %(panel_radius)spx; }
 QFrame[pcBand="true"] { background: %(panel)s; border: 1px solid %(border)s; border-radius: %(panel_radius)spx; }
 QFrame[pcActionBar="true"] { background: %(panel)s; border: 1px solid %(border)s; border-radius: %(panel_radius)spx; }
@@ -304,7 +308,7 @@ def _cross_icon():
     for size in (16, 24, 32):
         pixmap = QPixmap(size, size); pixmap.fill(Qt.transparent)
         painter = QPainter(pixmap); painter.setRenderHint(QPainter.Antialiasing)
-        pen = QPen(QColor('#8A9099'), size / 10); pen.setCapStyle(Qt.RoundCap); painter.setPen(pen)
+        pen = QPen(QColor(ICON_NEUTRAL), size / 10); pen.setCapStyle(Qt.RoundCap); painter.setPen(pen)
         a, b = size * .32, size * .68
         painter.drawLine(QPointF(a, a), QPointF(b, b)); painter.drawLine(QPointF(b, a), QPointF(a, b))
         painter.end(); icon.addPixmap(pixmap)
