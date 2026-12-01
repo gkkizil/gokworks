@@ -148,7 +148,7 @@ def test_counter_that_keeps_changing_is_refused(source):
         model.GetUpdateStamp = lambda value=stamp[0]: value
         return (0, 0, 0, .01, 0, 0, 0, .02, 0)
     body.GetFaces = lambda: (NS(GetTessTriangles=always),)
-    with pytest.raises(api.ApiError, match='SOLIDWORKS modeli güncellendi'): capture(source)
+    with pytest.raises(api.ApiError, match='SolidWorks modeli güncellendi'): capture(source)
     assert app.ActiveDoc is previous and not app.saves
 
 

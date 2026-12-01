@@ -145,7 +145,7 @@ def assess(result, plan):
 def execute(payload, *, stop=None, on_status=None):
     project, plan = checked_payload(payload)
     if sys.platform != 'win32':
-        raise RuntimeError('SOLIDWORKS teknik resmi Windows ve açık SOLIDWORKS gerektirir.')
+        raise RuntimeError('SolidWorks teknik resmi Windows ve açık SolidWorks gerektirir.')
     if stop is not None and stop.is_set():
         raise RuntimeError('Teknik resim başlamadan durduruldu.')
     import pythoncom
@@ -156,12 +156,12 @@ def execute(payload, *, stop=None, on_status=None):
     app = None
     try:
         if on_status:
-            on_status('Açık SOLIDWORKS oturumuna bağlanılıyor…')
+            on_status('Açık SolidWorks oturumuna bağlanılıyor…')
         app = connect_to_solidworks()
         value = app.GetProcessID
         process_id = value() if callable(value) else value
         if type(process_id) is not int or process_id <= 0:
-            raise RuntimeError('SOLIDWORKS işlem kimliği okunamadı.')
+            raise RuntimeError('SolidWorks işlem kimliği okunamadı.')
         library = _installed_interop(process_id)
     finally:
         value = None
@@ -173,7 +173,7 @@ def execute(payload, *, stop=None, on_status=None):
     if not powershell.is_file():
         raise RuntimeError('Windows PowerShell 5.1 bulunamadı.')
     if on_status:
-        on_status('SOLIDWORKS teknik resim yardımcısı hazırlanıyor…')
+        on_status('SolidWorks teknik resim yardımcısı hazırlanıyor…')
     command = [str(powershell), '-NoLogo', '-NoProfile', '-NonInteractive', '-STA', '-Command', LOADER]
     with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                           encoding='utf-8', errors='strict', creationflags=subprocess.CREATE_NO_WINDOW,
@@ -182,7 +182,7 @@ def execute(payload, *, stop=None, on_status=None):
         result = _exchange(process, dict(payload, process_id=process_id), stop=stop, on_status=on_status,
                            operation_timeout=600)
     if isinstance(result, dict) and result.get('success') and result.get('process_id') != process_id:
-        raise RuntimeError('C# yanıtındaki SOLIDWORKS işlem kimliği uyuşmuyor.')
+        raise RuntimeError('C# yanıtındaki SolidWorks işlem kimliği uyuşmuyor.')
     # Explicit path overrides can enable/disable an export independently of
     # saved preferences. Assess what was actually requested from the host.
     assessment_plan = dict(plan, outputs={key: bool(payload.get(key + '_path')) for key in ('pdf', 'dwg')})
@@ -195,7 +195,7 @@ def create_drawing(project, part_path, events, stop):
     payload = request(project, part_path)
     if stop.is_set():
         events.put(('shaft_cancelled', None)); return
-    events.put(('shaft_phase', 'Teknik resim planı doğrulandı; SOLIDWORKS teknik resmi hazırlanıyor…'))
+    events.put(('shaft_phase', 'Teknik resim planı doğrulandı; SolidWorks teknik resmi hazırlanıyor…'))
     outcome = execute(payload, stop=stop, on_status=lambda text: events.put(('shaft_phase', text)))
     events.put(('shaft_drawing', outcome))
 

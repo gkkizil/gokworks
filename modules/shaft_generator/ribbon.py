@@ -27,7 +27,7 @@ CATEGORIES = (
     ('bore', 'İç delik', 'Eksenel delik.',
      (('Eksenel iç delik', 'bore', 'Boydan boya veya kör delik.'),)),
     ('drawing', 'Teknik resim', 'Sayfa, görünüş, tolerans ve yüzey.',
-     (('Tolerans ve yüzey', 'drawing', 'SOLIDWORKS teknik resmi için ayarlar.'),)),
+     (('Tolerans ve yüzey', 'drawing', 'SolidWorks teknik resmi için ayarlar.'),)),
 )
 
 

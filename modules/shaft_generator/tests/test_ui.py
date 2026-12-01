@@ -296,7 +296,7 @@ def test_background_job_uses_snapshot_keeps_gui_responsive_and_locks_mutation(pa
 @pytest.mark.parametrize('error_first',[False,True])
 def test_startup_error_is_not_hidden_by_an_older_phase_in_the_same_batch(page,error_first):
     error=('job_error',dict(error='SOLIDWORKS şablonu bulunamadı.'))
-    phase=('shaft_phase','SOLIDWORKS bağlantısı ve yerel özellikler hazırlanıyor…')
+    phase=('shaft_phase','SolidWorks bağlantısı ve yerel özellikler hazırlanıyor…')
     page.handle_events([error,phase] if error_first else [phase,error])
     assert page.status_text==error[1]['error']
     assert page.status.property('role')=='error' and page.status.isVisible()

@@ -61,7 +61,7 @@ class WeightPage(CalculationPage):
                                   'Açık profil türleriyle ölçü girerek hesaplayın.', 'muted')
         self.extra_layout.addWidget(self.missing_hint)
         self.cad_button = button('Aktif CAD modelinden hesapla', self.read_cad)
-        self.cad_button.setToolTip('SOLIDWORKS’te açık parça veya montajın hacmini, malzemesini ve kütlesini okur.')
+        self.cad_button.setToolTip('SolidWorks’te açık parça veya montajın hacmini, malzemesini ve kütlesini okur.')
         self.extra_layout.addWidget(self.cad_button)
         self.cad_label = label('', 'muted')
         self.cad_label.setTextInteractionFlags(Qt.TextSelectableByMouse)
@@ -463,7 +463,7 @@ class WeightPage(CalculationPage):
             return
         from modules.weight import cad
         self.cad_error = ''
-        self.cad_label.setText('SOLIDWORKS etkin modeli okunuyor…')
+        self.cad_label.setText('SolidWorks etkin modeli okunuyor…')
         self.jobs.start(self, cad.worker)
 
     def handle_events(self, events):
@@ -484,7 +484,7 @@ class WeightPage(CalculationPage):
         cad = self.cad
         if cad is None:
             self.cad_label.setText(self.cad_error or
-                                   'Formül hesabından ayrı yöntem: SOLIDWORKS model hacmi × malzeme yoğunluğu.')
+                                   'Formül hesabından ayrı yöntem: SolidWorks model hacmi × malzeme yoğunluğu.')
             return
         text = (f'CAD modeli ({cad.kind}): {cad.document}' + (f' · {cad.configuration}' if cad.configuration else '') +
                 f'\nMalzeme {cad.material} · yoğunluk {r.fmt_fixed(cad.density_kg_m3, 0)} kg/m³'

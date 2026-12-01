@@ -39,7 +39,7 @@ class DrawingPanel(QWidget):
         self._loading = False
         body = QVBoxLayout(self); body.setContentsMargins(0, 0, 0, 0); body.setSpacing(8)
         self.enabled = QCheckBox('Otomatik teknik resim oluştur')
-        self.enabled.setToolTip('SLDPRT oluştur ve kaydet komutundan sonra aynı SOLIDWORKS oturumunda yeni bir .SLDDRW hazırlanır.')
+        self.enabled.setToolTip('SLDPRT oluştur ve kaydet komutundan sonra aynı SolidWorks oturumunda yeni bir .SLDDRW hazırlanır.')
         body.addWidget(self.enabled)
         body.addWidget(label('Yeni teknik resim kayıtlı SLDPRT dosyasına bağlanır. Ölçüler referans ölçüdür; '
                              'parçanın sürücü ölçüleri değiştirilmez.', 'muted'))
@@ -47,7 +47,7 @@ class DrawingPanel(QWidget):
         # --- sheet ------------------------------------------------------
         sheet, sheet_box = pane('Sayfa ve görünüşler')
         form = QFormLayout(); form.setContentsMargins(0, 0, 0, 0)
-        self.template = QLineEdit(); self.template.setPlaceholderText('SOLIDWORKS varsayılan şablonu')
+        self.template = QLineEdit(); self.template.setPlaceholderText('SolidWorks varsayılan şablonu')
         self.template.setClearButtonEnabled(True)
         form.addRow('Şablon (.drwdot)', AdaptiveRow(self.template, button('Seç…', lambda: self.pick(self.template, 'Teknik resim şablonu (*.drwdot)')), stretch=0))
         self.sheet_format = QLineEdit(); self.sheet_format.setPlaceholderText('Şablondaki antet kullanılır')

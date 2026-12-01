@@ -16,7 +16,7 @@ def create(project, events, stop, *, output_path='', verify_edit=False):
     if stop.is_set():
         events.put(('shaft_cancelled', None))
         return
-    events.put(('shaft_phase', 'SOLIDWORKS bağlantısı ve yerel özellikler hazırlanıyor…'))
+    events.put(('shaft_phase', 'SolidWorks bağlantısı ve yerel özellikler hazırlanıyor…'))
     result = execute(payload, stop=stop, on_status=lambda text:events.put(('shaft_phase',text)))
     events.put(('shaft_created', result))
     return result

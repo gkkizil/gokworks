@@ -106,7 +106,7 @@ def _exchange(process, payload, *, stop=None, on_status=None, startup_timeout=60
                 result=reply
         process.wait();errors.join(timeout=2)
         if result is None:
-            raise RuntimeError('SOLIDWORKS C# yanıtı alınamadı. Son aşama: '+phase+'\n'+'\n'.join(diagnostics))
+            raise RuntimeError('SolidWorks C# yanıtı alınamadı. Son aşama: '+phase+'\n'+'\n'.join(diagnostics))
         return result
     finally:
         reader.join(timeout=2);errors.join(timeout=2)
@@ -115,7 +115,7 @@ def _exchange(process, payload, *, stop=None, on_status=None, startup_timeout=60
 def execute(payload, *, stop=None, on_status=None):
     checked_payload(payload)
     if sys.platform!='win32':
-        raise RuntimeError('Yerel SOLIDWORKS parçası oluşturmak Windows ve açık SOLIDWORKS gerektirir.')
+        raise RuntimeError('Yerel SolidWorks parçası oluşturmak Windows ve açık SolidWorks gerektirir.')
     if stop is not None and stop.is_set():
         raise RuntimeError('Mil işlemi başlamadan durduruldu.')
     import pythoncom
@@ -124,13 +124,13 @@ def execute(payload, *, stop=None, on_status=None):
     pythoncom.CoInitialize()
     app=None
     try:
-        if on_status:on_status('Açık SOLIDWORKS oturumuna bağlanılıyor…')
+        if on_status:on_status('Açık SolidWorks oturumuna bağlanılıyor…')
         app=connect_to_solidworks()
-        if on_status:on_status('SOLIDWORKS işlem kimliği ve API dosyaları doğrulanıyor…')
+        if on_status:on_status('SolidWorks işlem kimliği ve API dosyaları doğrulanıyor…')
         value=app.GetProcessID
         process_id=value() if callable(value) else value
         if type(process_id) is not int or process_id<=0:
-            raise RuntimeError('SOLIDWORKS işlem kimliği okunamadı.')
+            raise RuntimeError('SolidWorks işlem kimliği okunamadı.')
         library=_installed_interop(process_id)
     finally:
         value=None
@@ -138,10 +138,10 @@ def execute(payload, *, stop=None, on_status=None):
         pythoncom.CoUninitialize()
     if not HOST_SOURCE.is_file():raise RuntimeError('ShaftHost.cs uygulama paketinde bulunamadı.')
     if not library.with_name('SolidWorks.Interop.swconst.dll').is_file():
-        raise RuntimeError('Kurulu SOLIDWORKS API sabitleri bulunamadı: SolidWorks.Interop.swconst.dll')
+        raise RuntimeError('Kurulu SolidWorks API sabitleri bulunamadı: SolidWorks.Interop.swconst.dll')
     powershell=Path(os.environ.get('SystemRoot',r'C:\Windows'))/'System32/WindowsPowerShell/v1.0/powershell.exe'
     if not powershell.is_file():raise RuntimeError('Windows PowerShell 5.1 bulunamadı.')
-    if on_status:on_status('SOLIDWORKS çizim yardımcısı hazırlanıyor…')
+    if on_status:on_status('SolidWorks çizim yardımcısı hazırlanıyor…')
     command=[str(powershell),'-NoLogo','-NoProfile','-NonInteractive','-STA','-Command',LOADER]
     with subprocess.Popen(command,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE,
                            encoding='utf-8',errors='strict',creationflags=subprocess.CREATE_NO_WINDOW,
@@ -149,7 +149,7 @@ def execute(payload, *, stop=None, on_status=None):
         result=_exchange(process,dict(payload,process_id=process_id),stop=stop,on_status=on_status)
     if not isinstance(result,dict) or process.returncode or result.get('success') is not True:
         messages=result.get('errors',['Geçersiz C# yanıtı.']) if isinstance(result,dict) else ['Geçersiz C# yanıtı.']
-        raise RuntimeError('SOLIDWORKS: '+'; '.join(str(item) for item in messages))
+        raise RuntimeError('SolidWorks: '+'; '.join(str(item) for item in messages))
     expected=[row['name'] for row in payload['plan']]
     if (result.get('process_id')!=process_id or result.get('rebuild_success') is not True
             or result.get('features')!=expected or result.get('feature_count')!=len(expected)
