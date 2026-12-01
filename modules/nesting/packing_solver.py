@@ -484,11 +484,18 @@ def search(project, deadline, stop=None):
             LOGGER.warning('PackingSolver limited stock search could not start: %s',error)
             return None
 
-    def widen_stock(first, target, name, finished, workers, cap, until):
-        def check():
+    def widen_stock(first, primary, target, name, finished, workers, cap, until):
+        def check(limit=until):
             checkpoint(.8)
-            if finished.is_set() or until-time.monotonic()<.8:
+            if finished.is_set() or limit-time.monotonic()<.8:
                 raise InterruptedError()
+
+        def complete(worker, max_sheets):
+            if worker.process.poll()!=0:
+                return False
+            candidate = worker.contender(empty,finished)
+            return (candidate is not None and part_ids.isdisjoint(candidate.unplaced)
+                    and len({(p.sheet_id,p.sheet_number) for p in candidate.placements})<=max_sheets)
 
         try:
             if not await_exit(first,finished):
@@ -497,16 +504,34 @@ def search(project, deadline, stop=None):
             # Confirm the cheaper plan before omitting the larger plates.
             missing = [p.id for p in project.parts for _ in range(p.quantity)]
             empty = Result(project.fingerprint(),[],missing,'PackingSolver','',0.,0,'')
-            candidate = first.contender(empty,finished)
             part_ids = {p.id for p in first.parts}
-            if candidate is not None and part_ids.isdisjoint(candidate.unplaced):
+            restricted, selected = target
+            max_sheets = sum(spec['copies'] for spec in restricted['bin_types'])
+            if complete(first,max_sheets):
                 return
             check()
-            restricted, selected = target
             cardinal = _cardinal_request(restricted,first.parts,check) if free_angles else None
             seconds = min(3.25, cap * .4, until-time.monotonic())
+            wider = None
             if seconds >= 1.:
-                worker = launch_stock(name,first.parts,(cardinal or restricted,selected),first.origins,seconds)
+                wider = launch_stock(name,first.parts,(cardinal or restricted,selected),first.origins,seconds)
+                if wider is not None:
+                    workers.append(wider)
+                    if not await_exit(wider,finished):
+                        return
+
+            # Saving a plate outranks improving the edge strip. The alternate
+            # objective is safe for one stock format because order is immaterial.
+            if options.quality!='Hızlı' or len(restricted['bin_types'])!=1:
+                return
+            retry_until = deadline if options.seconds is None and len(groups)==1 else until
+            check(retry_until)
+            if (wider is not None and complete(wider,max_sheets)) or complete(primary,max_sheets):
+                return
+            seconds = min(3.25,retry_until-time.monotonic())
+            if seconds >= 1.:
+                count_request = dict(cardinal or restricted,objective='bin-packing')
+                worker = launch_stock(name+'-count',first.parts,(count_request,selected),first.origins,seconds)
                 if worker is not None:
                     workers.append(worker)
                     await_exit(worker,finished)
@@ -515,7 +540,7 @@ def search(project, deadline, stop=None):
         except (OSError,ValueError,GEOSException) as error:
             LOGGER.warning('PackingSolver larger stock search could not start: %s',error)
 
-    def launch_stock_probe(name, parts, payload, stocks, origins, cap, check, job):
+    def launch_stock_probe(name, parts, payload, stocks, origins, cap, check, job, primary):
         seconds = min(1.8, cap * .24)
         if seconds < .9:
             return None
@@ -532,7 +557,7 @@ def search(project, deadline, stop=None):
             if plan.largest_first != plan.copies:
                 wider = _stock_request(payload,stocks,plan.largest_first)
                 if wider is not None:
-                    task = probe_executor.submit(widen_stock,probe,wider,name+'-larger',
+                    task = probe_executor.submit(widen_stock,probe,primary,wider,name+'-larger',
                                                  job.finished,job.workers,cap,started+cap)
                     job.probe_tasks.append(task)
         return probe
@@ -555,7 +580,7 @@ def search(project, deadline, stop=None):
             job.workers.append(worker)
             if (probe_name is not None and (active_probe is None or active_probe.process.poll() is not None)
                     and (not job.probe_tasks or job.probe_tasks[-1].done())):
-                active_probe = launch_stock_probe(probe_name,parts,payload,stocks,origins,seconds,check,job)
+                active_probe = launch_stock_probe(probe_name,parts,payload,stocks,origins,seconds,check,job,worker)
             if not await_exit(worker,job.finished):
                 raise InterruptedError()
             return worker,min(seconds,time.monotonic()-started)
@@ -640,7 +665,7 @@ def search(project, deadline, stop=None):
                                     portfolio_job = _GroupPortfolio(None,Event(),[job])
                                     resources.callback(portfolio_job.close)
                                     if launch_stock_probe('stock',parts,payload,stocks,origins,
-                                                          allowance,checkpoint,portfolio_job) is not None:
+                                                          allowance,checkpoint,portfolio_job,job) is not None:
                                         job = portfolio_job
                                 else:
                                     resources.callback(_reap,job.process)

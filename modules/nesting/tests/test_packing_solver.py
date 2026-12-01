@@ -453,3 +453,36 @@ def test_integrated_solver_uses_less_gross_area_at_the_same_sheet_count():
     assert validate_result(order,layout)
     assert layout_score(order,layout)[:3]==(0,2,2142450)
     assert {row.sheet_id for row in layout.placements}=={'medium'}
+
+
+@pytest.mark.parametrize('complete_worker',[None,'stock-larger-input.json','full-input.json'])
+def test_fast_stock_count_retry_only_follows_an_unproven_wider_plan(monkeypatch,tmp_path,complete_worker):
+    order = project([Part.create('Long',box(0,0,70,15))],
+                    [Sheet('small','Small',55,55,stock=1),Sheet('large','Large',105,65,stock=1)])
+    order.options.quality = 'Hızlı'
+    order.options.seconds = None
+    launched = {}
+    monkeypatch.setattr(packing_solver,'executable_path',lambda:tmp_path/'test.exe')
+
+    class Exited:
+        returncode = 0
+        def poll(self): return self.returncode
+        def wait(self,timeout=None): pass
+
+    def start(command, *, cwd, **options):
+        name = command[command.index('--input')+1]
+        launched[name] = json.loads((cwd/name).read_bytes())['objective']
+        certificate = cwd/command[command.index('--certificate')+1]
+        if name=='stock-larger-count-input.json' or name==complete_worker:
+            bin_id = 1 if name=='full-input.json' else 0
+            certificate.write_text(json.dumps(dict(bins=[dict(id=bin_id,copies=1,items=[pose()])])),encoding='utf-8')
+        return Exited()
+
+    monkeypatch.setattr(packing_solver.subprocess,'Popen',start)
+    with packing_solver.search(order,time.monotonic()+9) as worker:
+        wait_for_single_group(worker)
+        layout = worker.contender(result(order,[]),None)
+    assert launched['stock-larger-input.json']=='bin-packing-with-leftovers'
+    assert launched.get('stock-larger-count-input.json')==(None if complete_worker else 'bin-packing')
+    assert layout and validate_result(order,layout)
+    assert {row.sheet_id for row in layout.placements}=={'large'}

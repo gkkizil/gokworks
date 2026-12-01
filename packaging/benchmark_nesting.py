@@ -19,7 +19,7 @@ EXTERNAL = (*PUBLIC, *PUBLIC_CONTINUOUS, MIXED, *VARIABLE_STOCK, REMNANT)
 CASES = (*LOCAL, *EXTERNAL)
 
 
-def measure(case, seconds, datasets):
+def measure(case, seconds, datasets, quality='Dengeli'):
     from shapely import affinity
     from shapely.geometry import Polygon, box
     from modules.nesting import engine, solver, sparrow
@@ -119,7 +119,7 @@ def measure(case, seconds, datasets):
 
     project.options.seconds = seconds
     project.options.seed = 42
-    project.options.quality = 'Dengeli'
+    project.options.quality = quality
     if case != 'example':
         project.name = case
         if case != REMNANT:
@@ -176,6 +176,7 @@ def main():
     parser.add_argument('--baseline', type=Path)
     parser.add_argument('--datasets', type=Path)
     parser.add_argument('--seconds', type=parse_seconds, default=6., help='Saniye cinsinden bütçe veya auto.')
+    parser.add_argument('--quality', choices=('Hızlı','Dengeli','Yüksek'), default='Dengeli')
     parser.add_argument('--repeat', type=int, default=3)
     parser.add_argument('--output', type=Path)
     parser.add_argument('--cases', nargs='+', choices=CASES)
@@ -185,7 +186,7 @@ def main():
     datasets = args.datasets.resolve() if args.datasets else None
     if args.worker:
         sys.path.insert(0, str(root))
-        print(json.dumps(measure(args.worker,args.seconds,datasets), ensure_ascii=True))
+        print(json.dumps(measure(args.worker,args.seconds,datasets,args.quality), ensure_ascii=True))
         return
     if not args.output or not 1 <= args.repeat <= 20:
         parser.error('--output ve 1–20 tekrar gerekli.')
@@ -203,7 +204,7 @@ def main():
             fingerprints = set()
             for revision, checkout in (roots if repetition%2 else reversed(roots)):
                 command = [sys.executable, str(script), '--root', str(checkout),
-                           '--seconds', seconds, '--worker', case]
+                           '--seconds', seconds, '--quality', args.quality, '--worker', case]
                 if datasets:
                     command += ['--datasets',str(datasets)]
                 run = subprocess.run(command,cwd=checkout,capture_output=True,
@@ -217,7 +218,8 @@ def main():
                 print(f'{case} {revision} {repetition}: {row["score"]} / {row["elapsed"]:.2f}s', flush=True)
             if len(fingerprints) != 1:
                 raise ValueError(f'{case}: karşılaştırılan girdiler farklı.')
-    args.output.write_text(json.dumps(dict(seconds=args.seconds,results=rows),indent=2),encoding='utf-8')
+    args.output.write_text(json.dumps(dict(seconds=args.seconds,quality=args.quality,results=rows),
+                                     indent=2,ensure_ascii=False),encoding='utf-8')
 
 
 if __name__ == '__main__':
