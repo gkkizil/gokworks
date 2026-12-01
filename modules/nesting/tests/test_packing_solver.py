@@ -3,6 +3,7 @@
 import json
 from threading import Event
 import time
+from types import SimpleNamespace
 
 import pytest
 from shapely import affinity
@@ -190,6 +191,80 @@ def test_cancelling_group_portfolio_reaps_active_child_without_launching_next(mo
         assert worker.contender(result(job,[]),stop) is None
     [(process,folder)] = processes
     assert process.returncode==1 and not folder.exists()
+
+
+def test_slow_primary_group_releases_its_slot_and_keeps_its_certificate(monkeypatch,tmp_path):
+    parts = [Part.create(str(i),box(0,0,30,20),thickness=i+1) for i in range(2)]
+    stock = [Sheet(str(i),str(i),100,90,thickness=i+1,stock=1) for i in range(2)]
+    order = project(parts,stock)
+    order.options.quality = 'Hızlı'
+    now = [0.]
+    launches = []
+    monkeypatch.setattr(packing_solver,'time',SimpleNamespace(monotonic=lambda:now[0]))
+    monkeypatch.setattr(packing_solver,'executable_path',lambda:tmp_path/'test.exe')
+
+    class Process:
+        def __init__(self,active):
+            self.returncode = None if active else 0
+        def poll(self):
+            if self.returncode is None:
+                now[0] += .5
+            return self.returncode
+        def kill(self): self.returncode = 1
+        def wait(self): return self.returncode
+
+    def start(command, *, cwd, **options):
+        if launches:
+            assert launches[0].returncode==1 and now[0]<7.
+        child = Process(not launches)
+        launches.append(child)
+        certificate = cwd/command[command.index('--certificate')+1]
+        certificate.write_text(json.dumps(dict(bins=[dict(id=0,copies=1,items=[pose()])])),encoding='utf-8')
+        return child
+
+    monkeypatch.setattr(packing_solver.subprocess,'Popen',start)
+    with packing_solver.search(order,9.) as worker:
+        worker.future.result(timeout=2)
+        improved = worker.contender(result(order,[]),None)
+    assert len(launches)==2 and validate_result(order,improved)
+
+
+def test_two_sheet_groups_keep_separate_certificates_and_stock(monkeypatch,tmp_path):
+    parts = [Part.create(str(i),box(0,0,35,34),quantity=4,thickness=i+1) for i in range(2)]
+    stock = [Sheet(f'{i}-{j}',f'{i}-{j}',width,height,thickness=i+1,stock=1)
+             for i in range(2) for j,(width,height) in enumerate(((80,56),(90,52)))]
+    order = project(parts,stock)
+    order.options.margin = 2
+    order.options.gap = 2
+    order.options.kerf = 0
+    order.options.angles = [0]
+    order.options.quality = 'Dengeli'
+    launched = []
+    monkeypatch.setattr(packing_solver,'executable_path',lambda:tmp_path/'test.exe')
+
+    class Exited:
+        returncode = 0
+        def poll(self): return self.returncode
+        def wait(self): return self.returncode
+
+    def start(command, *, cwd, **options):
+        certificate = cwd/command[command.index('--certificate')+1]
+        launched.append(certificate.stem.removesuffix('-solution'))
+        if 'partition' in certificate.stem:
+            items = [pose(x=3,y=3),pose(x=40,y=3)]
+            certificate.write_text(json.dumps(dict(bins=[dict(id=0,copies=1,items=items)])),encoding='utf-8')
+        return Exited()
+
+    monkeypatch.setattr(packing_solver.subprocess,'Popen',start)
+    with packing_solver.search(order,time.monotonic()+30) as worker:
+        worker.future.result(timeout=2)
+        layout = worker.contender(result(order,[]),None)
+    assert [name for name in launched if 'partition' in name]==[
+        'g0-partition-0-first','g0-partition-0-second','g1-partition-0-first','g1-partition-0-second']
+    assert layout and validate_result(order,layout)
+    assert {row.sheet_id for row in layout.placements}=={sheet.id for sheet in stock}
+    for part in parts:
+        assert sorted(row.instance for row in layout.placements if row.part_id==part.id)==[1,2,3,4]
 
 
 def test_automatic_portfolio_retries_incomplete_cardinal_group_after_serving_each_group(monkeypatch,tmp_path):
