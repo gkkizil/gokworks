@@ -276,6 +276,27 @@ def _reap(process):
     process.wait()
 
 
+def _single_logical_cpu():
+    if getattr(os,'process_cpu_count',os.cpu_count)()==1:
+        return True
+    if sys.platform!='win32':
+        return False
+    # Python on Windows can return the machine CPU count even for a process
+    # restricted by affinity. Only use the mask on a single processor group.
+    from ctypes import WinDLL, byref, c_size_t, POINTER
+    from ctypes.wintypes import BOOL, HANDLE, WORD
+    kernel = WinDLL('kernel32')
+    kernel.GetActiveProcessorGroupCount.restype = WORD
+    if kernel.GetActiveProcessorGroupCount()!=1:
+        return False
+    kernel.GetCurrentProcess.restype = HANDLE
+    kernel.GetProcessAffinityMask.argtypes = (HANDLE, POINTER(c_size_t), POINTER(c_size_t))
+    kernel.GetProcessAffinityMask.restype = BOOL
+    process_mask, system_mask = c_size_t(), c_size_t()
+    return (bool(kernel.GetProcessAffinityMask(kernel.GetCurrentProcess(),byref(process_mask),byref(system_mask)))
+            and process_mask.value.bit_count()==1)
+
+
 @dataclass
 class _Search:
     project: Project
@@ -491,7 +512,7 @@ def search(project, deadline, stop=None):
             return True
         if finished.is_set() or time.monotonic()>=deadline or (stop is not None and stop.is_set()):
             return False
-        # PackingSolver can finish an internal operation beyond its CPU time
+        # PackingSolver can finish an internal operation beyond its search time
         # allowance. Reclaim this optional slot and retain any complete file.
         worker.stage_expired = True
         _reap(worker.process)
@@ -593,6 +614,7 @@ def search(project, deadline, stop=None):
                 raise InterruptedError()
 
         fast_probes = options.quality=='Hızlı' and options.seconds is None
+        serial_probes = fast_probes and _single_logical_cpu()
         active_probe = None
         queued_probes = deque()
 
@@ -617,7 +639,7 @@ def search(project, deadline, stop=None):
             if probe_name is not None and len(stocks)>1:
                 if fast_probes:
                     queued_probes.append((probe_name,parts,payload,stocks,origins,worker))
-                    if probe_slot_free():
+                    if not serial_probes and probe_slot_free():
                         start_fast_probe(queued_probes.popleft())
                 elif probe_slot_free():
                     active_probe = launch_stock_probe(probe_name,parts,payload,stocks,origins,seconds,check,job,worker)

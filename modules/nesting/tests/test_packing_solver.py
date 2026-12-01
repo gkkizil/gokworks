@@ -498,6 +498,7 @@ def test_fast_group_probe_frees_its_slot_and_keeps_verified_work(monkeypatch,tmp
     launched = []; retired = []
     stop = Event(); next_group = Event()
     monkeypatch.setattr(packing_solver,'executable_path',lambda:tmp_path/'test.exe')
+    monkeypatch.setattr(packing_solver,'_single_logical_cpu',lambda:False)
     monkeypatch.setattr(packing_solver,'STOCK_PROBE_EXIT_GRACE',.01)
 
     class Process:
@@ -541,3 +542,36 @@ def test_fast_group_probe_frees_its_slot_and_keeps_verified_work(monkeypatch,tmp
         assert {'small-3','small-2' if snapshot=='valid' else 'large-2'}=={
             p.sheet_id for p in layout.placements}
         assert ('g0-stock-larger-input.json' in launched)==(snapshot=='damaged')
+
+
+def test_fast_single_cpu_runs_main_groups_before_optional_probes(monkeypatch,tmp_path):
+    order = project([Part.create(str(t),box(0,0,40,40),thickness=t) for t in (2,3)],
+                    [Sheet(f'{kind}-{t}',kind,w,h,thickness=t,stock=1) for t in (2,3)
+                     for kind,w,h in (('small',65,65),('large',105,65))])
+    order.options.quality = 'Hızlı'
+    order.options.seconds = None
+    launched = []
+    monkeypatch.setattr(packing_solver,'executable_path',lambda:tmp_path/'test.exe')
+    monkeypatch.setattr(packing_solver,'_single_logical_cpu',lambda:True)
+
+    class Exited:
+        returncode = 0
+        def poll(self): return self.returncode
+        def wait(self,timeout=None): return self.returncode
+
+    def start(command, *, cwd, **options):
+        name = command[command.index('--input')+1]
+        launched.append(name)
+        if '-stock-' in name:
+            certificate = cwd/command[command.index('--certificate')+1]
+            certificate.write_text(json.dumps(dict(bins=[dict(id=0,copies=1,items=[pose()])])),encoding='utf-8')
+        return Exited()
+
+    monkeypatch.setattr(packing_solver.subprocess,'Popen',start)
+    with packing_solver.search(order,time.monotonic()+9) as job:
+        job.future.result(timeout=6)
+        for task in job.probe_tasks:
+            task.result(timeout=6)
+        layout = job.contender(result(order,[]),None)
+    assert launched==['g0-full-input.json','g1-full-input.json','g0-stock-input.json','g1-stock-input.json']
+    assert layout and validate_result(order,layout)
