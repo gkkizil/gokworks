@@ -35,9 +35,10 @@ https://github.com/PaulDL-RS/spyrrow ve https://crates.io/crates/jagua-rs/1.0.0 
 
 Windows Nesting paketi, `51ea17c173b9fe9e4ba810ede538c7cc885d05f2` revizyonundaki
 [PackingSolver irregular](https://github.com/fontanf/packingsolver/tree/51ea17c173b9fe9e4ba810ede538c7cc885d05f2)
-programını MIT lisansıyla ayrı bir Windows süreç olarak çalıştırabilir. Çalıştırılan
-ikili, doğrulanmış upstream yayın arşivinden alınır. Kaynak ve bağlı kütüphane
-bildirimleri `licenses/packingsolver` altında dağıtılır.
+programını MIT lisansıyla ayrı bir Windows süreci olarak çalıştırır. Doğrulanmış
+upstream yayınındaki özgün yürütülebilir dosya, çevrimdışı derlemeler için
+`packaging/dependencies` altındaki sabit arşivde saklanır. Kaynak ve bağlı
+kütüphane bildirimleri `licenses/packingsolver` altında dağıtılır.
 
 ## Sac açınımı ve büküm matematiği · 6 Kasım 2026
 

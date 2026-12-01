@@ -2,7 +2,11 @@
 import hashlib
 import json
 from pathlib import Path
+from runpy import run_path
 import tomllib
+from zipfile import ZipFile
+
+import pytest
 
 
 def test_sparrow_locked_sources_and_mpl_source_are_distributed_with_their_notices():
@@ -21,3 +25,26 @@ def test_sparrow_locked_sources_and_mpl_source_are_distributed_with_their_notice
     revision = wrapper['source'].rsplit('/', 1)[-1]
     requirements = (root / 'requirements.txt').read_text()
     assert '@'+revision in requirements and '--config-settings=build-args=--locked' in requirements
+
+
+def test_windows_source_archive_stages_the_pinned_packing_solver(tmp_path):
+    root = Path(__file__).resolve().parents[1]
+    fetch = run_path(str(root/'packaging/fetch_packingsolver.py'))['fetch_packingsolver']
+    binary = tmp_path/'packingsolver_irregular.exe'
+    binary.write_bytes(b'stale')
+    assert fetch(tmp_path)==binary
+    from modules.nesting.packing_solver import EXECUTABLE_SHA256
+    assert hashlib.sha256(binary.read_bytes()).hexdigest()==EXECUTABLE_SHA256
+
+
+def test_packing_solver_archive_with_a_different_binary_stops_the_build(tmp_path):
+    root = Path(__file__).resolve().parents[1]
+    fetch = run_path(str(root/'packaging/fetch_packingsolver.py'))['fetch_packingsolver']
+    bad_archive = tmp_path/'wrong-version.zip'
+    with ZipFile(bad_archive,'w') as archive:
+        archive.writestr('packingsolver_irregular.exe',b'other version')
+    fetch.__globals__['ARCHIVE'] = bad_archive
+    target = tmp_path/'output'
+    with pytest.raises(ValueError,match='özeti uyuşmuyor'):
+        fetch(target)
+    assert not target.exists()

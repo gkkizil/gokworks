@@ -23,7 +23,7 @@ main.__globals__['collect_licenses']=lambda:None
 # The pinned LibreDWG download and its Windows end-to-end check are build steps, not entry wiring.
 main.__globals__['fetch_libredwg']=lambda:Path('vendor-libredwg')
 main.__globals__['verify_libredwg']=lambda target:None
-sys.modules['fetch_packingsolver']=types.SimpleNamespace(fetch_packingsolver=lambda:None)
+sys.modules['fetch_packingsolver']=types.SimpleNamespace(fetch_packingsolver=lambda:Path('packingsolver_irregular.exe'))
 sys.platform='win32'
 sys.argv=[str(builder)]+(['--onedir'] if mode=='onedir' else [])
 class CapturedBuild(Exception):pass
