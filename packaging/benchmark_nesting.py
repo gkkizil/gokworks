@@ -19,10 +19,12 @@ THREE_STOCK_GROUPS = 'gardeyn_three_stock_groups'
 MIXED_RECTANGLE = 'gardeyn4_variable_stock_stainless'
 VARIABLE_STOCK = {'gardeyn4_variable_stock':'gardeyn4_c', 'gardeyn7_variable_stock':'gardeyn7_c',
                   MIXED_RECTANGLE:'gardeyn4_c'}
+TWO_PLATES = {'gardeyn4_two_plates':('gardeyn4_c','S235JR'), 'gardeyn7_two_plates':('gardeyn7_c','AISI 304')}
 REMNANT = '2d-irregular-remnant-with-void'
 CUTNESTING_2D = ('2d-exact-square-grid', '2d-steel-plate-grid', '2d-wood-panel-grid',
                  REMNANT, '2d-stock-exhausted')
-EXTERNAL = (*PUBLIC, *PUBLIC_CONTINUOUS, MIXED, MIXED_VARIABLE, THREE_STOCK_GROUPS, *VARIABLE_STOCK, *CUTNESTING_2D)
+EXTERNAL = (*PUBLIC, *PUBLIC_CONTINUOUS, MIXED, MIXED_VARIABLE, THREE_STOCK_GROUPS,
+            *VARIABLE_STOCK, *TWO_PLATES, *CUTNESTING_2D)
 CASES = (*LOCAL, *EXTERNAL)
 
 
@@ -107,11 +109,14 @@ def measure(case, seconds, datasets, quality='Dengeli'):
         project.options.kerf = 0
     else:
         variable_mixed = case in (MIXED_VARIABLE,THREE_STOCK_GROUPS)
-        continuous = case in PUBLIC_CONTINUOUS or case==MIXED or variable_mixed or case in VARIABLE_STOCK
+        two_plates = case in TWO_PLATES
+        continuous = case in PUBLIC_CONTINUOUS or case==MIXED or variable_mixed or case in VARIABLE_STOCK or two_plates
         if continuous:
             project.options.angles = None
         if case==MIXED or variable_mixed:
             groups = (('gardeyn4_c','S235JR'),('gardeyn7_c','AISI 304'))
+        elif two_plates:
+            groups = (TWO_PLATES[case],)
         else:
             groups = ((VARIABLE_STOCK.get(case,case),'S235JR'),)
         project.sheets = []
@@ -122,13 +127,16 @@ def measure(case, seconds, datasets, quality='Dengeli'):
             data = json.loads(raw)
             height = min(1500., data['strip_height'])
             scale = height / data['strip_height']
-            stainless = variable_mixed and material=='AISI 304'
+            stainless = (variable_mixed or two_plates) and material=='AISI 304'
             thickness = 3 if stainless else 2
-            if case in VARIABLE_STOCK or variable_mixed:
+            if case in VARIABLE_STOCK or variable_mixed or two_plates:
                 prefix = 'stainless-' if stainless else ''
+                formats = (('medium',1.6),('large',2.))
+                if not two_plates:
+                    formats = (('small',1.3),*formats)
                 project.sheets.extend(Sheet(prefix+key,key,height*ratio,height,material=material,
-                                            thickness=thickness,stock=2)
-                                      for key,ratio in (('small',1.3),('medium',1.6),('large',2.)))
+                                            thickness=thickness,stock=1 if two_plates else 2)
+                                      for key,ratio in formats)
             else:
                 sheet_id,title,stock = (source,material,4) if case==MIXED else ('s','Levha',40)
                 project.sheets.append(Sheet(sheet_id,title,height*2,height,material=material,stock=stock))
@@ -189,7 +197,8 @@ def measure(case, seconds, datasets, quality='Dengeli'):
                   demand=sum(p.quantity for p in project.parts),
                   score=layout_score(project,result),elapsed=result.elapsed,timeout=result.timed_out,
                   engine_version=result.engine_version)
-    if case in (MIXED,MIXED_VARIABLE,THREE_STOCK_GROUPS,'variable-stock','stock-reassignment') or case in VARIABLE_STOCK:
+    if (case in (MIXED,MIXED_VARIABLE,THREE_STOCK_GROUPS,'variable-stock','stock-reassignment')
+            or case in VARIABLE_STOCK or case in TWO_PLATES):
         sheet_keys = {(p.sheet_id,p.sheet_number) for p in result.placements}
         report['sheets_by_stock'] = dict(Counter(key for key,_ in sheet_keys))
         if source_files is not None:

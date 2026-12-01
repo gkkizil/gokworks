@@ -16,6 +16,7 @@
 | `gardeyn4_variable_stock`, `gardeyn7_variable_stock` | 80 ve 160 düzensiz parçanın üç farklı ölçüdeki sınırlı stokla çözülmesi |
 | `gardeyn4_variable_stock_stainless`, `gardeyn_mixed_variable_stock` | Farklı malzeme ve kalınlıkta 90 ve 240 parçanın sınırlı stokla tek işte çözülmesi |
 | `gardeyn_three_stock_groups` | 320 parçanın 2 ve 4 mm S235JR ile 3 mm AISI 304 stoklarında tek süre içinde çözülmesi |
+| `gardeyn4_two_plates`, `gardeyn7_two_plates` | 80 ve 160 düzensiz parçanın bir 2.400 × 1.500 mm ve bir 3.000 × 1.500 mm levhayla çözülmesi |
 | `2d-irregular-remnant-with-void` | Dört parçanın delikli, L biçimli artık levhaya yerleşmesi |
 | `2d-exact-square-grid`, `2d-steel-plate-grid`, `2d-wood-panel-grid`, `2d-stock-exhausted` | Tam sınırda sığma, gerçek ölçekte panel yerleşimi ve stok bittiğinde eksik kopyaların bildirilmesi |
 
@@ -35,6 +36,12 @@ python packaging/benchmark_nesting.py --baseline ../gokworks-nesting-1.21-releas
 ```
 
 Çıktıdaki puan sırasıyla yerleşmeyen parça adedini, kullanılan levha adedini, kullanılan levhaların toplam alanını ve kenardan ayrılabilen dikdörtgen şerit hesabında kaplanan alanı verir. Son ölçüt kullanılabilir artık alan için bir tahmindir. Süre sınırı ve ölçülen çalışma süresi ayrı alanlardadır.
+
+İki farklı levhadan birer adet bulunan işlerde motor, süre elverdiğinde iki yerleşim sırasını da dener. İlk levha için parçaların alanı ve en uzun boyutu, ikinci levha için kalan kopya sayısı veya alanı ağırlıklandırılır. Motor iki levhadaki adetleri birleştirir ve sonucu özgün stok ve konturlarla doğrular. [PackingSolver sıralı knapsack araması](https://fontanf.github.io/packingsolver/internals/generic_algorithms.html)
+
+```powershell
+python packaging/benchmark_nesting.py --baseline ../gokworks-nesting-1.22-integrated-release --datasets ../gokworks-nesting-public --cases gardeyn4_two_plates gardeyn7_two_plates --seconds 30 --repeat 3 --output nesting-two-plates.json
+```
 
 Levha sayısını azaltma denemesinden sonra motor, aynı malzemedeki hazır yerleşimleri küçükten büyüğe uygun stokla eşleştirir. Stok adetlerini aşmadan birden fazla levhanın yerini birlikte değiştirebilir. Bir levhadaki parçalar, aralarındaki konum korunarak taşınır veya izinli bir çeyrek dönüşle çevrilir. Haddeli parçaların dönüş izinleri, kenar payları ve özgün konturlar doğrulanır. [NetworkX iki parçalı çizge eşleştirmesi](https://networkx.org/documentation/stable/reference/algorithms/bipartite.html#matching)
 
