@@ -10,7 +10,8 @@ from gui_qt.components import ValueForm, label, scroll
 from gui_qt.models import TableModel
 from gui_qt.theme import COLORS
 from modules.nesting.geometry import placed
-from modules.nesting.render import painter_path, PALETTE, CANVAS_PALETTE
+from modules.nesting.render import painter_path, PALETTE
+from gui_qt.theme import CATEGORY_COLORS
 
 
 class Values(dict):
@@ -30,7 +31,7 @@ def part_colors(index, appearance):
     surface (``panel``) shows through, holes stay visibly open and the label
     uses the theme's ``text`` colour in both appearances.
     """
-    base = QColor(CANVAS_PALETTE[index % len(CANVAS_PALETTE)])
+    base = QColor(CATEGORY_COLORS[index % len(CATEGORY_COLORS)])
     fill = QColor(base); fill.setAlpha(110 if appearance == 'dark' else 120)
     outline = QColor(base) if appearance == 'dark' else base.darker(165)
     return fill, outline
@@ -138,7 +139,6 @@ class NestingCanvas(QGraphicsView):
         self.scene().setSceneRect(QRectF(0,0,100,100))
         colors = self._colors()
         self.setBackgroundBrush(QColor(colors['canvas']))
-        self.empty_label.setStyleSheet('font-size: 13px; color: '+colors['muted']+';')
         self.empty_label.setGeometry(self.viewport().rect().adjusted(24,24,-24,-24))
         self.empty_label.show(); self.fit()
 

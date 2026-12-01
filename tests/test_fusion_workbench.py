@@ -73,7 +73,7 @@ def test_inspector_shares_existing_parameters_and_changes_invalidate_only_result
     p.form.set_value('margin','12');assert i.fields['margin'].text()=='12'
     p.form.set_value('rotation',False);assert not i.fields['rotation'].isChecked()
     assert [part.id for part in p.project.parts]==old_parts
-    section=i.sections['YERLEŞİM'];section.toggle.click()
+    section=i.sections['Yerleşim'];section.toggle.click()
     assert not i.fields['gap'].isVisible() and p.form.value('gap')=='4,5'
     section.toggle.click();assert i.fields['gap'].isVisible()
     window.navigate('iso_fits');assert not window.property_dock.isVisible()

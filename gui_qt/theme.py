@@ -28,6 +28,10 @@ COLORS = {
                   canvas='#F7F8F9', grid='#E3E6EA'),
 }
 
+# Categorical drawing colours: tell part types or bend steps apart on a drawing.
+# Never blue: the accent means selection. Tinted per appearance by the caller.
+CATEGORY_COLORS = ('#9d8ce0', '#e0a94f', '#4fb8a8', '#de7f93', '#8fbf5a', '#c99a6b', '#6fa3b8', '#c58bd0')
+
 # Type scale (logical px; Windows applies 100/125/150 % scaling). Segoe UI on
 # Windows; Inter/DejaVu keep metrics close on the Linux test runner.
 FONT_FAMILY = '"Segoe UI", "DejaVu Sans"'
@@ -255,9 +259,10 @@ QToolBar#applicationTools { border-bottom: 1px solid %(border)s; padding: 6px 10
 QToolBar#moduleCommands { background: transparent; padding: 0; }
 QToolBar::separator { background: %(border)s; width: 1px; margin: 3px 5px; }
 QToolBar QComboBox { min-height: 18px; font-weight: 600; }
-QDockWidget { color: %(muted)s; font-size: %(size_caption)spx; }
+QDockWidget { color: %(text)s; font-size: %(size_section)spx; font-weight: 600; }
 QDockWidget::title { background: %(sidebar)s; padding: 6px 8px; border-bottom: 1px solid %(border)s; }
 QDockWidget QWidget#inspectorBody { background: %(panel)s; }
+QWidget#inspectorBody QLineEdit, QWidget#inspectorBody QComboBox { min-height: 20px; }
 QFrame[inspectorSection="true"] { border: 0; border-bottom: 1px solid %(border)s; border-radius: 0; }
 QToolButton[inspectorGroup="true"] { color: %(text)s; font-size: %(size_section)spx; font-weight: 600; }
 QMenuBar#pageMenuBar { background: transparent; border: 0; padding: 0; spacing: 2px; }
