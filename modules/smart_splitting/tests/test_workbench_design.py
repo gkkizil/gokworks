@@ -41,7 +41,7 @@ def test_split_fills_tiles_and_marks_the_next_step(window, qtbot, tmp_path):
     page = window.pages['smart_splitting']
     page.load_file(circle_dxf(tmp_path/'A.dxf', radius=100)); finish(window, qtbot)
     assert not page.canvas.empty and page.preview_center() is not None
-    assert page.next_hint.text().startswith('Sonraki: Parçayı Böl')
+    assert page.next_hint.text().startswith('Sonraki: Parçayı böl')
     page.form.set_value('count', 4); page.run_split(); finish(window, qtbot)
     assert page.tiles['segments'].value.text() == '4 × 1' and page.tiles['check'].value.text().startswith('✓')
     assert page.transfer_button.property('primary') and not page.split_button.property('primary')
@@ -81,7 +81,7 @@ def test_batch_dxf_reads_quantities_from_names_splits_all_and_transfers_together
     page.load_files([first, second, broken]); finish(window, qtbot)
     assert len(page.sources) == 2 and page.source_table.rowCount() == 2
     assert [m['quantity'] for m in page.meta] == [5, 2] and [m['thickness'] for m in page.meta] == [3., 2.]
-    assert 'Bozuk.dxf' in page.status_text and page.all_button.isVisible() and page.all_button.text() == 'Tümünü Böl (2)'
+    assert 'Bozuk.dxf' in page.status_text and page.all_button.isVisible() and page.all_button.text() == 'Tümünü böl (2)'
     page.form.set_value('count', 4)
     page.run_all(); finish(window, qtbot)
     assert set(page.solutions) == {0, 1} and not page.part_errors

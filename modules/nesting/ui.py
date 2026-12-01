@@ -32,7 +32,7 @@ def size(v):
 
 
 def eyebrow(text):
-    """Small upper-case pane caption, the same style as the properties dock."""
+    """Pane caption in the shared section-header style."""
     caption = label(text, wrap=False); caption.setProperty('eyebrow', True)
     return caption
 
@@ -117,7 +117,7 @@ class NestingPage(BasePage):
         self.parts_panel = left; left.setMinimumWidth(200)
         browser = QWidget(); left_layout = QVBoxLayout(browser); left_layout.setContentsMargins(0,0,0,0); left_layout.setSpacing(0)
         title_row = QHBoxLayout(); title_row.setContentsMargins(8,4,6,4); title_row.setSpacing(4)
-        title_row.addWidget(eyebrow('PARÇALAR')); title_row.addStretch()
+        title_row.addWidget(eyebrow('Parçalar')); title_row.addStretch()
         self.import_button = button('DXF ekle', self.import_dialog); title_row.addWidget(self.import_button)
         self.import_button.setToolTip('DXF veya DWG dosyaları seç (Ctrl+I)')
         from gui_qt.icons import icon
@@ -180,7 +180,7 @@ class NestingPage(BasePage):
         stock_browser = QWidget(); stock_list_layout = QVBoxLayout(stock_browser)
         stock_list_layout.setContentsMargins(0,0,0,0); stock_list_layout.setSpacing(0)
         stock_title = QHBoxLayout(); stock_title.setContentsMargins(8,4,6,4); stock_title.setSpacing(4)
-        stock_title.addWidget(eyebrow('SAC LİSTESİ')); stock_title.addStretch()
+        stock_title.addWidget(eyebrow('Sac listesi')); stock_title.addStretch()
         self.settings_button.setText('Fiyatlar…'); self.settings_button.setToolTip('Sac stoku, fiyatlar ve yerleşim ayarları')
         stock_title.addWidget(self.settings_button)
         self.add_sheet_button = button('+',lambda:self.edit_sheet(new=True)); self.add_sheet_button.setToolTip('Yeni sac stoku ekle')

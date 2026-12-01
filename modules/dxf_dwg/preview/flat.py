@@ -69,7 +69,8 @@ def read_flat(path, description='DXF çıktısı', stop=None):
                 rgb = colors.aci2rgb(aci if 1 <= aci <= 255 else 7)
             color = '#%02x%02x%02x' % tuple(rgb)
             if min(rgb) > 220:
-                color = '#475569'  # white BYLAYER remains visible on white paper
+                from gui_qt.theme import PAPER_INK
+                color = PAPER_INK  # white BYLAYER remains visible on white paper
             bend = any(word in layer_name.casefold() for word in ('bend', 'bük', 'buk'))
             strokes.append(Stroke(tuple(points), color, layer_name, bend))
             if not bend:

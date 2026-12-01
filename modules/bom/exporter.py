@@ -219,7 +219,7 @@ def collect(app, stop_event=None, *, include_excluded=False, progress=None,
         _check_cancel(stop_event)
     assembly, api = _assembly(app, require_resolve=resolve_lightweight)
     if resolve_lightweight:
-        report('Lightweight bileşenler SOLIDWORKS tarafından çözümleniyor…', force=True)
+        report('Lightweight bileşenler SolidWorks tarafından çözümleniyor…', force=True)
         resolved = api.ResolveAllLightWeightComponents(True)
         if resolved not in (0, 2):
             raise RuntimeError(f'Montaj bileşenleri çözümlenemedi. API hata kodu: {resolved}')
@@ -468,7 +468,7 @@ def scan_worker(events, stop_event, *, include_excluded=False, include_mass=True
             raise RuntimeError('Montaj taraması Windows, pywin32 ve açık SolidWorks oturumu gerektirir.')
         pythoncom.CoInitialize()
         initialized = True
-        phase('Açık SOLIDWORKS oturumuna bağlanılıyor…')
+        phase('Açık SolidWorks oturumuna bağlanılıyor…')
         result = collect(connect_to_solidworks(), stop_event, include_excluded=include_excluded,
                          progress=phase, include_mass=include_mass, resolve_lightweight=resolve_lightweight)
         outcome = dict(state='completed', result=result)

@@ -26,7 +26,8 @@ TIP = 'Sol sürükle: döndür · Sağ/orta sürükle: kaydır · Tekerlek: yak�
 
 # Drawing surfaces follow the theme's ``canvas`` token; this is only the value
 # used before the page reports its appearance (dark is the application default).
-DEFAULT_CANVAS = '#1A1B1E'
+from gui_qt.theme import AXIS_COLORS, COLORS
+DEFAULT_CANVAS = COLORS['dark']['canvas']
 
 
 class Camera:
@@ -305,7 +306,7 @@ def gl_canvas(parent):
 
 CUBE_FACES = (('Ön', (0, 0, 1)), ('Arka', (0, 0, -1)), ('Sağ', (1, 0, 0)),
               ('Sol', (-1, 0, 0)), ('Üst', (0, 1, 0)), ('Alt', (0, -1, 0)))
-AXES = (('X', (1, 0, 0), '#E5484D'), ('Y', (0, 1, 0), '#46A758'), ('Z', (0, 0, 1), '#3E7BFA'))
+AXES = (('X', (1, 0, 0), AXIS_COLORS['X']), ('Y', (0, 1, 0), AXIS_COLORS['Y']), ('Z', (0, 0, 1), AXIS_COLORS['Z']))
 
 
 def face_corners(normal):
@@ -364,18 +365,19 @@ class Overlay(QWidget):
             return
         painter = QPainter(self); painter.setRenderHint(QPainter.Antialiasing)
         light = self.view.background.lightness() > 128
-        ink = QColor('#2B2F36') if light else QColor('#DDE2E8')
-        fill = QColor('#F4F6F8') if light else QColor('#3A3F47')
-        accent = QColor('#3E7BFA')
+        c = COLORS['light' if light else 'dark']
+        ink = QColor(c['text'])
+        fill = QColor(c['canvas'] if light else c['border'])
+        accent = QColor(c['accent'])
         font = QFont(self.font()); font.setPixelSize(10); font.setBold(True); painter.setFont(font)
         for name, polygon, facing in self.faces():
             colour = QColor(accent) if name == self.hover else QColor(fill)
             colour.setAlphaF(.92 if name == self.hover else .78)
             shade = QColor(colour).darker(int(100 + (1 - facing) * 45))
-            painter.setPen(QPen(ink if not light else QColor('#9AA3AE'), 1)); painter.setBrush(shade)
+            painter.setPen(QPen(ink if not light else QColor(c['border_strong']), 1)); painter.setBrush(shade)
             painter.drawPolygon(polygon)
             if facing > .45:
-                painter.setPen(QColor('white') if name == self.hover else ink)
+                painter.setPen(QColor(c['on_accent']) if name == self.hover else ink)
                 painter.drawText(polygon.boundingRect(), Qt.AlignCenter, name)
         rotation = self.rotation(); origin = QPointF(30, self.height() - 30)
         for label_, axis, colour in AXES:

@@ -5,11 +5,11 @@ from copy import deepcopy
 from dataclasses import asdict
 
 from PySide6.QtCore import Qt, QTimer
-from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QGridLayout,
+from PySide6.QtWidgets import (QSizePolicy, QWidget, QVBoxLayout, QHBoxLayout, QGridLayout,
     QTabWidget, QTableView, QFileDialog, QAbstractItemView, QDialog, QLineEdit, QComboBox,
     QSplitter, QStackedWidget, QMenu, QHeaderView, QMessageBox, QLabel)
 
-from gui_qt.components import BasePage, ValueForm, Disclosure, label, button, card, configure_view, show_details, scroll
+from gui_qt.components import AdaptiveRow, BasePage, ValueForm, Disclosure, label, button, card, configure_view, show_details, scroll
 from gui_qt.models import TableModel, FilterProxy, Column
 from gui_qt.services import check_connection
 from .models import Project, Demand, quantity, number, transfer, reconcile, checkpoint
@@ -109,16 +109,15 @@ class ProfileCuttingPage(BasePage):
         self.remove_button = button('Kaldır', self.remove, destructive=True)
         tools.addWidget(label('Kesilecek parçalar', 'section', wrap=False))
         self.demand_count = count_chip('0'); tools.addWidget(self.demand_count)
-        tools.addStretch()
-        for control in (self.add_button, self.from_sw_button): tools.addWidget(control)
-        tools.addSpacing(6); tools.addWidget(vrule()); tools.addSpacing(2)
-        for control in (self.edit_button, self.remove_button): tools.addWidget(control)
         view_button = button('Görünüm')
         view_menu = QMenu(view_button)
         self.detail_columns = view_menu.addAction('Kaynak ve ilave boy sütunlarını göster')
         self.detail_columns.setCheckable(True)
         self.detail_columns.toggled.connect(self.update_demand_columns)
-        view_button.setMenu(view_menu); tools.addWidget(view_button)
+        view_button.setMenu(view_menu)
+        # Same commands and order; in a narrow window the row stacks instead of cutting the labels.
+        tools.addWidget(AdaptiveRow(self.add_button, self.from_sw_button, vrule(), self.edit_button,
+                                    self.remove_button, view_button, align_right=True), 1)
         self.controls.extend((self.add_button, self.from_sw_button, self.edit_button, self.remove_button, view_button))
 
         self.cut_splitter = QSplitter(Qt.Horizontal); self.cut_splitter.setChildrenCollapsible(False)
@@ -156,9 +155,10 @@ class ProfileCuttingPage(BasePage):
         first = button('Parça ekle', self.add_manual, primary=True)
         read = button('SolidWorks’ten oku', lambda: self.tabs.setCurrentIndex(1))
         example = button('Örnekle dene', self.load_example)
-        for control in (first, read, example):
-            starts.addWidget(control); self.controls.append(control)
-        starts.addStretch(); empty_body.addLayout(starts)
+        self.controls.extend((first, read, example))
+        start_row = AdaptiveRow(first, read, example, spacing=8)      # stacks in a narrow pane, never cuts
+        start_row.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Preferred)
+        starts.addWidget(start_row); starts.addStretch(); empty_body.addLayout(starts)
         empty_body.addStretch(); self.demand_stack.addWidget(empty)
         body.addWidget(self.demand_stack, 1)
         self.demand_summary = label('Henüz parça eklenmedi.', 'muted'); body.addWidget(self.demand_summary)
@@ -239,7 +239,8 @@ class ProfileCuttingPage(BasePage):
         self.search = QLineEdit(); self.search.setPlaceholderText('Parça, profil veya malzeme ara…')
         self.search.setClearButtonEnabled(True)
         from gui_qt.icons import icon
-        self.search.addAction(icon('search', '#8A9099'), QLineEdit.LeadingPosition)
+        from gui_qt.theme import ICON_NEUTRAL
+        self.search.addAction(icon('search', ICON_NEUTRAL), QLineEdit.LeadingPosition)
         self.status_filter = QComboBox()
         for text, value in (('Profiller','!Hariç'),('Tüm satırlar',None),('Hazır','Hazır'),('Eksik bilgi','Eksik bilgi'),('Hariç','Hariç')):
             self.status_filter.addItem(text, value)

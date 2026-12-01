@@ -259,8 +259,8 @@ class SchemaSketch(QWidget):
     def set_invalid(self, key, invalid):
         editor = self.editors.get(key)
         if editor is not None:
-            colour = COLORS[self.appearance]['danger']
-            editor.setStyleSheet(f'border: 1px solid {colour};' if invalid else '')
+            if bool(editor.property('invalid')) != invalid:     # theme rule: QLineEdit[invalid="true"]
+                editor.setProperty('invalid', invalid); editor.style().unpolish(editor); editor.style().polish(editor)
 
     def eventFilter(self, watched, event):
         from PySide6.QtCore import QEvent

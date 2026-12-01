@@ -56,7 +56,7 @@ def material_name(model):
 def read(model):
     """Mass properties of one open model (injectable: tests pass a fake)."""
     if model is None:
-        raise RuntimeError('SOLIDWORKS’te açık bir parça veya montaj yok.')
+        raise RuntimeError('SolidWorks’te açık bir parça veya montaj yok.')
     doc_type = _value(model, 'GetType')
     if doc_type not in (PART, ASSEMBLY):
         raise RuntimeError('Etkin belge parça veya montaj değil. Teknik resim yerine modeli etkinleştirin.')
@@ -67,20 +67,20 @@ def read(model):
         configuration = ''
     properties = _value(_value(model, 'Extension'), 'CreateMassProperty2')
     if properties is None:
-        raise RuntimeError('SOLIDWORKS kütle hesaplayıcısı oluşturulamadı.')
+        raise RuntimeError('SolidWorks kütle hesaplayıcısı oluşturulamadı.')
     properties.UseSystemUnits = True   # metres, kilograms
     if not _value(properties, 'Recalculate'):
-        raise RuntimeError('SOLIDWORKS kütle özelliklerini hesaplayamadı; modeli yeniden oluşturun.')
+        raise RuntimeError('SolidWorks kütle özelliklerini hesaplayamadı; modeli yeniden oluşturun.')
     volume = _number(_value(properties, 'Volume'), 'hacim')
     mass = _number(_value(properties, 'Mass'), 'kütle')
     if volume <= 0 or mass <= 0:
         raise RuntimeError('Modelde katı gövde yok; hacim sıfır.')
     density = mass / volume
-    notes = ['Kütle SOLIDWORKS model geometrisinden hesaplandı (delik, pah ve boşaltmalar dahil).']
+    notes = ['Kütle SolidWorks model geometrisinden hesaplandı (delik, pah ve boşaltmalar dahil).']
     if doc_type == PART:
         material = material_name(model)
         if not material:
-            raise RuntimeError('Parçada malzeme tanımlı değil. SOLIDWORKS’te malzeme atayın; '
+            raise RuntimeError('Parçada malzeme tanımlı değil. SolidWorks’te malzeme atayın; '
                                f'aksi hâlde {DEFAULT_SW_DENSITY:g} kg/m³ varsayılan yoğunlukla yanlış kütle çıkar.')
         kind = 'Parça'
     else:
@@ -103,7 +103,7 @@ def worker(events, stop):
     import pythoncom
     pythoncom.CoInitialize()
     try:
-        events.put(('weight_cad_phase', 'SOLIDWORKS etkin modeli okunuyor…'))
+        events.put(('weight_cad_phase', 'SolidWorks etkin modeli okunuyor…'))
         events.put(('weight_cad', read_active()))
     finally:
         pythoncom.CoUninitialize()

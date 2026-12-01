@@ -11,7 +11,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QButtonGroup, QPushButton, QCh
     QVBoxLayout, QWidget)
 
 from gui_qt.components import empty_state, set_style_sheet
-from gui_qt.components import (BasePage, AdaptiveRow, Disclosure, NumberSpinBox, button,
+from gui_qt.components import (BasePage, AdaptiveRow, FlowRow, Disclosure, NumberSpinBox, button,
     configure_view, fit_columns, label, scroll)
 from gui_qt.theme import COLORS
 from .models import Options, PAPERS, SCALES, STAGES, Source
@@ -109,45 +109,6 @@ class Overlay(QWidget):
         return super().eventFilter(watched, event)
 
 
-class FlowRow(QWidget):
-    """Chips left to right, wrapping onto new lines instead of clipping."""
-
-    def __init__(self, spacing=6):
-        super().__init__(); self.spacing = spacing; self.chips = []
-        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
-
-    def add(self, widget):
-        widget.setParent(self); self.chips.append(widget); self.relayout()
-
-    def _place(self, width, apply=False):
-        x = y = line = 0
-        for chip in self.chips:
-            if chip.isHidden():
-                continue
-            size = chip.sizeHint()
-            if x and x+size.width() > width:
-                x, y, line = 0, y+line+self.spacing, 0
-            if apply:
-                chip.setGeometry(x, y, size.width(), size.height())
-            x += size.width()+self.spacing; line = max(line, size.height())
-        return y+line
-
-    def relayout(self):
-        self.updateGeometry(); self._place(self.width(), True)
-
-    def hasHeightForWidth(self):
-        return True
-
-    def heightForWidth(self, width):
-        return self._place(width)
-
-    def sizeHint(self):
-        return QSize(400, self._place(max(self.width(), 400)))
-
-    def resizeEvent(self, event):
-        super().resizeEvent(event); self._place(self.width(), True)
-
-
 class Reflow(QWidget):
     """Cards in as many equal columns as fit (``min_width`` each); ``wide`` cards span the row."""
 
@@ -238,7 +199,7 @@ class AutoDrawingPage(BasePage):
         left = QFrame(); left.setObjectName('drawingSources'); left.setProperty('card', True); left.setMinimumWidth(0)
         ll = QVBoxLayout(left); ll.setContentsMargins(12, 10, 12, 10); ll.setSpacing(8)
         head = QHBoxLayout(); head.setSpacing(8)
-        head.addWidget(label('1 · Modeller', 'section', wrap=False)); head.addStretch()
+        head.addWidget(label('Modeller', 'section', wrap=False)); head.addStretch()
         self.source_count = label('', 'muted', wrap=False); self.source_count.setProperty('chip', True)
         head.addWidget(self.source_count); ll.addLayout(head)
         self.add_file_button = button('Dosya ekle…', self.choose_files)
@@ -258,36 +219,36 @@ class AutoDrawingPage(BasePage):
                     settings=self.settings, key='automatic_drawing_sources')
         self.tree.itemSelectionChanged.connect(self.show_analysis)
         self.tree.itemChanged.connect(lambda *_: self.refresh_sources())
-        self.empty_add = button('Dosya ekle…', self.choose_files, primary=True)
-        self.empty_active = button('Aktif dosyayı al', self.use_active)
+        # Models are added only with the commands above; the empty list just explains how.
         self.tree_empty = Overlay(self.tree, 'Parça veya montaj ekleyin',
-                                  'SLDPRT / SLDASM dosyalarını buraya sürükleyin ya da SolidWorks’te açık modeli alın.',
-                                  self.empty_add, self.empty_active, glyph='automatic_drawing')
+                                  'SLDPRT / SLDASM dosyalarını buraya sürükleyin ya da yukarıdaki komutlarla ekleyin.',
+                                  glyph='automatic_drawing')
         ll.addWidget(self.tree, 1)
         foot = QHBoxLayout(); foot.setSpacing(8)
         self.tree_hint = label('İşaretli modellerin resmi çıkar · konfigürasyonu değiştirmek için çift tıklayın', 'muted')
         foot.addWidget(self.tree_hint, 1); foot.addWidget(self.remove_button, 0, Qt.AlignTop)
         ll.addLayout(foot)
         self.controls += [self.add_file_button, self.add_folder_button, self.active_button,
-                          self.remove_button, self.tree, self.empty_add, self.empty_active]
+                          self.remove_button, self.tree]
         self.source_card = left
 
         # ------------------------------------------------------------- steps
-        # Left: 1 · Modeller. Right: 2 · Kontrol → 3 · Ayarlar → 4 · Sonuçlar, one at a time,
+        # Left: Modeller. Right: 1 · Kontrol → 2 · Ayarlar → 3 · Sonuçlar, one at a time,
         # with a "next step" box that always says what to do now and offers that button.
         right = QWidget(); rl = QVBoxLayout(right); rl.setContentsMargins(0, 0, 0, 0); rl.setSpacing(8)
         steps_row = QHBoxLayout(); steps_row.setSpacing(6)
         self.step_group = QButtonGroup(self); self.step_buttons = []
         for index, (title, tip) in enumerate((
-                ('2 · Kontrol', 'Model SolidWorks’ten okunur; parça bilgisi ve pafta taslağı görünür.'),
-                ('3 · Ayarlar', 'Pafta, görünüşler ve çıktılar. Ayrıntılı ayarlar “Gelişmiş” altında.'),
-                ('4 · Sonuçlar', 'Oluşturulan resimler, bulgular ve SolidWorks PDF’i.'))):
+                ('1 · Kontrol', 'Model SolidWorks’ten okunur; parça bilgisi ve pafta taslağı görünür.'),
+                ('2 · Ayarlar', 'Pafta, görünüşler ve çıktılar. Ayrıntılı ayarlar “Gelişmiş” altında.'),
+                ('3 · Sonuçlar', 'Oluşturulan resimler, bulgular ve SolidWorks PDF’i.'))):
             step = QPushButton(title); step.setCheckable(True); step.setProperty('step', True)
             step.setToolTip(tip); step.setAccessibleName('Adım '+title)
-            self.step_group.addButton(step, index); steps_row.addWidget(step); self.step_buttons.append(step)
-        steps_row.addStretch()
+            self.step_group.addButton(step, index); self.step_buttons.append(step)
         self.help_button = button('Bu araç neyi yapar?', self.show_coverage, flat=True)
-        steps_row.addWidget(self.help_button)
+        # Steps left, help right; in a narrow column the row stacks instead of cutting the labels.
+        steps_row.addWidget(AdaptiveRow(*self.step_buttons, spacing=6), 1)
+        steps_row.addWidget(AdaptiveRow(self.help_button, align_right=True), 1)
         rl.addLayout(steps_row)
         guide = QFrame(); guide.setProperty('card', True); guide.setObjectName('drawingGuide')
         gl = QHBoxLayout(guide); gl.setContentsMargins(12, 8, 12, 8); gl.setSpacing(10)
@@ -302,19 +263,19 @@ class AutoDrawingPage(BasePage):
         self.tabs.currentChanged.connect(lambda *_: self.refresh_guide())
         rl.addWidget(self.tabs, 1)
 
-        # 2 · Kontrol: what was read and how the sheet will look, before anything is created.
+        # 1 · Kontrol: what was read and how the sheet will look, before anything is created.
         check = QWidget(); cv = QVBoxLayout(check); cv.setContentsMargins(0, 4, 0, 0); cv.setSpacing(8)
         self.facts = {}
-        facts = QHBoxLayout(); facts.setSpacing(8)
+        # Compact property rows: label left, value right; empty until a model is checked.
+        facts = QHBoxLayout(); facts.setSpacing(16)
         for key, title in (('class', 'Parça türü'), ('size', 'Dış ölçüler · mm'),
                            ('bodies', 'Gövdeler'), ('config', 'Konfigürasyon')):
-            tile = QFrame(); tile.setProperty('card', True); tile.setProperty('fact', True)
-            tl = QVBoxLayout(tile); tl.setContentsMargins(12, 6, 12, 6); tl.setSpacing(1)
-            kicker = label(title.upper(), 'muted', wrap=False); kicker.setProperty('kicker', True)
-            value = label('—', None); value.setProperty('factValue', True)
+            cell = QHBoxLayout(); cell.setSpacing(6)
+            value = label('', None, wrap=False); value.setProperty('pcValue', True)
+            value.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
             value.setTextInteractionFlags(Qt.TextSelectableByMouse)
-            tl.addWidget(kicker); tl.addWidget(value); self.facts[key] = value
-            facts.addWidget(tile, 1)
+            cell.addWidget(label(title, 'muted', wrap=False)); cell.addStretch(1); cell.addWidget(value)
+            self.facts[key] = value; facts.addLayout(cell, 1)
         cv.addLayout(facts)
         self.preview_caption = label('Taslak için önce modeli kontrol edin.', 'muted')
         cv.addWidget(self.preview_caption)
@@ -331,7 +292,7 @@ class AutoDrawingPage(BasePage):
         cv.addWidget(Disclosure('Okunan model bilgilerinin tamamı', self.analysis_text))
         self.tabs.addTab(check, 'Kontrol')
 
-        # 3 · Ayarlar: the few that matter first, the rest under "Gelişmiş".
+        # 2 · Ayarlar: the few that matter first, the rest under "Gelişmiş".
         settings_widget = QWidget()
         settings_layout = QVBoxLayout(settings_widget); settings_layout.setContentsMargins(0, 4, 8, 10)
         settings_layout.setSpacing(10)
@@ -351,17 +312,18 @@ class AutoDrawingPage(BasePage):
         settings_scroll.setFrameShape(QFrame.NoFrame)
         self.tabs.addTab(settings_scroll, 'Ayarlar')
 
-        # 4 · Sonuçlar: counts, the list, and the real PDF exported by SolidWorks below it.
+        # 3 · Sonuçlar: counts, the list, and the real PDF exported by SolidWorks below it.
         results = QWidget(); rv = QVBoxLayout(results); rv.setContentsMargins(0, 4, 0, 0); rv.setSpacing(8)
-        tiles = QHBoxLayout(); tiles.setSpacing(8); self.tiles = {}
+        tiles = QHBoxLayout(); tiles.setSpacing(16); self.tiles = {}
         for key, title in (('PASS', 'Başarılı'), ('WARNING', 'Uyarılı'), ('FAIL', 'Hatalı'), ('sheets', 'Pafta')):
-            tile = QFrame(); tile.setProperty('card', True); tile.setProperty('tile', key)
-            tl = QVBoxLayout(tile); tl.setContentsMargins(12, 6, 12, 6); tl.setSpacing(0)
-            kicker = label(title.upper(), 'muted', wrap=False); kicker.setProperty('kicker', True)
-            value = label('0', None, wrap=False); value.setProperty('tileValue', True)
-            tl.addWidget(kicker); tl.addWidget(value); self.tiles[key] = value; tiles.addWidget(tile, 1)
+            cell = QHBoxLayout(); cell.setSpacing(6)
+            caption = label(title, 'muted', wrap=False)
+            value = label('0', None, wrap=False); value.setProperty('pcValue', True)
+            value.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+            cell.addWidget(caption); cell.addStretch(1); cell.addWidget(value)
+            self.tiles[key] = value; tiles.addLayout(cell, 1)
             if key == 'PASS':
-                tile.setToolTip(PASS_MEANING)
+                caption.setToolTip(PASS_MEANING); value.setToolTip(PASS_MEANING)
         rv.addLayout(tiles)
         self.pass_meaning = label(PASS_MEANING, 'muted'); rv.addWidget(self.pass_meaning)
         self.result_table = QTableWidget(0, 5)
@@ -655,10 +617,10 @@ class AutoDrawingPage(BasePage):
         if self.busy:
             text, action = 'Çalışıyor… İlerleme aşağıda. İsterseniz “Durdur” ile kesebilirsiniz.', None
         elif not files:
-            text, action = ('1. Resmi çıkarılacak parça veya montajı ekleyin: dosya seçin, sürükleyip bırakın '
-                            'ya da SolidWorks’te açık modeli alın.'), ('Dosya ekle…', 'add')
+            text, action = ('Resmi çıkarılacak parça veya montajı soldaki listeye ekleyin: dosya seçin, '
+                            'sürükleyip bırakın ya da SolidWorks’te açık modeli alın.'), None
         elif not checked:
-            text, action = '1. Soldaki listede resmi çıkarılacak modelleri işaretleyin.', None
+            text, action = 'Soldaki listede resmi çıkarılacak modelleri işaretleyin.', None
         elif self.results:
             published = sum(bool(result.outputs.get('slddrw')) for result in self.results)
             text = f'{len(self.results)} işten {published} teknik resim yayımlandı.'
@@ -666,10 +628,10 @@ class AutoDrawingPage(BasePage):
                 text += ' PDF önizlemesi için bir sonuç seçin.'
             action = ('Sonuçlara git', 'results')
         elif not analysed:
-            text, action = ('2. Modeli kontrol edin: SolidWorks’ten okunur, pafta taslağı gösterilir. Model değişmez.'),\
+            text, action = ('1. Modeli kontrol edin: SolidWorks’ten okunur, pafta taslağı gösterilir. Model değişmez.'),\
                 ('Kontrol et', 'analyze')
         else:
-            text, action = ('3. Taslak uygunsa ayarlara bir göz atın ve resimleri oluşturun. '
+            text, action = ('2. Taslak uygunsa ayarlara bir göz atın ve resimleri oluşturun. '
                             f'{checked} model işaretli.'), ('Resimleri oluştur', 'start')
         self.guide_text.setText(text)
         if action and action[1] == 'results' and self.tabs.currentIndex() == 2:
@@ -681,8 +643,7 @@ class AutoDrawingPage(BasePage):
 
     def _guide_action(self):
         action = self.guide_button.property('guideAction')
-        if action == 'add': self.choose_files()
-        elif action == 'analyze': self.analyze()
+        if action == 'analyze': self.analyze()
         elif action == 'start': self.start()
         elif action == 'results': self.tabs.setCurrentIndex(2)
 
@@ -745,22 +706,10 @@ class AutoDrawingPage(BasePage):
         self.refresh_results()
         set_style_sheet(self, f"""
             QFrame#drawingSources[dropping="true"] {{ border: 2px dashed {c['accent']}; }}
-            QLabel[chip="true"] {{ border: 1px solid {c['border']}; border-radius: 11px; padding: 2px 10px;
-                                   background: {c['input']}; }}
-            QLabel[kicker="true"] {{ font-size: 10px; font-weight: 700; letter-spacing: 0.6px; }}
-            QLabel[factValue="true"] {{ font-size: 15px; font-weight: 600; }}
-            QLabel[tileValue="true"] {{ font-size: 22px; font-weight: 700; }}
-            QFrame[tile] {{ border-left: 4px solid {c['border_strong']}; }}
-            QFrame[tile="PASS"] {{ border-left-color: {c['success']}; }}
-            QFrame[tile="WARNING"] {{ border-left-color: {c['warning']}; }}
-            QFrame[tile="FAIL"] {{ border-left-color: {c['danger']}; }}
-            QFrame[tile="sheets"] {{ border-left-color: {c['accent']}; }}
+            QLabel[chip="true"] {{ color: {c['muted']}; padding: 2px 0; }}
             QPushButton[segment="true"] {{ padding: 4px 12px; }}
-            QPushButton[step="true"] {{ padding: 6px 16px; font-weight: 600; border-radius: 15px; }}
-            QPushButton[step="true"]:checked {{ background: {c['accent']}; border-color: {c['accent']};
-                                                color: {c['on_accent']}; }}
-            QFrame#drawingGuide {{ border-left: 4px solid {c['accent']}; }}
-            QLabel[guide="true"] {{ font-size: 13px; }}
+            QPushButton[step="true"] {{ padding: 3px 12px; }}
+            QPushButton[step="true"]:checked {{ background: {c['selected']}; border-color: {c['accent']}; color: {c['text']}; }}
             QPushButton[segment="true"]:checked {{ background: {c['selected']}; border-color: {c['accent']}; color: {c['text']}; }}
             QLabel[optionHint="true"] {{ font-size: 11px; padding-left: 24px; }}
             QFrame[settingsCard="true"] QLineEdit, QFrame[settingsCard="true"] QComboBox {{ min-height: 24px; }}
@@ -782,7 +731,7 @@ class AutoDrawingPage(BasePage):
         self.results_empty.setVisible(not self.results)
         self.result_table.horizontalHeader().setVisible(bool(self.results))
         self.tabs.setTabText(2, f'Sonuçlar · {len(self.results)}' if self.results else 'Sonuçlar')
-        self.step_buttons[2].setText(f'4 · Sonuçlar · {len(self.results)}' if self.results else '4 · Sonuçlar')
+        self.step_buttons[2].setText(f'3 · Sonuçlar · {len(self.results)}' if self.results else '3 · Sonuçlar')
         self.preview_empty.setVisible(self.pdf_document.pageCount() == 0)
         self.refresh_guide()
 
@@ -956,9 +905,9 @@ class AutoDrawingPage(BasePage):
         lines += ['', *info.warnings]
         self.analysis_text.setPlainText('\n'.join(lines))
         self.facts['class'].setText(CLASS_TITLES.get(info.classification, info.classification))
-        self.facts['size'].setText(' × '.join(f'{v:g}' for v in info.size_mm) or '—')
+        self.facts['size'].setText(' × '.join(f'{v:g}' for v in info.size_mm))
         self.facts['bodies'].setText(f'{info.body_count} katı · {info.sheet_body_count} sac')
-        self.facts['config'].setText(info.source.configuration or '—')
+        self.facts['config'].setText(info.source.configuration or '')
         for value in self.facts.values():
             value.setToolTip(value.text())
         self.refresh_draft()

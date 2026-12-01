@@ -50,7 +50,7 @@ def test_step_cards_show_order_state_tool_change_and_regrip(window, qtbot):
     first, second = (p.bends.item(i).data(CARD) for i in range(2))
     assert (first['number'], second['number']) == (1, 2)
     assert first['status'] is None and not first['regrip'] and second['regrip']
-    assert 'R 2' in first['detail'] and p.sequence_title.text() == 'BÜKÜM SIRASI · 2'
+    assert 'R 2' in first['detail'] and p.sequence_title.text() == 'Büküm sırası · 2'
     p.bends.setCurrentRow(1); finish(window, qtbot)
     p.punch.setCurrentIndex(p.punch.findData('demo-wide')); finish(window, qtbot)
     assert p.bends.item(1).data(CARD)['change'] and 'Takım değişimi' in p.bends.item(1).text()
@@ -71,7 +71,7 @@ def test_scene_read_out_follows_step_phase_angle_and_result_badge(window, qtbot)
     p.slider.setValue(hit)
     hud = p.viewer.bend_annotations.hud
     assert hud.startswith('Adım 1/1 · ') and '°' in hud and 'çarpışma' in hud and p.viewer.bend_annotations.state == 'collision'
-    assert 'ÇARPIŞMA' in p.frame_label.text()
+    assert 'çarpışma:' in p.frame_label.text()
     p.direction.setCurrentIndex(1); finish(window, qtbot)           # any change: old result void, badge back to pending
     assert p.result is None and p.result_badge.text() == '○ Kontrol bekliyor' and not p.pdf_button.isEnabled()
 

@@ -13,9 +13,9 @@ from . import rules as r
 from .manual import closest_preset
 
 TONES = {'clearance': 'success', 'transition': 'warning', 'interference': 'danger'}
-GROUP_TITLES = {'clearance': 'BOŞLUKLU GEÇMELER (ELLE MONTAJ)',
-                'transition': 'ARA GEÇMELER (HAFİF ÇAKMA)',
-                'interference': 'SIKI GEÇMELER (PRES / ISIL)'}
+GROUP_TITLES = {'clearance': 'Boşluklu geçmeler (elle montaj)',
+                'transition': 'Ara geçmeler (hafif çakma)',
+                'interference': 'Sıkı geçmeler (pres / ısıl)'}
 USAGE_NOTE = 'genel tasarım örnekleridir; yük, malzeme ve çalışma koşuluna göre doğrulayın.'
 
 # Common examples from general machine-design guidance, per curated preset.
@@ -57,16 +57,16 @@ class Assembly:
 def assembly(fit):
     """Assembly method from the computed fit type (no force or temperature model)."""
     if fit.kind == 'interference':
-        return Assembly('press', 'PRES / ISIL MONTAJ',
+        return Assembly('press', 'Pres / ısıl montaj',
                         'Hidrolik pres veya sıcak/soğuk geçme. Sıkılık kuvveti ve sıcaklık hesabı bu ekranda yapılmaz.',
                         'danger')
     if fit.kind == 'transition':
-        return Assembly('hammer', 'HAFİF ÇAKMA',
+        return Assembly('hammer', 'Hafif çakma',
                         'Tokmak veya el presi; gerçekleşen ölçüye göre küçük boşluk ya da sıkılık oluşur.', 'warning')
     if fit.minimum_clearance_nm == 0:
-        return Assembly('push', 'ELLE İTME',
+        return Assembly('push', 'Elle itme',
                         'Sınırda temas: elle itme veya plastik tokmakla takılır; yağlama önerilir.', 'success')
-    return Assembly('slide', 'ELLE MONTAJ', 'Boşluklu: parça elle takılır ve kayar; yağlama önerilir.', 'success')
+    return Assembly('slide', 'Elle montaj', 'Boşluklu: parça elle takılır ve kayar; yağlama önerilir.', 'success')
 
 
 def usage(fit):

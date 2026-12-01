@@ -214,7 +214,7 @@ class UnitSchematic(QWidget):
         # Pipe tag on the pressure line.
         p.setBrush(QColor(c['canvas'])); p.setPen(line(tone('pipe'), 1.6)); p.drawRoundedRect(QRectF(452, 187, 66, 18), 9, 9)
         font.setPixelSize(10); font.setBold(True); p.setFont(font); p.setPen(tone('pipe'))
-        p.drawText(QRectF(452, 187, 66, 18), Qt.AlignCenter, 'HAT')
+        p.drawText(QRectF(452, 187, 66, 18), Qt.AlignCenter, 'Hat')
         # Accumulator (only when the project has one).
         if self.nodes['accumulator'].present:
             path([(611, 196), (611, 172)], line(pressure)); p.setPen(Qt.NoPen); p.setBrush(pressure); p.drawEllipse(QPointF(611, 196), 4, 4)

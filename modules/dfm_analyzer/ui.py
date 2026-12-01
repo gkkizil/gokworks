@@ -150,7 +150,7 @@ class DfmPage(BasePage):
         self.table = QTableView(); self.table.setModel(self.proxy); configure_view(self.table)
         empty_state(self.table, 'Henüz analiz yapılmadı', 'DXF dosyası seçip Analiz et’e basın; bulgular önem sırasıyla burada listelenir.', 'dfm_analyzer')
         self.table.setTextElideMode(Qt.ElideRight)
-        fit_columns(self.table, elastic=2, minimum=160, autofit=(0, 1, 3, 4, 5), settings=self.settings, key='dfm_findings')
+        fit_columns(self.table, elastic=2, minimum=136, autofit=(0, 1, 3, 4, 5), settings=self.settings, key='dfm_findings')
         self.table.selectionModel().selectionChanged.connect(self.finding_selected)
         self.search.textChanged.connect(self.apply_filter); self.severity.currentIndexChanged.connect(self.apply_filter)
         findings_tab = QWidget(); ft = QVBoxLayout(findings_tab); ft.setContentsMargins(0, 4, 0, 0)

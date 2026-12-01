@@ -3,10 +3,10 @@ from math import hypot
 from PySide6.QtCore import QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QSizePolicy, QWidget
-from gui_qt.theme import COLORS
+from gui_qt.theme import COLORS, CATEGORY_COLORS
 
 # Step colours (cycled); each line also carries its step number, so colour is never the only signal.
-STEP_COLOURS = ('#E8833A', '#3FA7D6', '#9B6BDF', '#4CB782', '#E25A7B', '#C9A227', '#4A7BE0', '#8C9A3D')
+STEP_COLOURS = CATEGORY_COLORS     # no blue: the accent stays for the selected step
 HIT_RADIUS = 10   # px around a bend line that selects its step
 
 
@@ -82,7 +82,7 @@ class FlatPlan(QWidget):
             pa, pb = to(a), to(b); painter.drawLine(pa, pb)
             mid = (pa+pb)/2; badge = QRectF(mid.x()-9, mid.y()-9, 18, 18)
             painter.setPen(QPen(QColor(c['text']), 1.4) if selected else Qt.NoPen); painter.setBrush(colour); painter.drawEllipse(badge)
-            painter.setPen(QColor('#FFFFFF')); painter.drawText(badge, Qt.AlignCenter, str(i+1))
+            painter.setPen(QColor(COLORS['light']['panel'])); painter.drawText(badge, Qt.AlignCenter, str(i+1))
         painter.end()
 
     def step_at(self, position):

@@ -437,7 +437,7 @@ def _capture_once(request, cache, stop=None, *, session_factory=Session, geometr
                         # Same saved file, clean document: an internal recompute. The
                         # flat came from that same file; only 3D/metadata are re-read.
                         continue
-                    raise ApiError('Kaynak önizleme sırasında değişti: SOLIDWORKS modeli güncellendi'
+                    raise ApiError('Kaynak önizleme sırasında değişti: SolidWorks modeli güncellendi'
                                    + (' (kaydedilmemiş değişiklik var)' if optional(model, 'GetSaveFlag') else '')
                                    + '; eski geometri gösterilmedi. Yenileyin.')
                 if configuration != exported_configuration:

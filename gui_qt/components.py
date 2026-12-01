@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (QWidget, QFrame, QLabel, QVBoxLayout, QHBoxLayout
     QDoubleSpinBox, QStyledItemDelegate)
 
 from .models import Column, TableModel, FilterProxy, LABELS
-from .theme import COLORS, SPACING
+from .theme import COLORS, ICON_NEUTRAL, SPACING
 
 
 def label(text='', role=None, *, wrap=True):
@@ -101,7 +101,7 @@ class AutoEmptyState(QWidget):
         self.texts = (title, hint)
         if icon_name:
             from .icons import icon
-            self.glyph.setPixmap(icon(icon_name, '#9DA2AB').pixmap(36, 36))
+            self.glyph.setPixmap(icon(icon_name, ICON_NEUTRAL).pixmap(36, 36))
         self.glyph.setVisible(bool(icon_name))
         self.sync()
 
@@ -982,14 +982,16 @@ class AdaptiveRow(QWidget):
     Its minimum width is the widest single control, so a narrow source column
     never grows a horizontal scroll bar.
     """
-    def __init__(self, *widgets, spacing=SPACING['s'], stretch=None):
+    def __init__(self, *widgets, spacing=SPACING['s'], stretch=None, align_right=False):
         super().__init__()
         self.widgets = widgets
         self.box = QBoxLayout(QBoxLayout.LeftToRight, self)
         self.box.setContentsMargins(0, 0, 0, 0); self.box.setSpacing(spacing)
+        if stretch is None and align_right:      # commands that sit at the right end of a header
+            self.box.addStretch()
         for index, widget in enumerate(widgets):
             self.box.addWidget(widget, 1 if index == stretch else 0)
-        if stretch is None:
+        if stretch is None and not align_right:
             self.box.addStretch()
         self.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
 
@@ -1004,6 +1006,59 @@ class AdaptiveRow(QWidget):
         direction = QBoxLayout.LeftToRight if self.width() >= self._row_width() else QBoxLayout.TopToBottom
         if self.box.direction() != direction:
             self.box.setDirection(direction)
+
+
+class FlowRow(QWidget):
+    """Controls left to right (or right-aligned), wrapping onto new lines instead of clipping."""
+
+    def __init__(self, spacing=6, align_right=False):
+        super().__init__(); self.spacing = spacing; self.chips = []; self.align_right = align_right
+        policy = QSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred); policy.setHeightForWidth(True)
+        self.setSizePolicy(policy)
+
+    def add(self, widget):
+        widget.setParent(self); self.chips.append(widget); self.relayout()
+
+    def _place(self, width, apply=False):
+        lines, current, x = [], [], 0
+        for chip in self.chips:
+            if chip.isHidden():
+                continue
+            size = chip.sizeHint()
+            if current and x + size.width() > width:
+                lines.append(current); current, x = [], 0
+            current.append((chip, size)); x += size.width() + self.spacing
+        if current:
+            lines.append(current)
+        y = 0
+        for index, line in enumerate(lines):
+            used = sum(size.width() for _, size in line) + self.spacing * (len(line) - 1)
+            x = max(0, width - used) if self.align_right else 0
+            height = max(size.height() for _, size in line)
+            if apply:
+                for chip, size in line:
+                    chip.setGeometry(x, y, size.width(), size.height()); x += size.width() + self.spacing
+            y += height + (self.spacing if index < len(lines) - 1 else 0)
+        return y
+
+    def relayout(self):
+        self.updateGeometry(); self._place(self.width(), True)
+
+    def hasHeightForWidth(self):
+        return True
+
+    def heightForWidth(self, width):
+        return self._place(width)
+
+    def minimumSizeHint(self):
+        widest = max((c.sizeHint().width() for c in self.chips if not c.isHidden()), default=0)
+        return QSize(widest, self._place(max(widest, self.width())))
+
+    def sizeHint(self):
+        return QSize(400, self._place(max(self.width(), 400)))
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event); self._place(self.width(), True)
 
 
 class ColumnFitter(QObject):

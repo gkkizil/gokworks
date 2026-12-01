@@ -9,7 +9,7 @@ Drawing only: no calculation, file or COM access.
 import math
 
 from shared.theme import UI_FONT
-from gui_qt.diagrams import CANVAS as PANEL, MUTED, ACCENT
+from gui_qt.diagrams import CANVAS as PANEL, MUTED, ACCENT, TEXT
 
 
 def _color(value, appearance):
@@ -23,8 +23,8 @@ def _mix(first, second, fraction):
 
 
 def num(value):
-    text = f'{value:,.2f}'.rstrip('0').rstrip('.')
-    return text.replace(',', '\0').replace('.', ',').replace('\0', '.')
+    """Drawing dimension: no thousands separator, decimal comma (1000, 12,5)."""
+    return f'{value:.2f}'.rstrip('0').rstrip('.').replace('.', ',')
 
 
 def fillet(points, radii, segments=8):
@@ -203,7 +203,7 @@ def draw(canvas, result, appearance, scale=1, **_):
         notes.append('kalınlık çizimde okunur olsun diye büyütüldü')
     caption = '   ·   '.join(notes)
     title = result.profile or result.kind
-    canvas.create_text(width / 2, 12 * scale, text=title, fill=_color(('#1F2329', '#E6E8EB'), appearance),
+    canvas.create_text(width / 2, 12 * scale, text=title, fill=_color(TEXT, appearance),
                        font=(UI_FONT, -max(11, round(12 * scale)), 'bold'), tags=('title',))
     if caption:
         # Below the bottom dimension line and its text, never on top of them.

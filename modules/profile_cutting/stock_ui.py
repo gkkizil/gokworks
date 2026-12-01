@@ -201,7 +201,8 @@ class InventoryTab(QWidget):
         self.search = QLineEdit(); self.search.setPlaceholderText('Profil, malzeme, konum, artık no ara…  (Ctrl+F)')
         self.search.setClearButtonEnabled(True); self.search.setAccessibleName('Stokta ara')
         from gui_qt.icons import icon
-        self.search.addAction(icon('search', '#8A9099'), QLineEdit.LeadingPosition)
+        from gui_qt.theme import ICON_NEUTRAL
+        self.search.addAction(icon('search', ICON_NEUTRAL), QLineEdit.LeadingPosition)
         self.material = QComboBox(); self.material.setAccessibleName('Malzeme filtresi')
         self.location = QLineEdit(); self.location.setPlaceholderText('Konum'); self.location.setMaximumWidth(110)
         self.location.setAccessibleName('Konum filtresi')
@@ -393,7 +394,7 @@ class InventoryTab(QWidget):
         extras = (self.detail_props, self.detail_rule, self.detail_offcuts_title, self.detail_offcuts,
                   self.detail_moves_title, self.detail_moves)
         if not rows:
-            self.detail_eyebrow.setText('REHBER'); self.detail_title.setText('Stok nasıl işler?')
+            self.detail_eyebrow.setText('Rehber'); self.detail_title.setText('Stok nasıl işler?')
             self.detail_card.setText(GUIDE); self.detail_card.show(); set_badge(self.detail_state, '', 'muted')
             for widget in extras: widget.hide()
             return
@@ -401,7 +402,7 @@ class InventoryTab(QWidget):
         for widget in extras: widget.show()
         inv = self.page.inventory; p = inv.profile(rows[0]['profile_id'])
         summary = next(r for r in inv.summary() if r['profile'].id == p.id)
-        self.detail_eyebrow.setText('SEÇİLİ PROFİL' + (f' · {p.code}' if p.code else ''))
+        self.detail_eyebrow.setText('Seçili profil' + (f' · {p.code}' if p.code else ''))
         self.detail_title.setText(p.name)
         set_badge(self.detail_state, summary['state'], state_token(summary['state']) or 'muted')
         self.detail_props.set_rows((
@@ -415,7 +416,7 @@ class InventoryTab(QWidget):
             ('Minimum stok', f'{p.min_level} {p.min_unit}' if p.min_level else ''),
             ('Min. artık', f'{length_mm(p.min_offcut)} mm' if p.min_offcut else 'genel sınır')))
         cuts = inv.offcuts(p.id)
-        self.detail_offcuts_title.setText(f'ARTIKLAR · {len(cuts)}' if cuts else 'ARTIKLAR')
+        self.detail_offcuts_title.setText(f'Artıklar · {len(cuts)}' if cuts else 'Artıklar')
         items = [(c.number, f'{length_mm(c.length)} mm · {c.location or "—"} · {c.status}') for c in cuts[:12]]
         if len(cuts) > 12: items.append((f'… {len(cuts) - 12} daha', ''))
         self.detail_offcuts.set_items(items, 'Bu profilde artık yok.')
@@ -555,7 +556,8 @@ class LedgerTab(QWidget):
         self.kind = QComboBox(); self.kind.addItems(self.KINDS); self.kind.setAccessibleName('Hareket türü')
         self.search = QLineEdit(); self.search.setPlaceholderText('Proje veya açıklama ara…'); self.search.setClearButtonEnabled(True)
         from gui_qt.icons import icon
-        self.search.addAction(icon('search', '#8A9099'), QLineEdit.LeadingPosition)
+        from gui_qt.theme import ICON_NEUTRAL
+        self.search.addAction(icon('search', ICON_NEUTRAL), QLineEdit.LeadingPosition)
         bar.addWidget(self.search, 1); bar.addWidget(self.kind)
         bar.addSpacing(6); bar.addWidget(caption('Tarih')); bar.addWidget(self.start)
         bar.addWidget(label('–', 'muted', wrap=False)); bar.addWidget(self.end)
@@ -645,7 +647,8 @@ class CatalogTab(QWidget):
         bar = QHBoxLayout(); bar.setSpacing(6)
         self.search = QLineEdit(); self.search.setPlaceholderText('Profil kartı ara…'); self.search.setClearButtonEnabled(True)
         from gui_qt.icons import icon
-        self.search.addAction(icon('search', '#8A9099'), QLineEdit.LeadingPosition)
+        from gui_qt.theme import ICON_NEUTRAL
+        self.search.addAction(icon('search', ICON_NEUTRAL), QLineEdit.LeadingPosition)
         self.edit_button = button('Düzenle', self.edit)
         self.active_button = button('Pasif yap', self.toggle_active)
         bar.addWidget(self.search, 1); bar.addWidget(self.edit_button); bar.addWidget(self.active_button)

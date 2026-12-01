@@ -28,10 +28,26 @@ COLORS = {
                   canvas='#F7F8F9', grid='#E3E6EA'),
 }
 
+# Neutral grey for line-edit glyphs (search, clear) that read on both appearances.
+ICON_NEUTRAL = '#8A9099'
+
+# Categorical drawing colours: tell part types or bend steps apart on a drawing.
+# Never blue: the accent means selection. Tinted per appearance by the caller.
+CATEGORY_COLORS = ('#9d8ce0', '#e0a94f', '#4fb8a8', '#de7f93', '#8fbf5a', '#c99a6b', '#6fa3b8', '#c58bd0')
+
+# Press brake 3D scene: fixed material shading (vertex colours) that reads on both
+# canvases, plus the bend axis and collision marks. Also used by the MP4 export.
+SCENE_COLORS = dict(sheet='#4A86D4', punch='#C9D0D8', die='#8E99A6', holder='#5E7A96', machine='#6B7580',
+                    axis='#e7ad35', hit='#f14d4d')
+# CAD axis triad (X red, Y green, Z blue): an industry convention, not a theme colour.
+AXIS_COLORS = dict(X='#E5484D', Y='#46A758', Z='#3E7BFA')
+# Slate ink that replaces white strokes on the paper preview (flat-pattern DXF).
+PAPER_INK = '#475569'
+
 # Type scale (logical px; Windows applies 100/125/150 % scaling). Segoe UI on
 # Windows; Inter/DejaVu keep metrics close on the Linux test runner.
 FONT_FAMILY = '"Segoe UI", "DejaVu Sans"'
-FONT_SIZES = dict(caption=11, body=12, section=13, title=18, result=22)
+FONT_SIZES = dict(caption=11, body=12, section=12, title=15, result=20)
 
 # Spacing scale and shared metrics. Layout code should use these values
 # instead of new literals: 2, 4, 6, 8, 12, 16.
@@ -67,45 +83,45 @@ QLabel[role="error"] { color: %(danger)s; }
 QLabel[role="warning"] { color: %(warning)s; }
 QLabel[role="success"] { color: %(success)s; }
 QLabel[role="section"] { font-size: %(size_section)spx; font-weight: 600; }
-QLabel[eyebrow="true"] { font-size: 10px; letter-spacing: 1px; color: %(muted)s; padding: 4px 2px 2px 2px; }
+QLabel[eyebrow="true"] { font-size: %(size_section)spx; font-weight: 600; padding: 4px 0 2px 0; }
 QFrame[separator="true"] { background: %(border)s; border: 0; max-height: 1px; min-height: 1px; }
+QFrame[separator="true"][vertical="true"] { max-height: 16777215px; min-height: 16px; }
 
 /* ---- Panes (flat, separated by 1 px rules, no shadows) ----------------- */
 QFrame#sidebar { background: %(sidebar)s; border: 0; border-right: 1px solid %(border)s; }
 QFrame[card="true"] { background: %(panel)s; border: 1px solid %(border)s; border-radius: %(panel_radius)spx; }
+QFrame#assemblyCard, QFrame#fitInsight { background: %(panel)s; border: 1px solid %(border)s; border-radius: %(panel_radius)spx; }
 
 /* PDF workspace: presentation scoped to this module. */
-QFrame[pdfBlock="true"], QFrame#pdfSummary { background: %(panel)s; border: 1px solid %(border)s; border-radius: 6px; }
-QLabel[pdfStep="true"] { color: %(accent)s; font-weight: 600; font-size: 11px; }
-QLabel#pdfPageIcon { background: %(selected)s; border-radius: 7px; }
+QFrame[pdfBlock="true"], QFrame#pdfSummary { background: %(panel)s; border: 1px solid %(border)s; border-radius: %(panel_radius)spx; }
 QFrame#pdfSummary QLabel[pdfTone="success"] { color: %(success)s; }
 QFrame#pdfSummary QLabel[pdfTone="danger"] { color: %(danger)s; }
 QFrame#pdfSummary QLabel[pdfTone="muted"] { color: %(muted)s; }
-QLabel[pdfFormat="true"] { font-size: 10px; color: %(muted)s; }
+QLabel[pdfFormat="true"] { font-size: %(size_caption)spx; color: %(muted)s; }
 
 /* Profile cutting & stock workspace: stat strip, entry panel, inspector, action bar. */
-QFrame[statStrip="true"] { background: %(panel)s; border: 1px solid %(border)s; border-radius: 4px; }
+QFrame[statStrip="true"] { background: %(panel)s; border: 1px solid %(border)s; border-radius: %(panel_radius)spx; }
 QFrame[stat="true"] { background: transparent; border: 0; border-right: 1px solid %(border)s; border-radius: 0; }
 QFrame[stat="last"] { background: transparent; border: 0; border-radius: 0; }
-QLabel[statCaption="true"] { font-size: 10px; font-weight: 600; letter-spacing: 1px; color: %(muted)s; }
-QLabel[statValue="true"] { font-size: 20px; font-weight: 600; color: %(text)s; }
+QLabel[statCaption="true"] { font-size: %(size_section)spx; font-weight: 600; }
+QLabel[statValue="true"] { font-size: %(size_result)spx; font-weight: 600; color: %(text)s; }
 QLabel[statDetail="true"] { font-size: %(size_caption)spx; color: %(muted)s; }
-QFrame[pcEntry="true"] { background: %(panel)s; border: 1px solid %(border)s; border-left: 3px solid %(accent)s; border-radius: 4px; }
-QFrame[pcPanel="true"] { background: %(panel)s; border: 1px solid %(border)s; border-radius: 4px; }
-QFrame[pcBand="true"] { background: %(panel)s; border: 1px solid %(border)s; border-radius: 4px; }
-QFrame[pcActionBar="true"] { background: %(panel)s; border: 1px solid %(border)s; border-radius: 4px; }
-QLabel[pcCaption="true"] { font-size: 10px; font-weight: 600; letter-spacing: 1px; color: %(muted)s; }
+QFrame[pcEntry="true"] { background: %(panel)s; border: 1px solid %(border)s; border-radius: %(panel_radius)spx; }
+QFrame[pcPanel="true"] { background: %(panel)s; border: 1px solid %(border)s; border-radius: %(panel_radius)spx; }
+QFrame[pcBand="true"] { background: %(panel)s; border: 1px solid %(border)s; border-radius: %(panel_radius)spx; }
+QFrame[pcActionBar="true"] { background: %(panel)s; border: 1px solid %(border)s; border-radius: %(panel_radius)spx; }
+QLabel[pcCaption="true"] { font-size: %(size_section)spx; font-weight: 600; }
 QLabel[pcKey="true"] { color: %(muted)s; }
 QLabel[pcValue="true"] { color: %(text)s; font-weight: 600; }
-QLabel[pcBig="true"] { font-size: 20px; font-weight: 600; color: %(text)s; }
-QLabel[pcHeadline="true"] { font-size: 14px; font-weight: 600; color: %(text)s; }
-QLabel[pcCount="true"] { background: %(selected)s; color: %(text)s; border-radius: 8px; padding: 1px 7px;
+QLabel[pcBig="true"] { font-size: %(size_result)spx; font-weight: 600; color: %(text)s; }
+QLabel[pcHeadline="true"] { font-size: %(size_title)spx; font-weight: 600; color: %(text)s; }
+QLabel[pcCount="true"] { background: %(selected)s; color: %(text)s; border-radius: %(radius)spx; padding: 1px 6px;
     font-size: %(size_caption)spx; font-weight: 600; }
-QLabel[pcBadge="success"] { color: %(success)s; border: 1px solid %(success)s; border-radius: 9px; padding: 1px 8px; font-weight: 600; font-size: %(size_caption)spx; }
-QLabel[pcBadge="warning"] { color: %(warning)s; border: 1px solid %(warning)s; border-radius: 9px; padding: 1px 8px; font-weight: 600; font-size: %(size_caption)spx; }
-QLabel[pcBadge="danger"] { color: %(danger)s; border: 1px solid %(danger)s; border-radius: 9px; padding: 1px 8px; font-weight: 600; font-size: %(size_caption)spx; }
-QLabel[pcBadge="accent"] { color: %(accent)s; border: 1px solid %(accent)s; border-radius: 9px; padding: 1px 8px; font-weight: 600; font-size: %(size_caption)spx; }
-QLabel[pcBadge="muted"] { color: %(muted)s; border: 1px solid %(border_strong)s; border-radius: 9px; padding: 1px 8px; font-weight: 600; font-size: %(size_caption)spx; }
+QLabel[pcBadge="success"] { color: %(success)s; border: 1px solid %(success)s; border-radius: %(radius)spx; padding: 1px 6px; font-weight: 600; font-size: %(size_caption)spx; }
+QLabel[pcBadge="warning"] { color: %(warning)s; border: 1px solid %(warning)s; border-radius: %(radius)spx; padding: 1px 6px; font-weight: 600; font-size: %(size_caption)spx; }
+QLabel[pcBadge="danger"] { color: %(danger)s; border: 1px solid %(danger)s; border-radius: %(radius)spx; padding: 1px 6px; font-weight: 600; font-size: %(size_caption)spx; }
+QLabel[pcBadge="accent"] { color: %(accent)s; border: 1px solid %(accent)s; border-radius: %(radius)spx; padding: 1px 6px; font-weight: 600; font-size: %(size_caption)spx; }
+QLabel[pcBadge="muted"] { color: %(muted)s; border: 1px solid %(border_strong)s; border-radius: %(radius)spx; padding: 1px 6px; font-weight: 600; font-size: %(size_caption)spx; }
 QTabWidget#profileTabs > QTabBar::tab { padding: 7px 14px; font-weight: 600; }
 QTabWidget[segmented="true"] > QTabBar::tab { background: transparent; color: %(muted)s; border: 1px solid transparent;
     border-radius: 3px; padding: 3px 12px; margin: 0 4px 4px 0; }
@@ -144,13 +160,14 @@ QToolButton::menu-button { border: 0; width: 14px; }
 
 /* ---- Sidebar navigation ----------------------------------------------- */
 QPushButton[nav="true"] { text-align: left; background: transparent; border: 0;
-    border-left: 2px solid transparent; border-radius: 0; padding: 4px 8px; color: %(text)s; }
+    border-left: 2px solid transparent; border-radius: 0; padding: 3px 8px; color: %(text)s; }
 QPushButton[nav="true"]:hover { background: %(hover)s; }
+QPushButton[nav="true"][collapsed="true"] { text-align: center; padding: 5px 0; }
 QPushButton[nav="true"]:checked { background: %(selected)s; color: %(text)s;
     border-left-color: %(accent)s; font-weight: 600; }
-QPushButton[nav="true"]:focus { border: 1px solid %(focus)s; border-left: 2px solid %(accent)s; padding: 3px 7px; }
+QPushButton[nav="true"]:focus { border: 1px solid %(focus)s; border-left: 2px solid %(accent)s; padding: 2px 7px; }
 QToolButton[navigationGroup="true"] { background: transparent; border: 0; border-radius: 0;
-    color: %(muted)s; font-size: 10px; font-weight: 600; letter-spacing: 1px; padding: 8px 2px 3px 2px; text-align: left; }
+    color: %(muted)s; font-size: %(size_section)spx; font-weight: 600; padding: 6px 2px 2px 2px; text-align: left; }
 QToolButton[navigationGroup="true"]:hover { color: %(text)s; }
 QToolButton[ribbonTab="true"] { background: transparent; border: 0; border-bottom: 2px solid transparent;
     border-radius: 0; padding: 5px 10px; color: %(muted)s; font-weight: 600; }
@@ -164,6 +181,9 @@ QWidget#shaftRibbon { background: %(panel)s; border-bottom: 1px solid %(border)s
 QWidget#shaftEditor { background: %(bg)s; }
 QWidget#shaftEditor QStackedWidget > QWidget { background: %(bg)s; }
 QWidget#dxfRibbon { background: %(panel)s; border-bottom: 1px solid %(border)s; }
+QPushButton[toolPicker="true"] { text-align: left; padding-left: 8px; }
+QListWidget#toolCards { background: %(bg)s; border: none; }
+QLabel[tone="muted"] { color: %(muted)s; font-weight: 600; }
 QToolButton[disclosure="true"] { background: transparent; border: 0; padding: 3px 0; min-height: 20px;
     color: %(accent)s; text-align: left; }
 QToolButton[disclosure="true"]:hover { color: %(text)s; }
@@ -233,6 +253,12 @@ QScrollBar::handle:hover { background: %(muted)s; }
 QScrollBar::add-line, QScrollBar::sub-line, QScrollBar::add-page, QScrollBar::sub-page { height: 0; width: 0; background: none; }
 QProgressBar { border: 0; background: %(input)s; border-radius: 2px; max-height: 6px; }
 QProgressBar::chunk { background: %(accent)s; border-radius: 2px; }
+QLabel[tone="success"] { color: %(success)s; font-weight: 600; }
+QLabel[tone="danger"] { color: %(danger)s; font-weight: 600; }
+QLabel[tone="warning"] { color: %(warning)s; font-weight: 600; }
+QProgressBar[tone="success"]::chunk { background: %(success)s; }
+QProgressBar[tone="danger"]::chunk { background: %(danger)s; }
+QProgressBar[tone="warning"]::chunk { background: %(warning)s; }
 QSplitter::handle { background: %(bg)s; }
 QSplitter::handle:horizontal { width: 5px; }
 QSplitter::handle:vertical { height: 5px; }
@@ -256,11 +282,12 @@ QToolBar#applicationTools { border-bottom: 1px solid %(border)s; padding: 6px 10
 QToolBar#moduleCommands { background: transparent; padding: 0; }
 QToolBar::separator { background: %(border)s; width: 1px; margin: 3px 5px; }
 QToolBar QComboBox { min-height: 18px; font-weight: 600; }
-QDockWidget { color: %(muted)s; font-size: %(size_caption)spx; }
+QDockWidget { color: %(text)s; font-size: %(size_section)spx; font-weight: 600; }
 QDockWidget::title { background: %(sidebar)s; padding: 6px 8px; border-bottom: 1px solid %(border)s; }
 QDockWidget QWidget#inspectorBody { background: %(panel)s; }
+QWidget#inspectorBody QLineEdit, QWidget#inspectorBody QComboBox { min-height: 20px; }
 QFrame[inspectorSection="true"] { border: 0; border-bottom: 1px solid %(border)s; border-radius: 0; }
-QToolButton[inspectorGroup="true"] { color: %(muted)s; font-size: 10px; font-weight: 600; }
+QToolButton[inspectorGroup="true"] { color: %(text)s; font-size: %(size_section)spx; font-weight: 600; }
 QMenuBar#pageMenuBar { background: transparent; border: 0; padding: 0; spacing: 2px; }
 QMenuBar#pageMenuBar::item { background: transparent; padding: 4px 10px; border-radius: 3px; color: %(text)s; }
 QMenuBar#pageMenuBar::item:selected { background: %(hover)s; }
@@ -294,7 +321,7 @@ def _cross_icon():
     for size in (16, 24, 32):
         pixmap = QPixmap(size, size); pixmap.fill(Qt.transparent)
         painter = QPainter(pixmap); painter.setRenderHint(QPainter.Antialiasing)
-        pen = QPen(QColor('#8A9099'), size / 10); pen.setCapStyle(Qt.RoundCap); painter.setPen(pen)
+        pen = QPen(QColor(ICON_NEUTRAL), size / 10); pen.setCapStyle(Qt.RoundCap); painter.setPen(pen)
         a, b = size * .32, size * .68
         painter.drawLine(QPointF(a, a), QPointF(b, b)); painter.drawLine(QPointF(b, a), QPointF(a, b))
         painter.end(); icon.addPixmap(pixmap)

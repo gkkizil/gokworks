@@ -46,7 +46,7 @@ class ShaftPreview(QWidget):
         painter.fillRect(self.rect(), background)
         painter.setPen(muted)
         painter.drawText(QRectF(12, 8, self.width()-24, 22), Qt.AlignLeft|Qt.AlignVCenter,
-                         'BOYUNA KESİT · A–A' if self.section else 'ÜST GÖRÜNÜŞ · mm')
+                         'Boyuna kesit · A–A' if self.section else 'Üst görünüş · mm')
         self.stage_regions, self.operation_regions = [], []
         if self.project is None or validate(self.project):
             painter.drawText(self.rect().adjusted(18,35,-18,-10), Qt.AlignCenter|Qt.TextWordWrap,

@@ -18,7 +18,6 @@ class NestingInspector(QWidget):
     def __init__(self,page):
         # Built inside the window's property panel: moving it there afterwards restyles it all again.
         super().__init__(getattr(page.context, 'inspector_stack', None)); self.page=page; self.setObjectName('inspectorBody')
-        self.setStyleSheet('QWidget#inspectorBody QLineEdit, QWidget#inspectorBody QComboBox { min-height:20px; }')
         self._syncing = False; self._active_sheet_id = None; self.sheet_dirty = False
         body=QVBoxLayout(self);body.setContentsMargins(0,0,0,0);body.setSpacing(0)
         content=QWidget();items=QVBoxLayout(content);items.setContentsMargins(0,0,0,0);items.setSpacing(0)
@@ -32,7 +31,7 @@ class NestingInspector(QWidget):
             disclosure.toggle.setProperty('inspectorGroup',True)
             outer.addWidget(disclosure);self.sections[title]=disclosure
             items.addWidget(frame);return layout
-        stock=section('SAC VE MALZEME')
+        stock=section('Sac ve malzeme')
         self.sheet=QComboBox();self.sheet.setMinimumWidth(0)
         self.sheet.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
         self.sheet.setMinimumContentsLength(8);self.sheet.setAccessibleName('Özellikleri gösterilen sac')
@@ -69,7 +68,7 @@ class NestingInspector(QWidget):
         self.revert_sheet_button = button('Geri al',self.revert_sheet); apply_row.addWidget(self.revert_sheet_button)
         stock.addWidget(self.sheet_actions); self.sheet_actions.hide()
         self.edit_sheet_button=button('Fiyat ve diğer bilgiler…',self.edit_sheet);stock.addWidget(self.edit_sheet_button)
-        parameters=section('YERLEŞİM')
+        parameters=section('Yerleşim')
         self.fields={};basic=QFormLayout();basic.setSpacing(6);basic.setRowWrapPolicy(QFormLayout.WrapLongRows)
         basic.setFieldGrowthPolicy(QFormLayout.AllNonFixedFieldsGrow)
         parameters.addLayout(basic)
@@ -83,7 +82,7 @@ class NestingInspector(QWidget):
                           ('grain_locked','Hadde yönü kilidi'),('seed','Deneme sırası')]:
             extra.addRow(label(title),self.mirror(key))
         parameters.addWidget(Disclosure('Gelişmiş yerleşim',advanced))
-        selected=section('SEÇİLİ PARÇA')
+        selected=section('Seçili parça')
         self.part_name=label('Parça seçilmedi.','section');self.part_info=label('Listeden veya çizimden seçin.','muted')
         self.part_info.setMinimumHeight(34)
         selected.addWidget(self.part_name);selected.addWidget(self.part_info)

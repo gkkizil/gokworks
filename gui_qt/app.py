@@ -215,7 +215,7 @@ class MainWindow(QMainWindow):
     def create_inspector(self):
         self.inspectors = {}; self._syncing_dock = False
         self.inspector_requested = self.settings.get('inspector_visible',True) is not False
-        self.property_dock = QDockWidget('ÖZELLİKLER',self)
+        self.property_dock = QDockWidget('Özellikler',self)
         self.property_dock.setObjectName('propertiesDock');self.property_dock.setMinimumWidth(248)
         self.property_dock.installEventFilter(self)
         self.property_dock.setAllowedAreas(Qt.LeftDockWidgetArea|Qt.RightDockWidgetArea)

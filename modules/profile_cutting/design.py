@@ -18,14 +18,9 @@ def restyle(widget):
     widget.style().unpolish(widget); widget.style().polish(widget)
 
 
-def upper_tr(text):
-    """Turkish upper case: i → İ, ı → I (str.upper turns both into I)."""
-    return str(text).replace('i', 'İ').replace('ı', 'I').upper()
-
-
 def caption(text):
-    """Small-caps section caption: 'STOK', 'HAM ÇUBUK' …"""
-    widget = label(upper_tr(text), wrap=False)
+    """Section caption in the shared section-header style: 'Stok', 'Ham çubuk' …"""
+    widget = label(text, wrap=False)
     widget.setProperty('pcCaption', True)
     return widget
 
@@ -85,33 +80,38 @@ def rule():
 
 def vrule():
     line = QFrame(); line.setProperty('separator', True); line.setFrameShape(QFrame.VLine)
-    line.setFixedWidth(1); line.setStyleSheet('max-height: 9999px; min-height: 16px;')
+    line.setFixedWidth(1); line.setProperty('vertical', True)
     return line
 
 
 # ---- stat strip ----------------------------------------------------------------------------------
 class Kpi(QFrame):
-    """One metric: CAPTION / value / detail. ``set`` keeps the API the pages already use."""
+    """One metric as a compact property row (label left, value right) with a muted
+    detail line. ``set`` keeps the API the pages already use."""
     def __init__(self, title):
         super().__init__()
         self.setProperty('stat', True)
-        layout = QVBoxLayout(self); layout.setContentsMargins(14, 9, 14, 10); layout.setSpacing(1)
-        self.caption = label(upper_tr(title), wrap=False); self.caption.setProperty('statCaption', True)
-        self.value = label('—', wrap=False); self.value.setProperty('statValue', True)
+        layout = QVBoxLayout(self); layout.setContentsMargins(10, 6, 10, 6); layout.setSpacing(1)
+        row = QHBoxLayout(); row.setSpacing(6)
+        self.caption = label(title, wrap=False); self.caption.setProperty('pcKey', True)
+        self.value = label('', wrap=False); self.value.setProperty('pcValue', True)
+        self.value.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
         self.detail = label('', wrap=False); self.detail.setProperty('statDetail', True)
-        for w in (self.caption, self.value, self.detail): layout.addWidget(w)
+        row.addWidget(self.caption); row.addStretch(1); row.addWidget(self.value)
+        layout.addLayout(row); layout.addWidget(self.detail)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed); self.setMinimumWidth(96)
         self.appearance = None
 
     def set(self, value, detail='', *, tone=None, tip=''):
         # The detail line keeps its height when empty so every metric stays the same size;
         # long details are elided and shown whole in the tooltip.
-        self.value.setText(value)
+        self.value.setText('' if value in ('—', '-') else value)   # no placeholder dash: the row stays quiet
         self.full_detail = detail
         self._elide()
         self.setToolTip(tip or detail)
-        color = COLORS[self.appearance()][tone] if tone and self.appearance else ''
-        self.value.setStyleSheet(f'color: {color};' if color else '')
+        tone = tone or ''
+        if (self.value.property('tone') or '') != tone:
+            self.value.setProperty('tone', tone); restyle(self.value)
 
     def _elide(self):
         text = getattr(self, 'full_detail', '') or ' '

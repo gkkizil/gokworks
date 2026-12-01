@@ -4,7 +4,7 @@ from pathlib import Path
 from PySide6.QtCore import Qt, QTimer, QStandardPaths, QSize, QLocale, QElapsedTimer, Signal
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QFileDialog, QFormLayout, QGridLayout, QHBoxLayout, QLabel, QLineEdit,
                               QAbstractItemView, QDoubleSpinBox, QListView, QListWidget, QListWidgetItem, QScrollArea, QSlider, QSplitter, QTextBrowser, QVBoxLayout, QWidget)
-from gui_qt.components import empty_state, AdaptiveRow, BasePage, Disclosure, ElidedLabel, button, card, label, separator
+from gui_qt.components import empty_state, AdaptiveRow, BasePage, Disclosure, ElidedLabel, button, label, separator
 from gui_qt.theme import COLORS
 from .dialogs import ToolDialog, format_segments, segments
 from .models import Plan, Step
@@ -32,16 +32,16 @@ class PressBrakePage(BasePage):
         self.library_path = Path(QStandardPaths.writableLocation(QStandardPaths.AppDataLocation))/'press-brake-tools-v1.json'
         self.library = ()
         self.check_button = self.action('Hareketi kontrol et', self.calculate, primary=True)
-        self.pdf_button = self.action('Büküm Föyü PDF', self.pdf_dialog)
+        self.pdf_button = self.action('Büküm föyü PDF', self.pdf_dialog)
         self.video_button = self.action('Video MP4', self.video_dialog)
         self.video_button.setToolTip('Kontrol edilen hareketi, sahnedeki bakış açısıyla MP4 video olarak kaydeder (oynatma hızı kare hızıdır).')
         self.video_writer = None
         self.stop_button = self.action('Durdur', self.jobs.cancel, locked=False)
         # Source bar: where the part comes from, and a one-line part summary.
         row = QHBoxLayout(); row.setSpacing(8)
-        self.sw_button = button('Aktif SolidWorks Parçasını Al', self.read_sw); row.addWidget(self.sw_button)
-        self.demo_picker = QComboBox(); self.demo_picker.addItem('DEMO · Delikli kutu / 2 mm', 'box')
-        self.demo_picker.addItem('DEMO · U / 2 mm', 'U'); self.demo_picker.addItem('DEMO · L / 120°', 'L120')
+        self.sw_button = button('Aktif SolidWorks parçasını al', self.read_sw); row.addWidget(self.sw_button)
+        self.demo_picker = QComboBox(); self.demo_picker.addItem('Demo · Delikli kutu / 2 mm', 'box')
+        self.demo_picker.addItem('Demo · U / 2 mm', 'U'); self.demo_picker.addItem('Demo · L / 120°', 'L120')
         self.demo_picker.setMinimumContentsLength(22); self.demo_picker.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
         self.demo_picker.setAccessibleName('Özgün demo parçası'); row.addWidget(self.demo_picker)
         self.demo_button = button('Demoyu aç', lambda: self.load_demo(self.demo_picker.currentData())); row.addWidget(self.demo_button)
@@ -52,7 +52,7 @@ class PressBrakePage(BasePage):
 
         # Left: bend sequence as step cards.
         left = QWidget(); left.setMinimumWidth(150); left_body = QVBoxLayout(left); left_body.setContentsMargins(0, 0, 0, 0); left_body.setSpacing(6)
-        self.sequence_title = label('BÜKÜM SIRASI', 'section', wrap=False); left_body.addWidget(self.sequence_title)
+        self.sequence_title = label('Büküm sırası', 'section', wrap=False); left_body.addWidget(self.sequence_title)
         self.bends = QListWidget(); self.bends.setAccessibleName('Büküm sırası')
         empty_state(self.bends, 'Büküm yok', 'SolidWorks’ten sac parçasını alın veya bir demo açın.')
         self.bends.setWordWrap(True); self.bends.setTextElideMode(Qt.ElideNone); self.bends.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
@@ -87,15 +87,17 @@ class PressBrakePage(BasePage):
 
         # Right: selected step → tools → positioning; optional details collapse.
         right = QWidget(); right.setMinimumWidth(210); side = QVBoxLayout(right); side.setContentsMargins(0, 0, 6, 0); side.setSpacing(10)
-        side.addWidget(label('AÇINIM PLANI', 'section', wrap=False))
+        side.addWidget(label('Açınım planı', 'section', wrap=False))
         self.flat_plan = FlatPlan(context.appearance); side.addWidget(self.flat_plan)
         self.flat_plan.stepClicked.connect(self.bends.setCurrentRow)
-        side.addWidget(label('SEÇİLİ ADIM', 'section', wrap=False))
-        self.bend_label = QLabel('Adım seçin'); self.bend_label.setProperty('role', 'title'); self.bend_label.setWordWrap(True); side.addWidget(self.bend_label)
-        values = QGridLayout(); values.setHorizontalSpacing(8); values.setVerticalSpacing(6); self.values = {}
+        side.addWidget(label('Seçili adım', 'section', wrap=False))
+        self.bend_label = QLabel('Parça yüklenince bir adım seçin.'); self.bend_label.setProperty('role', 'muted'); self.bend_label.setWordWrap(True); side.addWidget(self.bend_label)
+        # Compact property rows (label left, value right); empty until a step is selected.
+        values = QGridLayout(); values.setHorizontalSpacing(16); values.setVerticalSpacing(2); self.values = {}
         for i, (key, title) in enumerate((('inside', 'İç açı'), ('turn', 'Dönüş'), ('radius', 'İç R'), ('length', 'Etkin boy'))):
-            tile, tile_body = card(); tile_body.setContentsMargins(8, 5, 8, 5); tile_body.setSpacing(0)
-            tile_body.addWidget(label(title, 'muted', wrap=False)); value = label('—', 'result', wrap=False); tile_body.addWidget(value)
+            tile = QWidget(); tile_body = QHBoxLayout(tile); tile_body.setContentsMargins(0, 2, 0, 2); tile_body.setSpacing(6)
+            value = label('', None, wrap=False); value.setProperty('pcValue', True); value.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+            tile_body.addWidget(label(title, 'muted', wrap=False)); tile_body.addStretch(1); tile_body.addWidget(value)
             self.values[key] = value; values.addWidget(tile, i//2, i % 2)
         self.value_grid = values; self.value_tiles = [values.itemAt(i).widget() for i in range(values.count())]
         side.addLayout(values)
@@ -114,13 +116,13 @@ class PressBrakePage(BasePage):
         target.addWidget(self.target_minus); target.addWidget(self.target, 1); target.addWidget(self.target_plus); target.addWidget(self.target_cad)
         self.target.valueChanged.connect(self.set_target)
         side.addLayout(target)
-        side.addWidget(separator()); side.addWidget(label('TAKIMLAR', 'section', wrap=False))
+        side.addWidget(separator()); side.addWidget(label('Takımlar', 'section', wrap=False))
         tools = QFormLayout(); tools.setRowWrapPolicy(QFormLayout.WrapAllRows); tools.setFieldGrowthPolicy(QFormLayout.AllNonFixedFieldsGrow)
         self.punch = QComboBox(); self.die = QComboBox(); self.channel = QComboBox()
         self.punch_button = button('Üst bıçak seç…', lambda: self.choose_tool('punch'))
         self.die_button = button('Alt kalıp seç…', lambda: self.choose_tool('die'))
         for title, field in (('Üst bıçak', self.punch_button), ('Alt kalıp', self.die_button)):
-            field.setMinimumHeight(64); field.setIconSize(QSize(48, 52)); field.setStyleSheet('text-align: left; padding-left: 8px;')
+            field.setMinimumHeight(64); field.setIconSize(QSize(48, 52)); field.setProperty('toolPicker', True)
             tools.addRow(title, field)
         # Keep the selection models/API for existing tests and saved page state;
         # the operator selects from section cards, not these hidden widgets.
@@ -129,7 +131,7 @@ class PressBrakePage(BasePage):
         self.channel.setMinimumContentsLength(10); self.channel.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
         self.channel.setAccessibleName('V kanalı'); tools.addRow('V kanalı', self.channel)
         side.addLayout(tools)
-        side.addWidget(separator()); side.addWidget(label('KONUMLANDIRMA', 'section', wrap=False))
+        side.addWidget(separator()); side.addWidget(label('Konumlandırma', 'section', wrap=False))
         form = QFormLayout(); form.setRowWrapPolicy(QFormLayout.WrapAllRows); form.setFieldGrowthPolicy(QFormLayout.AllNonFixedFieldsGrow)
         self.fixed = QComboBox(); self.fixed.addItem('Ana flanş sabit', 'parent'); self.fixed.addItem('Karşı taraf sabit', 'child'); form.addRow('Tutuş', self.fixed)
         self.orientation = QComboBox(); self.orientation.addItem('0°', 0); self.orientation.addItem('180° · yeniden konumlandır', 180); form.addRow('Parça yönü', self.orientation)
@@ -232,6 +234,11 @@ class PressBrakePage(BasePage):
         self.catalog_button.setEnabled(not self.busy)
         row = self.bends.currentRow()
         self.target_cad.setEnabled(ready and 0 <= row < len(self.plan.steps) and self.plan.steps[row].target is not None)
+        # Target angle and V channel belong to a selected step: passive (and blank) until a part is loaded.
+        stepped = ready and 0 <= row < len(self.plan.steps)
+        for control in (self.target, self.target_minus, self.target_plus, self.channel):
+            control.setEnabled(stepped)
+        self.target.setSpecialValueText('' if self.plan is not None else ' ')
 
     def set_busy(self, busy):
         super().set_busy(busy)
@@ -319,7 +326,7 @@ class PressBrakePage(BasePage):
         p = plan.part
         fields = [p.name, p.configuration, f'{p.thickness:g} mm', p.material, f'{len(p.bends)} büküm']
         text = ' · '.join(dict.fromkeys(f for f in fields if f))
-        self.part_label.setText(('DEMO · ' if p.demo and 'DEMO' not in text else '')+text); self.part_label.setToolTip(self.part_label.text())
+        self.part_label.setText(('Demo · ' if p.demo and 'Demo' not in text else '')+text); self.part_label.setToolTip(self.part_label.text())
         self.viewer.frame = None; self.viewer.set_mesh(flat); self.show_result_badge()
         self.show_state('Açınım yüklendi. Sırayı ve takımları atayıp hareketi kontrol edin.', 'Açınım')
         self.set_status('Parça okundu; hareket kontrolü bekleniyor.'); self.refresh_actions()
@@ -370,7 +377,7 @@ class PressBrakePage(BasePage):
         step = self.plan.steps[self.bends.currentRow()]
         for widget, id in ((self.punch_button, step.punch), (self.die_button, step.die)):
             tool = self.plan.tool(id)
-            widget.setText(tool.code+'\n'+('DEMO · ' if tool.demo else '')+'Değiştir…')
+            widget.setText(tool.code+'\n'+('Demo · ' if tool.demo else '')+'Değiştir…')
             widget.setIcon(profile_icon(tool, self.context.appearance, QSize(48, 52)))
             widget.setToolTip(f'{tool.maker} / {tool.code}\nKesit kartlarından seçmek için tıklayın.')
 
@@ -416,7 +423,7 @@ class PressBrakePage(BasePage):
                                     status=status, change=bool(change), regrip=bool(i), flip=bool(step.orientation),
                                     reverse=bool(step.reverse), progress=progress))
             item.setToolTip(item.text())
-        self.sequence_title.setText(f'BÜKÜM SIRASI · {len(self.plan.steps)}')
+        self.sequence_title.setText(f'Büküm sırası · {len(self.plan.steps)}')
         self.flat_plan.set_plan(self.plan, self.bends.currentRow())
 
     def preview(self):
@@ -621,7 +628,7 @@ class PressBrakePage(BasePage):
         self.sync_step(frame.step)
         self.viewer.set_frame(frame)
         where = f'Adım {frame.step+1}/{len(self.plan.steps)} · {PHASES[frame.phase]} · dönüş {frame.angle:.2f}°'.replace('.', ',')
-        self.show_state(where+(' · ÇARPIŞMA: '+'; '.join(' ↔ '.join(h.pair) for h in frame.hits) if frame.hits else ''),
+        self.show_state(where+(' · çarpışma: '+'; '.join(' ↔ '.join(h.pair) for h in frame.hits) if frame.hits else ''),
                         where+(' · ✕ çarpışma' if frame.hits else ''))
         if frame.hits:
             self.pause()
@@ -707,7 +714,7 @@ class PressBrakePage(BasePage):
     def pdf_dialog(self):
         if not self.result:
             return
-        path, _ = QFileDialog.getSaveFileName(self, 'Büküm Föyü PDF', 'Bukum-Foyu.pdf', 'PDF (*.pdf)')
+        path, _ = QFileDialog.getSaveFileName(self, 'Büküm föyü PDF', 'Bukum-Foyu.pdf', 'PDF (*.pdf)')
         if path:
             self.export_pdf(path, overwrite=True)
 
@@ -843,7 +850,7 @@ class PressBrakePage(BasePage):
                 key, frame = value
                 if self.plan and key == (self.generation, self.bends.currentRow()) and self.view_mode == 'step' and not self.result:
                     self.viewer.set_frame(frame)
-                    self.show_state(f'Adım {frame.step+1} · atanmış takımlar ve aktif eksen · KONTROL BEKLİYOR',
+                    self.show_state(f'Adım {frame.step+1} · atanmış takımlar ve aktif eksen · kontrol bekliyor',
                                     f'Adım {frame.step+1}/{len(self.plan.steps)} · kontrol bekliyor')
             elif kind == 'press_video_progress':
                 self.set_status(value)

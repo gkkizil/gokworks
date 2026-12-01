@@ -6,7 +6,6 @@ from modules.bolt import rules as r
 from modules.bolt.diagram import draw, draw_dimensions
 from gui_qt.calculations import CalculationPage, pane
 from gui_qt.components import Disclosure, label, show_details
-from gui_qt.theme import COLORS
 
 
 METHOD = ('As = π/4 × (d − 0,938194P)²\n'
@@ -78,14 +77,12 @@ class BoltPage(CalculationPage):
         self.update_result()
 
     def paint_safety(self, state):
-        colors = COLORS[self.context.appearance]
-        # Semantic state colour only: success / danger / warning. The verdict
-        # stays body-sized; the 20 px result headline above remains the focus.
-        color = colors[{'safe': 'success', 'unsafe': 'danger', 'empty': 'warning'}[state]]
-        self.safety_verdict.setStyleSheet(f'font-weight: 600; color: {color};')
-        self.safety_progress.setStyleSheet(
-            f'QProgressBar#boltUtilization {{ background: {colors["input"]}; border-radius: 4px; }}'
-            f'QProgressBar#boltUtilization::chunk {{ background: {color}; border-radius: 4px; }}')
+        # Semantic state colour only (theme rules): success / danger / warning. The
+        # verdict stays body-sized; the result headline above remains the focus.
+        tone = {'safe': 'success', 'unsafe': 'danger', 'empty': 'warning'}[state]
+        for widget in (self.safety_verdict, self.safety_progress):
+            if widget.property('tone') != tone:
+                widget.setProperty('tone', tone); widget.style().unpolish(widget); widget.style().polish(widget)
 
     def invalid(self, error):
         super().invalid(error)

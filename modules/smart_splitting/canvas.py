@@ -3,7 +3,8 @@ from PySide6.QtGui import QColor, QFont, QPainter, QPen, QBrush
 from PySide6.QtWidgets import QGraphicsView, QGraphicsScene, QGraphicsSimpleTextItem
 
 from gui_qt.theme import COLORS
-from modules.nesting.render import painter_path, CANVAS_PALETTE
+from modules.nesting.render import painter_path
+from gui_qt.theme import CATEGORY_COLORS as CANVAS_PALETTE
 
 
 class SplitCanvas(QGraphicsView):

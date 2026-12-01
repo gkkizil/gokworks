@@ -184,4 +184,4 @@ def draw(canvas, spec, appearance='Light', scale=1, *, frame=False):
             text(240, 100, 't')
             text(330, 143, '45° örnek', True)
         datum()
-    text(230, 8, 'BOYUT '+fmt(spec.size)+' mm · ŞEMATİK BÖLGE', True)
+    text(230, 8, 'Boyut '+fmt(spec.size)+' mm · şematik bölge', True)

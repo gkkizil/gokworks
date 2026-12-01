@@ -135,7 +135,7 @@ class ShaftPage(BasePage):
         top_row=QHBoxLayout();top_row.setSpacing(8);top_row.addLayout(self.ribbon.category_row)
         self.name=QLineEdit(self.project.name); self.name.setAccessibleName('Mil parça adı')
         self.name.setPlaceholderText('Parça adı');self.name.setMaximumWidth(200);self.name.setMinimumWidth(90)
-        self.name.setToolTip('SOLIDWORKS parça ve dosya adı')
+        self.name.setToolTip('SolidWorks parça ve dosya adı')
         # Single-line facts yield their space to the commands on narrow windows (elided, full text kept).
         self.summary=ElidedLabel('');self.summary.setProperty('role','muted');self.summary.setAlignment(Qt.AlignRight|Qt.AlignVCenter)
         top_row.addStretch(1);top_row.addWidget(label('Parça','muted'));top_row.addWidget(self.name)
@@ -320,12 +320,12 @@ class ShaftPage(BasePage):
         self.validation_label=label('','muted');self.validation_label.setMaximumHeight(60);self.layout.addWidget(self.validation_label)
         footer=QHBoxLayout();self.create_button=button("SolidWorks’te çiz",self.create_model,primary=True)
         self.create_button.setToolTip('Açık SolidWorks oturumunda yeni parametrik mil parçası oluştur')
-        self.create_button.setAccessibleName('Yeni parametrik SOLIDWORKS parçası oluştur')
+        self.create_button.setAccessibleName('Yeni parametrik SolidWorks parçası oluştur')
         self.save_part_button=button('SLDPRT oluştur ve kaydet…',self.create_and_save)
         self.stop_button=button('Durdur',self.jobs.cancel);self.stop_button.hide()
         # Same setting as 'Otomatik teknik resim oluştur' in the drawing section.
         self.auto_drawing=toggle_button('Teknik resmi de oluştur',self.context.appearance)
-        self.auto_drawing.setToolTip('İşaretliyse katı model oluşturulup kaydedildikten hemen sonra aynı SOLIDWORKS oturumunda '
+        self.auto_drawing.setToolTip('İşaretliyse katı model oluşturulup kaydedildikten hemen sonra aynı SolidWorks oturumunda '
                                      '.SLDDRW teknik resmi de oluşturulur. Teknik resim kayıtlı parçaya bağlandığı için '
                                      'SolidWorks’te çiz de önce kayıt yeri sorar. Ayarlar: Teknik resim · Tolerans ve yüzey.')
         self.auto_drawing.setAccessibleName('Katı modelden sonra teknik resmi otomatik oluştur')
@@ -796,7 +796,7 @@ class ShaftPage(BasePage):
         return True
 
     def create_and_save(self):
-        path,_=QFileDialog.getSaveFileName(self,'Yeni SLDPRT kaydet',self.project.name+'.SLDPRT','SOLIDWORKS parçası (*.SLDPRT)')
+        path,_=QFileDialog.getSaveFileName(self,'Yeni SLDPRT kaydet',self.project.name+'.SLDPRT','SolidWorks parçası (*.SLDPRT)')
         if not path:return
         if Path(path).exists():self.set_status('Mevcut SLDPRT üzerine yazılmaz. Yeni bir dosya adı seçin.',True);return
         drawing=self.project.drawing
@@ -810,7 +810,7 @@ class ShaftPage(BasePage):
             if not self.can_start():return
             snapshot=deepcopy(self.project)
             from .drawing.controller import create_part_and_drawing
-            self.set_status('SOLIDWORKS parçası ve teknik resmi hazırlanıyor…')
+            self.set_status('SolidWorks parçası ve teknik resmi hazırlanıyor…')
             self.jobs.start(self,lambda events,stop:create_part_and_drawing(snapshot,path,events,stop))
             return
         self.create_model(output_path=path)
@@ -843,7 +843,7 @@ class ShaftPage(BasePage):
         if not self.can_start():return
         plan=self.drawing_panel.refresh_plan()
         if plan['errors']:self.set_status('Teknik resim planında hata var:\n'+'\n'.join(plan['errors']),True);return
-        path,_=QFileDialog.getOpenFileName(self,'GOKWORKS mil parçası seç','','SOLIDWORKS parçası (*.SLDPRT *.sldprt)')
+        path,_=QFileDialog.getOpenFileName(self,'GOKWORKS mil parçası seç','','SolidWorks parçası (*.SLDPRT *.sldprt)')
         if not path:return
         from .drawing.controller import output_paths, create_drawing
         from .drawing.models import DrawingSettings
@@ -861,7 +861,7 @@ class ShaftPage(BasePage):
         errors=validate(self.project)
         if errors:self.set_status('\n'.join(errors),True);return
         snapshot=deepcopy(self.project)
-        self.set_status('SOLIDWORKS işlemi hazırlanıyor…')
+        self.set_status('SolidWorks işlemi hazırlanıyor…')
         self.jobs.start(self,lambda events,stop:controller.create(snapshot,events,stop,output_path=output_path))
 
     def handle_events(self,events):

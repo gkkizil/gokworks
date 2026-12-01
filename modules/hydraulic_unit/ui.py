@@ -897,7 +897,7 @@ class HydraulicPage(BasePage):
         summary = [(short.get(name,name), f"{fmt(lookup[name][0], 2)} {lookup[name][1].replace('cm3/rev', 'cm³/dev')}") for name in
                    ('Maksimum gerekli basınç', 'Maksimum gerekli debi', 'Emniyet valfi ayarı', 'Tepe mil gücü',
                     'Seçilen motor', 'Nominal deplasman adayı', 'Çevrim süresi', 'Gerekli soğutucu') if name in lookup]
-        summary.insert(0, ('Pompa yeterli mi?', 'evet' if cycle['demand_met'] else 'HAYIR'))
+        summary.insert(0, ('Pompa yeterli mi?', 'evet' if cycle['demand_met'] else 'hayır'))
         self._rows(self.summary_table, summary)
         self._rows(self.rows_table, [(label_, value, unit) for label_, value, unit, _ in rows],
                    tips=[formula for *_, formula in rows])
@@ -926,7 +926,7 @@ class HydraulicPage(BasePage):
         for f in cycle['phases']:
             phase_rows.append((f.name, f'{fmt(f.start_position * 1000, 1)} → {fmt(f.end_position * 1000, 1)}', f.duration,
                                convert(f.pressure, 'Pa', 'bar'), convert(f.flow, 'm3/s', 'L/min'),
-                               convert(f.supply_pressure, 'Pa', 'bar'), f.shaft_power / 1000, 'evet' if f.feasible else 'HAYIR'))
+                               convert(f.supply_pressure, 'Pa', 'bar'), f.shaft_power / 1000, 'evet' if f.feasible else 'hayır'))
         self._rows(self.phase_results, phase_rows)
         durations = [f.duration for f in cycle['phases']]
         pressure_unit, flow_unit = ('psi', 'gpm') if p.display_units == 'us' else ('bar', 'L/min')
@@ -986,7 +986,7 @@ class HydraulicPage(BasePage):
             ('Gerekli piston Ø (teorik) · mm', None if check['theoretical_bore'] is None else check['theoretical_bore'] * 1000),
             ('Nominal piston Ø · mm', None if check['nominal_bore'] is None else check['nominal_bore'] * 1000),
             ('Euler kritik kuvvet · kN', b['critical_force'] / 1000),
-            ('Burkulma emniyeti', b['safety']), ('Euler kontrolü (≥ 3,5)', 'geçti' if b['passed'] else 'KALDI')])
+            ('Burkulma emniyeti', b['safety']), ('Euler kontrolü (≥ 3,5)', 'geçti' if b['passed'] else 'kaldı')])
 
     # ----------------------------------------------------------------- table commands
     def _commit(self):

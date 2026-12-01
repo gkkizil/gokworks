@@ -61,7 +61,7 @@ class WeightPage(CalculationPage):
                                   'Açık profil türleriyle ölçü girerek hesaplayın.', 'muted')
         self.extra_layout.addWidget(self.missing_hint)
         self.cad_button = button('Aktif CAD modelinden hesapla', self.read_cad)
-        self.cad_button.setToolTip('SOLIDWORKS’te açık parça veya montajın hacmini, malzemesini ve kütlesini okur.')
+        self.cad_button.setToolTip('SolidWorks’te açık parça veya montajın hacmini, malzemesini ve kütlesini okur.')
         self.extra_layout.addWidget(self.cad_button)
         self.cad_label = label('', 'muted')
         self.cad_label.setTextInteractionFlags(Qt.TextSelectableByMouse)
@@ -108,8 +108,8 @@ class WeightPage(CalculationPage):
 
     # ---- layout pieces ---------------------------------------------------------------
     def _add_section_view(self):
-        diagram = self.add_diagram('section', 'Kesit', width=650, height=330)
-        diagram.setMinimumHeight(240)
+        diagram = self.add_diagram('section', 'Kesit', width=650, height=280)
+        diagram.setMinimumHeight(220)
         diagram.setMaximumHeight(460)
         self.diagram_tabs.setMaximumHeight(460 + self.diagram_tabs.tabBar().sizeHint().height() + 2)
 
@@ -147,7 +147,7 @@ class WeightPage(CalculationPage):
         self.list_view.setEditTriggers(QAbstractItemView.DoubleClicked | QAbstractItemView.EditKeyPressed)
         self.list_view.setAccessibleName('Hesaplama listesi')
         self.list_view.setMinimumHeight(150); self.list_view.setMaximumHeight(280)
-        fit_columns(self.list_view, elastic=0, minimum=120, defaults={4: 80, 5: 55, 6: 80, 7: 85, 8: 80, 9: 90},
+        fit_columns(self.list_view, elastic=0, minimum=66, defaults={4: 70, 5: 46, 6: 72, 7: 82, 8: 86, 9: 72},
                     settings=self.settings, key='weight.list')
         self.right.insertWidget(self.right.count() - 1, self.list_view)
         tools = QWidget(); tools_layout = QHBoxLayout(tools); tools_layout.setContentsMargins(0, 0, 0, 0)
@@ -463,7 +463,7 @@ class WeightPage(CalculationPage):
             return
         from modules.weight import cad
         self.cad_error = ''
-        self.cad_label.setText('SOLIDWORKS etkin modeli okunuyor…')
+        self.cad_label.setText('SolidWorks etkin modeli okunuyor…')
         self.jobs.start(self, cad.worker)
 
     def handle_events(self, events):
@@ -484,7 +484,7 @@ class WeightPage(CalculationPage):
         cad = self.cad
         if cad is None:
             self.cad_label.setText(self.cad_error or
-                                   'Formül hesabından ayrı yöntem: SOLIDWORKS model hacmi × malzeme yoğunluğu.')
+                                   'Formül hesabından ayrı yöntem: SolidWorks model hacmi × malzeme yoğunluğu.')
             return
         text = (f'CAD modeli ({cad.kind}): {cad.document}' + (f' · {cad.configuration}' if cad.configuration else '') +
                 f'\nMalzeme {cad.material} · yoğunluk {r.fmt_fixed(cad.density_kg_m3, 0)} kg/m³'

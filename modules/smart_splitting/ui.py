@@ -122,7 +122,7 @@ class SmartSplittingPage(BasePage):
         self.solutions={}; self.part_errors={}; self.current=-1
         self.import_paths=[]; self.import_options=None; self.import_stale=False
         self.dxf_button=self.action('DXF/DWG ekle…',self.import_dialog)
-        self.reload_button=self.action('Yeniden Oku',self.reload_source)
+        self.reload_button=self.action('Yeniden oku',self.reload_source)
         self.reload_button.setToolTip('Listedeki dosyaları güncel DXF birimi ve eğri sapmasıyla yeniden okur; seçili parça korunur.')
         self.stop_button=self.action('Durdur',self.jobs.cancel,locked=False)
         self.action('Sıfırla',self.clear)
@@ -156,7 +156,7 @@ class SmartSplittingPage(BasePage):
         reading=self.form.section()
         reading.combo('unit','Birimsiz DXF’in birimi',('Seçilmedi','mm','cm','inch'))
         reading.text('tolerance','Eğri sapması · mm',.05)
-        reading.fields['tolerance'].setToolTip('Okunmuş dosyada değiştirirseniz Yeniden Oku gerekir. Nesting’den alınan geometri kendi hassasiyetini korur.')
+        reading.fields['tolerance'].setToolTip('Okunmuş dosyada değiştirirseniz Yeniden oku gerekir. Nesting’den alınan geometri kendi hassasiyetini korur.')
         ll.addWidget(Disclosure('DXF okuma',reading))
 
         ll.addWidget(step_title(2,'Nasıl bölünsün?'))
@@ -206,7 +206,7 @@ class SmartSplittingPage(BasePage):
         toolbar=QHBoxLayout(); toolbar.setSpacing(10)
         self.original=QCheckBox('Orijinal konturu göster'); self.original.toggled.connect(self.redraw)
         toolbar.addWidget(self.original)
-        self.legend=label('Kesikli mavi: birleştirme çizgisi · sarı artı: bölme merkezi · kırmızı tarama: yasaklı bölge','muted',wrap=False)
+        self.legend=label('Kesikli mavi: birleştirme çizgisi · sarı artı: bölme merkezi · kırmızı tarama: yasaklı bölge','muted')
         toolbar.addWidget(self.legend,1)
         self.canvas=SplitCanvas(); toolbar.addWidget(button('Sığdır',self.canvas.fit))
         rl.addLayout(toolbar); rl.addWidget(self.canvas,3)
@@ -227,10 +227,10 @@ class SmartSplittingPage(BasePage):
 
         # ---------------------------------------------------------------- bottom: the flow
         actions=QHBoxLayout(); actions.setSpacing(8)
-        self.split_button=button('Parçayı Böl',self.run_split,primary=True)
-        self.all_button=button('Tümünü Böl',self.run_all)
+        self.split_button=button('Parçayı böl',self.run_split,primary=True)
+        self.all_button=button('Tümünü böl',self.run_all)
         self.all_button.setToolTip('Listedeki bütün parçaları aynı bölme ayarlarıyla tek seferde böler.')
-        self.optimize_button=button('Fireyi Optimize Et',lambda:self.run_split(optimize=True))
+        self.optimize_button=button('Fireyi optimize et',lambda:self.run_split(optimize=True))
         self.optimize_button.setToolTip('Farklı bölmeleri gerçek Nesting yerleşiminde karşılaştırır; segment sayısı değişmez.')
         self.next_hint=label('','muted',wrap=False)
         self.export_button=button('DXF Dışa Aktar…',self.export_dialog)
@@ -243,7 +243,7 @@ class SmartSplittingPage(BasePage):
         for widget in (self.split_button,self.all_button,self.optimize_button,self.transfer_button,self.export_button): self.controls.append(widget)
         self.layout.addLayout(actions); self.controls.extend((left,self.original))
         self.form.changed.connect(self.invalidate); self.invalidate()
-        self.set_status('1 DXF’leri ekleyin → 2 Bölme ayarlarını girin → Parçayı Böl / Tümünü Böl → 3 DXF’e veya Nesting’e aktarın.')
+        self.set_status('1 DXF’leri ekleyin → 2 Bölme ayarlarını girin → Parçayı böl / Tümünü böl → 3 DXF’e veya Nesting’e aktarın.')
 
     def resizeEvent(self,event):
         super().resizeEvent(event)
@@ -334,7 +334,7 @@ class SmartSplittingPage(BasePage):
             self.form.fields[key].setToolTip('' if custom else 'Yalnız “Bölme merkezi: Özel merkez” seçilince kullanılır.')
         self.method_help.setText('Eşit dilimler; deliklere bakmaz.' if self.form.value('mode')=='Eşit açısal'
                                  else 'Kesim açılarını delik ve yasaklı bölgelerden kaçacak şekilde ±%33 kaydırır.')
-        self.profile_help.setText('Fireyi Optimize Et: '+PROFILE_HELP.get(self.form.value('profile'),''))
+        self.profile_help.setText('Fireyi optimize et: '+PROFILE_HELP.get(self.form.value('profile'),''))
         notes={'segments':'kesim parçası','area':'adetler dahil','seam':'parça başına','check':'alan ve kontur','sheets':'optimize edince','waste':'optimize edince'}
         for key,note in notes.items(): self.tiles[key].set('—',note)
         self.import_stale=False
@@ -344,7 +344,7 @@ class SmartSplittingPage(BasePage):
                 self.import_stale=current!=self.import_options
             except (ValueError,TypeError): self.import_stale=True
             if self.import_stale:
-                self.set_status('DXF birimi / eğri sapması değişti. Yeni geometri için Yeniden Oku düğmesini kullanın.',True)
+                self.set_status('DXF birimi / eğri sapması değişti. Yeni geometri için Yeniden oku düğmesini kullanın.',True)
         self.warning.setText('Geometrik ön kontroldür; dayanım veya kaynak onayı değildir.'); self.warning.setProperty('role','muted')
         self.warning.style().unpolish(self.warning); self.warning.style().polish(self.warning)
         self.update_actions(); self.redraw()
@@ -356,7 +356,7 @@ class SmartSplittingPage(BasePage):
         self.optimize_button.setEnabled(ready)
         self.reload_button.setEnabled(not self.busy and bool(self.import_paths))
         self.all_button.setVisible(len(self.sources)>1); self.all_button.setEnabled(ready and len(self.sources)>1)
-        self.all_button.setText(f'Tümünü Böl ({len(self.sources)})')
+        self.all_button.setText(f'Tümünü böl ({len(self.sources)})')
         done=len(self.solutions); many=done>1
         self.transfer_button.setText(f'Nesting’e Aktar ({done}) →' if many else 'Nesting’e Aktar →')
         self.export_button.setText(f'DXF Dışa Aktar ({done})…' if many else 'DXF Dışa Aktar…')
@@ -369,8 +369,8 @@ class SmartSplittingPage(BasePage):
         self.split_button.setProperty('primary',not has_solution); self.split_button.style().unpolish(self.split_button); self.split_button.style().polish(self.split_button)
         self.open_button.setProperty('primary',not has_source); self.open_button.style().unpolish(self.open_button); self.open_button.style().polish(self.open_button)
         self.next_hint.setText('Hesaplanıyor…' if self.busy else 'Sonraki: parça seçin' if not has_source
-                               else 'Sonraki: Yeniden Oku' if self.import_stale
-                               else 'Sonraki: Parçayı Böl veya Fireyi Optimize Et' if not has_solution
+                               else 'Sonraki: Yeniden oku' if self.import_stale
+                               else 'Sonraki: Parçayı böl veya Fireyi optimize et' if not has_solution
                                else 'Sonraki: DXF’e veya Nesting’e aktarın')
         reason='' if has_solution else 'Önce parçayı bölün.'
         for widget in (self.transfer_button,self.export_button):
@@ -515,7 +515,7 @@ class SmartSplittingPage(BasePage):
     def run_split(self,*,optimize=False):
         if not self.can_start() or self.source is None: return
         if self.import_stale:
-            return self.set_status('DXF birimi / eğri sapması değişti; önce Yeniden Oku ile geometriyi güncelleyin.',True)
+            return self.set_status('DXF birimi / eğri sapması değişti; önce Yeniden oku ile geometriyi güncelleyin.',True)
         try: settings=self.part_settings(self.current)
         except (ValueError,TypeError) as error: return self.set_status(error,True)
         source=deepcopy(self.source)
@@ -537,7 +537,7 @@ class SmartSplittingPage(BasePage):
         """Split every listed part with the same settings; each failure is kept beside its part."""
         if not self.can_start() or not self.sources: return
         if self.import_stale:
-            return self.set_status('DXF birimi / eğri sapması değişti; önce Yeniden Oku ile geometriyi güncelleyin.',True)
+            return self.set_status('DXF birimi / eğri sapması değişti; önce Yeniden oku ile geometriyi güncelleyin.',True)
         try:
             base=self.settings_value(); jobs=[(i,deepcopy(p),self.part_settings(i,base)) for i,p in enumerate(self.sources)]
         except (ValueError,TypeError) as error: return self.set_status(error,True)
@@ -571,7 +571,7 @@ class SmartSplittingPage(BasePage):
         self.tiles['check'].set('✓ Doğru','alan ve kontur',role='success')
         self.tiles['check'].setToolTip('Segment sayısı, alan korunumu, orijinalle birleşim ve segment çakışmaları bağımsız kontrol edildi.')
         self.summary.setText(f'En büyük segment {largest:.0f} mm · levha {solution.settings.sheet_width:g} × {solution.settings.sheet_height:g} mm.'
-                             + (' Segmentler levhaya sığmayabilir; Fireyi Optimize Et ile kontrol edin.'
+                             + (' Segmentler levhaya sığmayabilir; Fireyi optimize et ile kontrol edin.'
                                 if largest>max(solution.settings.sheet_width,solution.settings.sheet_height) else ''))
         opens=[w for w in solution.warnings if 'delik' in w.lower() or 'slot' in w.lower()]
         self.warning.setText(('Dikkat: '+' '.join(opens)+' — ' if opens else '')
@@ -655,7 +655,7 @@ class SmartSplittingPage(BasePage):
             if kind=='split_sources':
                 parts,metas,errors,replace,paths,options=value
                 if parts: self.set_sources(parts,metas,replace=replace,paths=paths,options=options)
-                message=f'{len(parts)} parça eklendi; toplam {len(self.sources)}.'+(' Hepsini aynı ayarlarla bölmek için “Tümünü Böl”.' if len(self.sources)>1 else '')
+                message=f'{len(parts)} parça eklendi; toplam {len(self.sources)}.'+(' Hepsini aynı ayarlarla bölmek için “Tümünü böl”.' if len(self.sources)>1 else '')
                 if errors: message+=f' Okunamayan {len(errors)} dosya: '+'; '.join(errors)
                 self.set_status(message,bool(errors) and not parts)
             elif kind=='split_batch':

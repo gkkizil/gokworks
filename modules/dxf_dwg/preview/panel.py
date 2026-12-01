@@ -13,7 +13,7 @@ from .viewer import MeshView, VIEWS
 # DXF ACI 7 ("white") is stored as a dark slate for white paper (flat.py).
 # On a dark canvas it is drawn in the theme's text colour instead; the Flat
 # data and exported DXF stay unchanged.
-PAPER_INK = '#475569'
+from gui_qt.theme import PAPER_INK
 
 
 def stroke_color(color, appearance):

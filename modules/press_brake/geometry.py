@@ -426,7 +426,8 @@ class Geometry:
 
 
 # Display colours per body kind (scene, legend, labels and PDF share them).
-SCENE_COLOURS = {'sheet': '#4A86D4', 'punch': '#C9D0D8', 'die': '#8E99A6', 'holder': '#5E7A96', 'machine': '#6B7580'}
+from gui_qt.theme import SCENE_COLORS as _SCENE
+SCENE_COLOURS = {k: _SCENE[k] for k in ('sheet', 'punch', 'die', 'holder', 'machine')}
 
 
 def rgb(colour):
