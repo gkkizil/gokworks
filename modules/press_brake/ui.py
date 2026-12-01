@@ -714,7 +714,7 @@ class PressBrakePage(BasePage):
     def pdf_dialog(self):
         if not self.result:
             return
-        path, _ = QFileDialog.getSaveFileName(self, 'Büküm Föyü PDF', 'Bukum-Foyu.pdf', 'PDF (*.pdf)')
+        path, _ = QFileDialog.getSaveFileName(self, 'Büküm föyü PDF', 'Bukum-Foyu.pdf', 'PDF (*.pdf)')
         if path:
             self.export_pdf(path, overwrite=True)
 
