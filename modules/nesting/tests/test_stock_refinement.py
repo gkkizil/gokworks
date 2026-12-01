@@ -211,6 +211,20 @@ def test_smaller_stock_translates_a_verified_layout_by_its_per_part_clearance():
     assert rows[1].y - rows[0].y == pytest.approx(3)
 
 
+def test_stock_assignment_saves_the_only_narrow_slot_for_the_long_layout():
+    p = project([Part.create('Short',box(0,0,37,21)),Part.create('Long',box(0,0,60,14))],
+                [Sheet('large','Plate',82,35,stock=2),Sheet('narrow','Offcut',63,24,stock=1),
+                 Sheet('tall','Offcut',32,56,stock=1)])
+    p.options.rotation = True
+    initial = seed(p,[(0,1,0,1,1.1,1.1,0),(1,1,0,2,1.1,1.1,0)])
+    result = refine(p,initial)
+    assert validate_result(p,result)
+    short, long = (next(row for row in result.placements if row.part_id==part.id) for part in p.parts)
+    assert short.sheet_id=='tall' and short.angle in (90,270)
+    assert long.sheet_id=='narrow'
+    assert calculate(p,result)['gross_area']==63*24+32*56
+
+
 @pytest.mark.parametrize('unusable',['empty','material','thickness','dimensions'])
 def test_ineligible_smaller_stocks_cannot_replace_the_source(unusable):
     p=project([Part.create('Bar',box(0,0,60,20))],

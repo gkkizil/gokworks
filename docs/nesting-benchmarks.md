@@ -6,6 +6,7 @@
 | --- | --- |
 | `repair` | Üç levhaya dağılmış doğrulanmış bir planın tekrar yerleştirilmesi |
 | `stock-limit` | Yedi parçanın iki levhalık stokla tamamlanması |
+| `stock-reassignment` | Doğrulanmış iki levhanın daha küçük, farklı ölçülerdeki stokla yeniden eşleştirilmesi |
 | `variable-stock` | 196 parçanın üç farklı ölçüdeki sınırlı stokla çözülmesi |
 | `native-clearance` | Farklı geometri toleranslarına sahip iki parçanın Sparrow aşamasındaki yerleşimi |
 | `example` | Depodaki örnek siparişin tüm çözüm hattından geçirilmesi |
@@ -29,9 +30,12 @@ python packaging/benchmark_nesting.py --baseline ../gokworks-nesting-1.17-releas
 python packaging/benchmark_nesting.py --baseline ../gokworks-nesting-1.18-verified --datasets ../gokworks-nesting-public --cases gardeyn4_variable_stock gardeyn7_variable_stock --seconds auto --quality Hızlı --repeat 3 --output nesting-gardeyn-fast.json
 python packaging/benchmark_nesting.py --baseline ../gokworks-nesting-1.19-release --datasets ../gokworks-nesting-public --cases gardeyn4_variable_stock_stainless gardeyn_mixed_variable_stock --seconds auto --quality Hızlı --repeat 3 --output nesting-fast-mixed.json
 python packaging/benchmark_nesting.py --baseline ../gokworks-nesting-1.19-release --datasets ../gokworks-nesting-public --cases gardeyn_three_stock_groups --seconds auto --quality Hızlı --repeat 3 --output nesting-three-stock-groups.json
+python packaging/benchmark_nesting.py --baseline ../gokworks-nesting-1.21-release --cases stock-reassignment --seconds 2 --repeat 3 --output nesting-stock-reassignment.json
 ```
 
 Çıktıdaki puan sırasıyla yerleşmeyen parça adedini, kullanılan levha adedini, kullanılan levhaların toplam alanını ve kenardan ayrılabilen dikdörtgen şerit hesabında kaplanan alanı verir. Son ölçüt kullanılabilir artık alan için bir tahmindir. Süre sınırı ve ölçülen çalışma süresi ayrı alanlardadır.
+
+Levha sayısını azaltma denemesinden sonra motor, aynı malzemedeki hazır yerleşimleri küçükten büyüğe uygun stokla eşleştirir. Stok adetlerini aşmadan birden fazla levhanın yerini birlikte değiştirebilir. Bir levhadaki parçalar, aralarındaki konum korunarak taşınır veya izinli bir çeyrek dönüşle çevrilir. Haddeli parçaların dönüş izinleri, kenar payları ve özgün konturlar doğrulanır. [NetworkX iki parçalı çizge eşleştirmesi](https://networkx.org/documentation/stable/reference/algorithms/bipartite.html#matching)
 
 `gardeyn_mixed_c` iki serbest dönüş dosyasını tek siparişte kullanır. Her malzeme için 3.000 × 1.500 mm ölçüsünde dört levha tanımlanır. Her iki malzemenin net parça alanı bir levhadan büyük olduğu için tam bir yerleşim en az dört levha gerektirir.
 

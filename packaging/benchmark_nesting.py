@@ -10,7 +10,7 @@ import sys
 import time
 
 
-LOCAL = ('repair', 'stock-limit', 'variable-stock', 'native-clearance', 'example')
+LOCAL = ('repair', 'stock-limit', 'stock-reassignment', 'variable-stock', 'native-clearance', 'example')
 PUBLIC = ('gardeyn0', 'gardeyn1', 'gardeyn4', 'gardeyn7')
 PUBLIC_CONTINUOUS = ('gardeyn4_c', 'gardeyn7_c')
 MIXED = 'gardeyn_mixed_c'
@@ -47,6 +47,12 @@ def measure(case, seconds, datasets, quality='Dengeli'):
         project.parts = [Part.create(str(i), box(0, 0, w*100-3, 160)) for i, w in enumerate(widths)]
         project.sheets = [Sheet('s', 'Levha', 1017.201, 180.2, stock=3 if case == 'repair' else 2)]
         project.options.rotation = False
+        method = 'contour'
+    elif case == 'stock-reassignment':
+        project.parts = [Part.create('Short',box(0,0,37,21)),Part.create('Long',box(0,0,60,14))]
+        project.sheets = [Sheet('large','Levha',82,35,stock=2),Sheet('narrow','Dar artık',63,24,stock=1),
+                          Sheet('tall','Uzun artık',32,56,stock=1)]
+        project.options.margin = 1.
         method = 'contour'
     elif case == 'native-clearance':
         geometry = box(0, 0, 45, 20)
@@ -150,6 +156,11 @@ def measure(case, seconds, datasets, quality='Dengeli'):
                 for i,number,x in ((0,1,0),(1,1,5),(2,2,0),(3,2,3),(4,2,5),(5,2,7),(6,3,0))]
         initial = Result(project.fingerprint(), rows, [], 'seed', '1', 0., 0, '')
         validate_result(project, initial)
+    elif case == 'stock-reassignment':
+        rows = [Placement(part.id,1,'large',index,1.1,1.1,0)
+                for index,part in enumerate(project.parts,1)]
+        initial = Result(project.fingerprint(), rows, [], 'seed', '1', 0., 0, '')
+        validate_result(project, initial)
     if method == 'contour':
         started = time.monotonic()
         budget = None if seconds is None else SearchBudget(started,started+seconds,started+seconds,1)
@@ -167,7 +178,7 @@ def measure(case, seconds, datasets, quality='Dengeli'):
                   demand=sum(p.quantity for p in project.parts),
                   score=layout_score(project,result),elapsed=result.elapsed,timeout=result.timed_out,
                   engine_version=result.engine_version)
-    if case in (MIXED,MIXED_VARIABLE,THREE_STOCK_GROUPS,'variable-stock') or case in VARIABLE_STOCK:
+    if case in (MIXED,MIXED_VARIABLE,THREE_STOCK_GROUPS,'variable-stock','stock-reassignment') or case in VARIABLE_STOCK:
         sheet_keys = {(p.sheet_id,p.sheet_number) for p in result.placements}
         report['sheets_by_stock'] = dict(Counter(key for key,_ in sheet_keys))
         if source_files is not None:

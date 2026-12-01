@@ -4,12 +4,13 @@ Sparrow optimizes an infinite strip. These repairs optimize physical plates:
 complete a constrained order, evacuate plates, and find smaller stock.
 Only complete drafts are committed; the caller owns geometry and time limits.
 """
-from collections import Counter
+from collections import Counter, deque
 from dataclasses import replace
 import time
 
 from .layout_score import plate_strip_area
 from .models import Placement
+from .rotations import angle_allowed
 
 
 def refine_stock(project, plates, place, bounds, checkpoint, commit, *, pending=None):
@@ -49,6 +50,112 @@ def refine_stock(project, plates, place, bounds, checkpoint, commit, *, pending=
         # No original placement/list is mutated, including during renumbering.
         plates = normalize(draft)
         commit(plates)
+
+    def rigid_options(rows, guard):
+        """Quarter turns preserve every clearance between the existing poses."""
+        original = []
+        for row in rows:
+            guard()
+            x0,y0,x1,y1 = bounds(row.part_id,row.angle)
+            pad = parts[row.part_id].geometry_error
+            original.append((row,row.x+x0-pad,row.y+y0-pad,row.x+x1+pad,row.y+y1+pad))
+        left = min(p[1] for p in original)
+        bottom = min(p[2] for p in original)
+        right = max(p[3] for p in original)
+        top = max(p[4] for p in original)
+        yield left,bottom,right,top,rows
+        for turn in (90,270):
+            rotated = []
+            for row in rows:
+                guard()
+                angle = (row.angle+turn)%360
+                if not angle_allowed(parts[row.part_id],project.options,angle):
+                    break
+                x,y = (-row.y,row.x) if turn==90 else (row.y,-row.x)
+                rotated.append(replace(row,x=x,y=y,angle=angle))
+            else:
+                if turn==90:
+                    yield -top,left,-bottom,right,rotated
+                else:
+                    yield bottom,-right,top,-left,rotated
+
+    def rigid_placement(options, sheet):
+        if sheet.geometry is not None:
+            return None
+        edge = project.options.margin+project.options.kerf/2+sheet.geometry_error
+        for left,bottom,right,top,rows in options:
+            if right-left+2*edge <= sheet.width+1e-7 and top-bottom+2*edge <= sheet.height+1e-7:
+                dx,dy = edge-left,edge-bottom
+                return [replace(row,x=row.x+dx,y=row.y+dy) for row in rows]
+        return None
+
+    def match_stock(group, sheets, deadline):
+        """Assign intact plate layouts to the smallest compatible stock slots."""
+        used = Counter(sheet.id for sheet,_,_ in group)
+        original_area = sum(map(area,group))
+        largest = max(map(area,group))
+        if not any(sheet.geometry is None and used[sheet.id]<sheet.stock and sheet.area<largest
+                   for sheet in sheets):
+            return None
+        assigned = {}
+        options = {}
+        poses = {}
+
+        class YieldMatching(Exception):
+            pass
+
+        def guard():
+            checkpoint()
+            if time.monotonic()>=deadline:
+                raise YieldMatching()
+
+        def fitting_rows(sheet,index):
+            source,_,rows = group[index]
+            if sheet.id==source.id:
+                return rows
+            key = (sheet.id,index)
+            if key not in poses:
+                poses[key] = None
+                if sheet.geometry is None and all(compatible(row,sheet) for row in rows):
+                    if index not in options:
+                        options[index] = tuple(rigid_options(rows,guard))
+                    poses[key] = rigid_placement(options[index],sheet)
+            return poses[key]
+
+        def assign_next_slot(sheet):
+            # An augmenting path can free a stock size that the next layout
+            # needs. Every slot of a given stock type has the same neighbours.
+            parents = {sheet.id:None}
+            queue = deque([sheet])
+            while queue:
+                target = queue.popleft()
+                for index in range(len(group)):
+                    guard()
+                    current = assigned.get(index)
+                    if (current is not None and current.id in parents) or not fitting_rows(target,index):
+                        continue
+                    if current is None:
+                        assigned[index] = target
+                        while parents[target.id] is not None:
+                            target,index = parents[target.id]
+                            assigned[index] = target
+                        return True
+                    parents[current.id] = (target,index)
+                    queue.append(current)
+            return False
+
+        try:
+            for sheet in sheets:
+                for _ in range(min(sheet.stock,len(group)-len(assigned))):
+                    if not assign_next_slot(sheet):
+                        break
+                if len(assigned)==len(group):
+                    if sum(s.area for s in assigned.values()) < original_area-1e-6:
+                        return [(assigned[i],1,fitting_rows(assigned[i],i)) for i in range(len(group))]
+                    return None
+        except YieldMatching:
+            return None
+        return None
 
     def insert(rows, targets, precise, guard=checkpoint):
         draft = [(s,n,list(previous)) for s,n,previous in targets]
@@ -249,6 +356,20 @@ def refine_stock(project, plates, place, bounds, checkpoint, commit, *, pending=
             break
         if not changed: break
 
+    groups = {}
+    for index,(sheet,_,_) in enumerate(plates):
+        groups.setdefault(sheet.material,[]).append(index)
+    matching_deadline = time.monotonic()+allowance
+    for material,indices in groups.items():
+        if len(indices)<2:
+            continue
+        checkpoint()
+        available = sorted((s for s in project.sheets if s.stock and s.material==material),key=lambda s:s.area)
+        matched = match_stock([plates[i] for i in indices],available,matching_deadline)
+        if matched is not None:
+            replacements = dict(zip(indices,matched))
+            accept([replacements.get(i,plate) for i,plate in enumerate(plates)])
+
     for index in range(len(plates)):
         checkpoint(); source = plates[index]
         used = Counter(p[0].id for p in plates)
@@ -256,20 +377,13 @@ def refine_stock(project, plates, place, bounds, checkpoint, commit, *, pending=
                           and s.area<area(source)-1e-6
                           and net(source[2])<=s.area+1e-6
                           and all(compatible(p,s) for p in source[2])),key=lambda s:s.area)
+        alternatives = None
         for sheet in choices:
             checkpoint()
-            edge = project.options.margin+project.options.kerf/2
-            extents = [(p, bounds(p.part_id,p.angle), edge+parts[p.part_id].geometry_error)
-                       for p in source[2]]
-            dx = max(clearance-p.x-b[0] for p,b,clearance in extents)
-            dy = max(clearance-p.y-b[1] for p,b,clearance in extents)
-            shifted = [replace(p,x=p.x+dx,y=p.y+dy) for p in source[2]]
-            # A rigid translation preserves all original gaps, angles and holes.
-            fits = sheet.geometry is None and all(clearance-1e-7<=p.x+b[0] and clearance-1e-7<=p.y+b[1]
-                       and p.x+b[2]<=sheet.width-clearance+1e-7
-                       and p.y+b[3]<=sheet.height-clearance+1e-7
-                       for p,(_,b,clearance) in zip(shifted,extents))
-            draft = [(sheet,1,shifted)] if fits else rebuild(source[2],[(sheet,1,[])])
+            if sheet.geometry is None and alternatives is None:
+                alternatives = tuple(rigid_options(source[2],checkpoint))
+            shifted = rigid_placement(alternatives or (),sheet)
+            draft = [(sheet,1,shifted)] if shifted else rebuild(source[2],[(sheet,1,[])])
             if draft is not None:
                 accept(plates[:index]+draft+plates[index+1:])
                 break
