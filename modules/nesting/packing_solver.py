@@ -283,6 +283,7 @@ class _Search:
     origins: list
     certificate: Path
     process: subprocess.Popen
+    stage_expired: bool = False
 
     def completed_workers(self):
         return () if self.process.poll() is None else (self,)
@@ -322,12 +323,14 @@ class _Search:
             return None
         # At the deadline the native solver may have published an earlier
         # certificate. Reap the writer before opening its last snapshot.
-        stopping = self.process.poll() is None
-        if stopping:
+        if self.process.poll() is None:
             _reap(self.process)
-        elif self.process.returncode:
+            stopping = True
+        elif self.process.returncode and not self.stage_expired:
             LOGGER.warning('PackingSolver exited with code %s', self.process.returncode)
             return None
+        else:
+            stopping = self.stage_expired
         certificate = self._certificate_result(stopping=stopping)
         if certificate is None:
             return None
@@ -454,9 +457,9 @@ def search(project, deadline, stop=None):
             creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
         return _Search(project,parts,stocks,origins,certificate,process)
 
-    def await_exit(worker, finished):
+    def await_exit(worker, finished, until=deadline):
         while worker.process.poll() is None:
-            if finished.wait(.04) or time.monotonic()>=deadline or (stop is not None and stop.is_set()):
+            if finished.wait(.04) or time.monotonic()>=until or (stop is not None and stop.is_set()):
                 return False
         return True
 
@@ -484,22 +487,24 @@ def search(project, deadline, stop=None):
             LOGGER.warning('PackingSolver limited stock search could not start: %s',error)
             return None
 
-    def widen_stock(first, primary, target, name, finished, workers, cap, until):
+    def widen_stock(first, primary, target, name, finished, workers, cap, until, first_limit):
         def check(limit=until):
             checkpoint(.8)
             if finished.is_set() or limit-time.monotonic()<.8:
                 raise InterruptedError()
 
         def complete(worker, max_sheets):
-            if worker.process.poll()!=0:
+            if worker.process.poll()!=0 and not worker.stage_expired:
                 return False
             candidate = worker.contender(empty,finished)
             return (candidate is not None and part_ids.isdisjoint(candidate.unplaced)
                     and len({(p.sheet_id,p.sheet_number) for p in candidate.placements})<=max_sheets)
 
         try:
-            if not await_exit(first,finished):
-                return
+            if not await_exit(first,finished,first_limit):
+                check()
+                first.stage_expired = True
+                _reap(first.process)
             check()
             # Confirm the cheaper plan before omitting the larger plates.
             missing = [p.id for p in project.parts for _ in range(p.quantity)]
@@ -557,20 +562,40 @@ def search(project, deadline, stop=None):
             if plan.largest_first != plan.copies:
                 wider = _stock_request(payload,stocks,plan.largest_first)
                 if wider is not None:
+                    until = min(deadline,started+cap)
+                    first_limit = min(until,time.monotonic()+seconds+.9)
                     task = probe_executor.submit(widen_stock,probe,primary,wider,name+'-larger',
-                                                 job.finished,job.workers,cap,started+cap)
+                                                 job.finished,job.workers,cap,until,first_limit)
                     job.probe_tasks.append(task)
         return probe
 
     def portfolio(groups, job, allowance):
         # Complete a first pass over independent stocks before spending
         # time on additional rotation searches for any one group.
-        def check():
+        def probe_check():
             checkpoint(.8)
-            if job.finished.is_set() or allowance<.8:
+            if job.finished.is_set():
                 raise InterruptedError()
 
+        def check():
+            probe_check()
+            if allowance<.8:
+                raise InterruptedError()
+
+        fast_probes = options.quality=='Hızlı' and options.seconds is None
         active_probe = None
+        queued_probes = []
+
+        def probe_slot_free():
+            return ((active_probe is None or active_probe.process.poll() is not None)
+                    and (not job.probe_tasks or job.probe_tasks[-1].done()))
+
+        def start_fast_probe(args):
+            nonlocal active_probe
+            name,parts,payload,stocks,origins,worker = args
+            probe_check()
+            seconds = min(5.,deadline-time.monotonic())
+            active_probe = launch_stock_probe(name,parts,payload,stocks,origins,seconds,probe_check,job,worker)
 
         def run(name,payload,parts,stocks,origins,seconds,*,probe_name=None):
             nonlocal active_probe
@@ -578,9 +603,15 @@ def search(project, deadline, stop=None):
             started = time.monotonic()
             worker = launch(payload,name,parts,stocks,origins,seconds,minimum=.8,deadline_fraction=1.)
             job.workers.append(worker)
-            if (probe_name is not None and (active_probe is None or active_probe.process.poll() is not None)
-                    and (not job.probe_tasks or job.probe_tasks[-1].done())):
-                active_probe = launch_stock_probe(probe_name,parts,payload,stocks,origins,seconds,check,job,worker)
+            if probe_name is not None and len(stocks)>1:
+                if fast_probes:
+                    args = (probe_name,parts,payload,stocks,origins,worker)
+                    if probe_slot_free():
+                        start_fast_probe(args)
+                    else:
+                        queued_probes.append(args)
+                elif probe_slot_free():
+                    active_probe = launch_stock_probe(probe_name,parts,payload,stocks,origins,seconds,check,job,worker)
             if not await_exit(worker,job.finished):
                 raise InterruptedError()
             return worker,min(seconds,time.monotonic()-started)
@@ -629,6 +660,15 @@ def search(project, deadline, stop=None):
                     LOGGER.warning('PackingSolver continuous group search could not start: %s',error)
         except InterruptedError:
             pass
+        for args in queued_probes:
+            try:
+                while not probe_slot_free():
+                    if job.finished.wait(.04):
+                        return
+                    probe_check()
+                start_fast_probe(args)
+            except InterruptedError:
+                break
 
     with ExitStack() as resources:
         try:
