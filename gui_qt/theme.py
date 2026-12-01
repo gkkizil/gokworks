@@ -75,13 +75,11 @@ QFrame#sidebar { background: %(sidebar)s; border: 0; border-right: 1px solid %(b
 QFrame[card="true"] { background: %(panel)s; border: 1px solid %(border)s; border-radius: %(panel_radius)spx; }
 
 /* PDF workspace: presentation scoped to this module. */
-QFrame[pdfBlock="true"], QFrame#pdfSummary { background: %(panel)s; border: 1px solid %(border)s; border-radius: 6px; }
-QLabel[pdfStep="true"] { color: %(accent)s; font-weight: 600; font-size: 11px; }
-QLabel#pdfPageIcon { background: %(selected)s; border-radius: 7px; }
+QFrame[pdfBlock="true"], QFrame#pdfSummary { background: %(panel)s; border: 1px solid %(border)s; border-radius: %(panel_radius)spx; }
 QFrame#pdfSummary QLabel[pdfTone="success"] { color: %(success)s; }
 QFrame#pdfSummary QLabel[pdfTone="danger"] { color: %(danger)s; }
 QFrame#pdfSummary QLabel[pdfTone="muted"] { color: %(muted)s; }
-QLabel[pdfFormat="true"] { font-size: 10px; color: %(muted)s; }
+QLabel[pdfFormat="true"] { font-size: %(size_caption)spx; color: %(muted)s; }
 
 /* Profile cutting & stock workspace: stat strip, entry panel, inspector, action bar. */
 QFrame[statStrip="true"] { background: %(panel)s; border: 1px solid %(border)s; border-radius: %(panel_radius)spx; }

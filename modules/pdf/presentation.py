@@ -21,17 +21,19 @@ class PdfResultsPanel(ResultsPanel):
         self.model.headerDataChanged.emit(Qt.Horizontal,0,0)
         self.summary = QFrame(); self.summary.setObjectName('pdfSummary')
         summary = QVBoxLayout(self.summary)
-        summary.setContentsMargins(12,10,12,10); summary.setSpacing(8)
-        metrics = QHBoxLayout(); metrics.setContentsMargins(0,0,0,0); metrics.setSpacing(12)
+        summary.setContentsMargins(12,8,12,8); summary.setSpacing(6)
+        # Compact property rows: label left, count right; zero counts stay muted.
+        metrics = QHBoxLayout(); metrics.setContentsMargins(0,0,0,0); metrics.setSpacing(16)
         self.metrics = {}
         for key,title in (('total','Teknik resim'),('success','Aktarılan'),('skipped','Atlanan'),('error','Hatalı')):
-            cell = QVBoxLayout(); cell.setSpacing(1)
+            cell = QHBoxLayout(); cell.setSpacing(6)
             caption = label(title,'muted',wrap=False)
-            value = label('0','result',wrap=False)
+            value = label('0',wrap=False); value.setProperty('pcValue',True)
+            value.setAlignment(Qt.AlignRight|Qt.AlignVCenter)
             value.setProperty('metricTitle',title)
             value.setAccessibleName(title+' sayısı')
             self.metrics[key] = value
-            cell.addWidget(caption); cell.addWidget(value)
+            cell.addWidget(caption); cell.addStretch(1); cell.addWidget(value)
             metrics.addLayout(cell,1)
         summary.addLayout(metrics)
         summary.addWidget(separator())

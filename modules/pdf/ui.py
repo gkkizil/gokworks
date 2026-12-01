@@ -1,7 +1,6 @@
 """PDF workspace, preserving the shared transfer commands and export engine."""
 
-from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QWidget, QFrame, QLabel, QHBoxLayout, QVBoxLayout
+from PySide6.QtWidgets import QWidget, QFrame, QHBoxLayout, QVBoxLayout
 
 from gui_qt.export import ExportPage
 from gui_qt.components import Disclosure, label
@@ -17,12 +16,6 @@ class PdfPage(ExportPage):
         self.results.choose_source.clicked.connect(self.source.browse)
         self.progressChanged.connect(self.results.show_progress)
         self._arrange_source()
-        self.page_icon = QLabel(); self.page_icon.setObjectName('pdfPageIcon')
-        self.page_icon.setFixedSize(36,36); self.page_icon.setAlignment(Qt.AlignCenter)
-        captions = self.heading.takeAt(0).layout()
-        title = QHBoxLayout(); title.setSpacing(10)
-        title.addWidget(self.page_icon); title.addLayout(captions,1)
-        self.heading.insertLayout(0,title,1)
         # Second source: the assembly open in SolidWorks instead of a folder.
         self.assembly_scan = None
         self.assembly_button = self.action('Aktif montajı tara', self.scan_assembly)
@@ -124,10 +117,10 @@ class PdfPage(ExportPage):
             if widget is not None and widget not in retained:
                 widget.hide(); widget.deleteLater()
         layout.setContentsMargins(0,0,6,0); layout.setSpacing(10)
-        self.source_block = self._source_block('01','Kaynak çizimler',self.form)
+        self.source_block = self._source_block('Kaynak çizimler',self.form)
         self.assembly_info = label('', 'muted'); self.assembly_info.setObjectName('pdfAssemblySource')
         self.assembly_info.hide(); self.source_block.layout().addWidget(self.assembly_info)
-        self.output_block = self._source_block('02','PDF çıktı klasörü',self.output_form,self.open_output_button)
+        self.output_block = self._source_block('PDF çıktı klasörü',self.output_form,self.open_output_button)
         layout.addWidget(self.source_block); layout.addWidget(self.output_block)
         self.options_form.fields['recursive'].setText('Alt klasörleri dahil et')
         self.options_form.fields['overwrite'].setText('Mevcut PDF’lerin üzerine yaz')
@@ -148,21 +141,19 @@ class PdfPage(ExportPage):
             picker.changed.connect(lambda text,p=picker:p.entry.setToolTip(text))
 
     @staticmethod
-    def _source_block(number,title,form,trailing=None):
+    def _source_block(title,form,trailing=None):
         block = QFrame(); block.setProperty('pdfBlock',True)
         body = QVBoxLayout(block); body.setContentsMargins(12,12,12,12); body.setSpacing(10)
         heading = QHBoxLayout(); heading.setSpacing(8)
-        step = label(number,wrap=False); step.setProperty('pdfStep',True)
-        heading.addWidget(step); heading.addWidget(label(title,'section'),1)
+        heading.addWidget(label(title,'section'),1)
         if trailing is not None:heading.addWidget(trailing)
         body.addLayout(heading); body.addWidget(form)
         return block
 
     def theme_changed(self):
         super().theme_changed()
-        if not hasattr(self,'page_icon'): return
+        if not hasattr(self,'assembly_info'): return
         colors = COLORS[self.context.appearance]
-        self.page_icon.setPixmap(icon('pdf',colors['accent']).pixmap(26,26))
         for picker in (self.source,self.output):
             picker.choose.setIcon(icon('folder',colors['muted']))
         self.results.refresh_icons()
