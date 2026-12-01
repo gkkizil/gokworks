@@ -36,6 +36,7 @@ EXECUTABLE = 'packingsolver_irregular.exe'
 EXECUTABLE_SHA256 = 'a2b3813e4a86f2ece95760a6be680c0233ec1e8486e7941421fda4a6b7239d22'
 CERTIFICATE_LIMIT = 64 * 1024 * 1024
 STOCK_PROBE_EXIT_GRACE = .9
+PARTITION_EXIT_GRACE = 2.
 CONTINUOUS_ROTATION = [dict(start=0,end=360)]
 CARDINAL_ROTATIONS = [dict(start=angle,end=angle) for angle in (0,90,180,270)]
 LOGGER = logging.getLogger(__name__)
@@ -553,7 +554,7 @@ def search(project, deadline, stop=None):
             duration = min(seconds,until-time.monotonic())
             worker = launch(request,name,demand,stock,origins,duration,minimum=.8,deadline_fraction=1.)
             try:
-                limit = min(until,time.monotonic()+duration+STOCK_PROBE_EXIT_GRACE)
+                limit = min(until,time.monotonic()+duration+PARTITION_EXIT_GRACE)
                 if finish_stock_probe(worker,finished,limit) and (worker.process.returncode==0 or worker.stage_expired):
                     return worker._certificate_result(stopping=worker.stage_expired)
             finally:
@@ -828,8 +829,9 @@ def search(project, deadline, stop=None):
                                         if not paired and probe_cap>=1.5 and free_angles else None)
                             if paired:
                                 job = _GroupPortfolio(None,Event(),[])
+                                partition_allowance = min(max(cap,20.),.75*(deadline-time.monotonic()))
                                 job.future = probe_executor.submit(two_stock_portfolio,job,parts,sheets,
-                                                                  payload,stocks,origins,allowance)
+                                                                  payload,stocks,origins,partition_allowance)
                                 resources.callback(job.close)
                             elif cardinal is None:
                                 job = launch(payload,'full',parts,stocks,origins,cap)
