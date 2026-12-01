@@ -298,6 +298,35 @@ def _single_logical_cpu():
 
 
 @dataclass
+class _NativeLayout:
+    project: Project
+    parts: list
+    placements: list
+    counts: Counter
+
+    def contender(self, incumbent, stop):
+        if not self.placements or (stop is not None and stop.is_set()):
+            return None
+        try:
+            part_ids = {part.id for part in self.parts}
+            previous = [p for p in incumbent.placements if p.part_id in part_ids]
+            if len(self.placements)<len(previous) or self.placements==previous:
+                return None
+            unplaced = [key for key in incumbent.unplaced if key not in part_ids]
+            unplaced.extend(part.id for part in self.parts for _ in range(part.quantity-self.counts[part.id]))
+            combined = replace(incumbent,
+                               placements=[p for p in incumbent.placements if p.part_id not in part_ids]+self.placements,
+                               unplaced=unplaced)
+            validate_result(self.project,combined,complete=False,stop=stop)
+            return combined
+        except InterruptedError:
+            return None
+        except (OSError,ValueError,KeyError,IndexError,TypeError,OverflowError,GEOSException) as error:
+            LOGGER.warning('PackingSolver certificate rejected: %s', error)
+            return None
+
+
+@dataclass
 class _Search:
     project: Project
     parts: list
@@ -354,25 +383,7 @@ class _Search:
         certificate = self._certificate_result(stopping=stopping or self.stage_expired)
         if certificate is None:
             return None
-        try:
-            placements, counts = certificate
-            if not placements:
-                return None
-            part_ids = {part.id for part in self.parts}
-            previous = [p for p in incumbent.placements if p.part_id in part_ids]
-            if len(placements)<len(previous) or placements==previous:
-                return None
-            unplaced = [key for key in incumbent.unplaced if key not in part_ids]
-            unplaced.extend(part.id for part in self.parts for _ in range(part.quantity-counts[part.id]))
-            combined = replace(incumbent,placements=[p for p in incumbent.placements if p.part_id not in part_ids]+placements,
-                               unplaced=unplaced)
-            validate_result(self.project,combined,complete=False,stop=stop)
-            return combined
-        except InterruptedError:
-            return None
-        except (OSError,ValueError,KeyError,IndexError,TypeError,OverflowError,GEOSException) as error:
-            LOGGER.warning('PackingSolver certificate rejected: %s', error)
-            return None
+        return _NativeLayout(self.project,self.parts,*certificate).contender(incumbent,stop)
 
 
 @dataclass
@@ -450,6 +461,34 @@ class _GroupPortfolio:
                 _reap(worker.process)
 
 
+@dataclass
+class _TwoStockPortfolio:
+    project: Project
+    regular: _Search | _Portfolio | _GroupPortfolio
+    future: Future
+    finished: Event
+
+    def completed_workers(self):
+        extra = self.future.result() if self.future.done() else ()
+        return self.regular.completed_workers()+tuple(extra)
+
+    def contender(self, incumbent, stop):
+        self.finished.set()
+        candidates = (self.regular,*self.future.result())
+        winner,score = incumbent,layout_score(self.project,incumbent)
+        for source in candidates:
+            proposal = source.contender(winner,stop)
+            if proposal is not None:
+                rank = layout_score(self.project,proposal)
+                if rank<score:
+                    winner,score = proposal,rank
+        return winner if winner is not incumbent else None
+
+    def close(self):
+        self.finished.set()
+        self.future.result()
+
+
 def _cleanup(temporary):
     try:
         filesystem_call(temporary.cleanup,retry_not_empty=True)
@@ -520,6 +559,64 @@ def search(project, deadline, stop=None):
         worker.stage_expired = True
         _reap(worker.process)
         return True
+
+    def split_stock(parts, sheets, finished, allowance):
+        until = min(deadline,time.monotonic()+allowance)
+        seconds = min(2.8,(allowance-.8)/4)
+        layouts = []
+
+        def check():
+            checkpoint(.8)
+            if finished.is_set() or time.monotonic()>=until-.8:
+                raise InterruptedError()
+
+        def pack(name, demand, sheet, profits):
+            check()
+            request,stock,origins = _request(project,demand,[sheet],check)
+            request['objective'] = 'knapsack'
+            for spec,profit in zip(request['item_types'],profits):
+                spec['profit'] = profit
+            duration = min(seconds,until-time.monotonic())
+            worker = launch(request,name,demand,stock,origins,duration,minimum=.8,deadline_fraction=1.)
+            try:
+                limit = min(until,time.monotonic()+duration+STOCK_PROBE_EXIT_GRACE)
+                if finish_stock_probe(worker,finished,limit) and (worker.process.returncode==0 or worker.stage_expired):
+                    return worker._certificate_result(stopping=worker.stage_expired)
+            finally:
+                _reap(worker.process)
+            return None
+
+        try:
+            # Preserve a complete incumbent while partitioning hard orders with
+            # independent single-sheet knapsacks. The first values favor hard
+            # spans. The second pass tests copy count and material area.
+            profits = []
+            for part in parts:
+                check()
+                left,bottom,right,top = part.polygon.bounds
+                profits.append(math.sqrt(part.area)*max(right-left,top-bottom))
+            small,large = sorted(sheets,key=lambda sheet:sheet.area)
+            for index,(first,second) in enumerate(((large,small),(small,large))):
+                prefix = f'partition-{index}'
+                packed = pack(prefix+'-first',parts,first,profits)
+                if packed is None:
+                    continue
+                rows,counts = packed
+                needed = [replace(p,quantity=p.quantity-counts[p.id]) for p in parts if p.quantity>counts[p.id]]
+                if needed:
+                    rest = pack(prefix+'-second',needed,second,[p.area if index else 1. for p in needed])
+                    if rest is not None:
+                        extra,more = rest
+                        rows += [replace(row,instance=row.instance+counts[row.part_id]) for row in extra]
+                        counts += more
+                layouts.append(_NativeLayout(project,parts,rows,counts))
+                if all(counts[part.id]==part.quantity for part in parts):
+                    break
+        except InterruptedError:
+            pass
+        except (OSError,ValueError,GEOSException) as error:
+            LOGGER.warning('PackingSolver two-sheet search could not continue: %s',error)
+        return tuple(layouts)
 
     def widen_stock(first, primary, target, name, finished, workers, cap, until, first_limit, bounded):
         def check(limit=until):
@@ -751,6 +848,14 @@ def search(project, deadline, stop=None):
                                 finished = Event()
                                 executor = resources.enter_context(ThreadPoolExecutor(max_workers=1))
                                 job = _Portfolio(first,executor.submit(follow,first,finished,native_deadline,payload),finished)
+                                resources.callback(job.close)
+                            if (options.quality!='Hızlı' and allowance>=8. and len(sheets)==len(stocks)==2
+                                    and all(sheet.stock==1 and sheet.geometry is None for sheet in sheets)
+                                    and sum(part.area*part.quantity for part in parts)>max(s.area for s in sheets)):
+                                finished = Event()
+                                partition_executor = resources.enter_context(ThreadPoolExecutor(max_workers=1))
+                                extra = partition_executor.submit(split_stock,parts,sheets,finished,allowance)
+                                job = _TwoStockPortfolio(project,job,extra,finished)
                                 resources.callback(job.close)
         except InterruptedError:
             pass

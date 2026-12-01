@@ -411,6 +411,61 @@ def test_limited_stock_probe_keeps_full_budget_and_reaps_both_children(monkeypat
     assert all(process.poll()==1 for _,_,process in launches)
 
 
+@pytest.mark.parametrize('cancel',[False,True])
+def test_two_stock_partition_carries_remaining_copies_and_reaps_workers(monkeypatch,tmp_path,cancel):
+    part = Part.create('Repeated',box(0,0,40,30),quantity=6)
+    order = project([part],
+                    [Sheet('small','Small',65,90,stock=1),Sheet('large','Large',100,66,stock=1)])
+    order.options.rotation = False
+    order.options.margin = order.options.gap = 1
+    order.options.kerf = 0
+    order.options.quality = 'Dengeli'
+    started = Event()
+    stopped = Event()
+    launches = []
+    monkeypatch.setattr(packing_solver,'executable_path',lambda:tmp_path/'test.exe')
+
+    class Process:
+        def __init__(self,running):
+            self.returncode = None if running else 0
+        def poll(self): return self.returncode
+        def kill(self): self.returncode = 1
+        def wait(self): pass
+
+    def start(command, *, cwd, **options):
+        name = command[command.index('--input')+1]
+        process = Process(cancel and name.startswith('partition-'))
+        launches.append((name,process))
+        if name.startswith('partition-'):
+            request = json.loads((cwd/name).read_text(encoding='utf-8'))
+            assert request['objective']=='knapsack'
+            sheet, = request['bin_types']
+            assert sheet['copies']==1
+            repetitions = request['item_types'][0]['copies']
+            positions = [(2,2),(44,2),(2,34),(44,34)] if sheet['width']==100 else [(2,2),(2,34)]
+            assert repetitions==(6 if sheet['width']==100 else 2)
+            started.set()
+            if not cancel:
+                output = cwd/command[command.index('--certificate')+1]
+                output.write_text(json.dumps({'bins':[dict(id=0,copies=1,
+                                          items=[pose(x,y) for x,y in positions])]}),encoding='utf-8')
+        return process
+
+    monkeypatch.setattr(packing_solver.subprocess,'Popen',start)
+    with packing_solver.search(order,time.monotonic()+30,stopped) as worker:
+        assert started.wait(3)
+        if cancel:
+            stopped.set()
+            assert worker.contender(result(order,[]),stopped) is None
+        else:
+            worker.future.result(timeout=3)
+            proposal = worker.contender(result(order,[]),stopped)
+            assert validate_result(order,proposal)
+            assert sorted(row.instance for row in proposal.placements)==list(range(1,7))
+            assert {row.sheet_id for row in proposal.placements}=={'small','large'}
+    assert all(process.poll() is not None for _,process in launches)
+
+
 @pytest.mark.parametrize('valid',[False,True])
 def test_only_verified_complete_small_stock_skips_the_larger_attempt(monkeypatch,tmp_path,valid):
     order = project([Part.create('Square',box(0,0,40,40))],
