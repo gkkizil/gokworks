@@ -31,7 +31,7 @@ def _snapshot(result,options):
     if options.step_kind not in ('solid','surface'):raise ValueError('STEP tipi solid/surface olmalı.')
     if options.development not in ('current','nominal','compensated','comparison'):raise ValueError('Açınım çıktı seçimi geçersiz.')
     if options.page_size not in ('A4','A3'):raise ValueError('PDF sayfası A4/A3 olmalı.')
-    if type(options.overwrite) is not bool or type(options.include_pdf) is not bool or type(options.include_step) is not bool:raise ValueError('Çıktı seçenekleri mantıksal değer olmalı.')
+    if type(options.overwrite) is not bool or type(options.include_pdf) is not bool or type(options.include_step) is not bool or type(options.bend_lines) is not bool:raise ValueError('Çıktı seçenekleri mantıksal değer olmalı.')
     integer(options.quantity_multiplier,'Adet çarpanı',1,1000000)
     if len(set(options.part_ids))!=len(options.part_ids) or set(options.part_ids)-{p.id for p in result.parts}:raise ValueError('Parça seçimi geçersiz veya tekrarlı.')
     return tuple(p for p in result.parts if not options.part_ids or p.id in options.part_ids)
@@ -55,11 +55,11 @@ def _write(result,parts,options,path,kind,cancel_token=None):
     if kind=='dxf':
         if len(parts)!=1:raise ValueError('DXF için tek parça seçin; çoklu parçada ZIP kullanın.')
         from .dxf import write_dxf
-        write_dxf(replace(parts[0],quantity=parts[0].quantity*options.quantity_multiplier),path,result)
+        write_dxf(replace(parts[0],quantity=parts[0].quantity*options.quantity_multiplier),path,result,bend_lines=options.bend_lines)
     elif kind=='dwg':
         if len(parts)!=1:raise ValueError('DWG için tek parça seçin.')
         from .dwg import write_dwg
-        write_dwg(replace(parts[0],quantity=parts[0].quantity*options.quantity_multiplier),path,result,cancel_token)
+        write_dwg(replace(parts[0],quantity=parts[0].quantity*options.quantity_multiplier),path,result,cancel_token,bend_lines=options.bend_lines)
     elif kind=='pdf':
         from .pdf import write_pdf
         write_pdf(parts,path,result,options,cancel_token)

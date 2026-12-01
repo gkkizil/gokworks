@@ -303,9 +303,11 @@ def test_source_variant_search_selects_the_matching_model_instead_of_the_first(p
                       ('Silindir, üstü ve altı açılı kesik','cylinder-cut-both-ends'),
                       ('kenar yuksekligiyle','cylinder-top-angle-side')]:
         page.shape_search.setText(query)
-        item=next(page.shape_tree.item(i) for i in range(page.shape_tree.count())
-                  if page.shape_tree.item(i).data(Qt.UserRole)=='catalog/Silindir')
-        assert '8 varyant' in item.text()
+        # every variant is its own tile: the search shows the matching model, not the whole family
+        tiles=[page.shape_tree.item(i) for i in range(page.shape_tree.count())
+               if page.shape_tree.item(i).data(Qt.UserRole)=='catalog/Silindir']
+        item=next(t for t in tiles if t.data(Qt.UserRole+1)==sid)
+        assert len(tiles)<8 and item.text().startswith('Silindir\n')
         page.shape_tree.scrollToItem(item)
         QTest.mouseClick(page.shape_tree.viewport(),Qt.LeftButton,pos=page.shape_tree.visualItemRect(item).center())
         assert page.variant_id==sid
@@ -477,3 +479,38 @@ def test_pdf_text_is_black_even_in_the_dark_theme(window, tmp_path):
     header = [image.pixelColor(x, y) for y in range(0, 150) for x in range(0, 600, 2)]
     darkest = min(c.lightness() for c in header if c.alpha() > 128)     # rendered page background is transparent
     assert darkest < 60, f'başlık metni okunmuyor (en koyu piksel açıklığı {darkest})'
+
+
+# ---- every variant is a separate model; DXF lines/arcs; bend lines optional ----------
+def test_every_variant_is_a_separate_model_in_the_gallery(page, qtbot):
+    implemented = [(s['shape_id'], v['variant_id']) for s in page.shapes if s['status'] == 'implemented'
+                   for v in s['variants'] if v['status'] == 'implemented']
+    tiles = [(page.shape_tree.item(i).data(Qt.UserRole), page.shape_tree.item(i).data(Qt.UserRole + 1))
+             for i in range(page.shape_tree.count())]
+    assert sorted(t for t in tiles if t[1]) == sorted(implemented) and len(implemented) > 100
+    assert not page.variant.isVisibleTo(page)                     # no hidden second step to pick a variant
+    item = next(page.shape_tree.item(i) for i, t in enumerate(tiles) if t == ('cone', 'frustum'))
+    assert item.text() == 'Konsantrik koni\nKesik koni (redüksiyon)'
+    page.shape_tree.scrollToItem(item)
+    QTest.mouseClick(page.shape_tree.viewport(), Qt.LeftButton, pos=page.shape_tree.visualItemRect(item).center())
+    assert (page.shape_id, page.variant_id) == ('cone', 'frustum')
+    assert [i.data(Qt.UserRole + 1) for i in page.shape_tree.selectedItems()] == ['frustum']
+
+
+def test_dxf_has_no_spline_and_bend_lines_can_be_left_out(page, qtbot, tmp_path, monkeypatch):
+    import ezdxf
+    page.choose_shape('catalog/Dikdörtgenden yuvarlağa', 'rectangle-to-round'); settle(qtbot, page)
+    counts = {}
+    for bends in (True, False):
+        page.bend_lines.setChecked(bends)
+        target = tmp_path / f'parca-{bends}.dxf'
+        monkeypatch.setattr(QFileDialog, 'getSaveFileName', lambda *a, target=target: (str(target), ''))
+        page.export_buttons['dxf'].setEnabled(True); page.export_current('dxf')
+        qtbot.waitUntil(lambda: target.exists() and not page.jobs.busy, timeout=20000)
+        model = ezdxf.readfile(target).modelspace()
+        assert not model.query('SPLINE')
+        cut = [e for e in model.query('LWPOLYLINE') if e.dxf.layer == 'CUT_OUTER']
+        assert len(cut) == 1 and len(cut[0]) < 80 and any(b for *_, b in cut[0].get_points('xyb'))   # arcs, not 600+ points
+        counts[bends] = sum(1 for e in model if e.dxf.layer.startswith('BEND'))
+    assert counts[True] > 0 and counts[False] == 0
+    assert page.settings.get('unfold_bend_lines') is False

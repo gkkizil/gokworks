@@ -83,11 +83,11 @@ def _signature(path):
     return {k:sorted(v) for k,v in cuts.items()},bends
 
 
-def write_dwg(part,path,result,token=None):
+def write_dwg(part,path,result,token=None,*,bend_lines=True):
     from .dxf import write_dxf
     with TemporaryDirectory(prefix='gokworks-unfold-dwg-') as folder:
         folder=Path(folder);incoming=folder/'input';incoming.mkdir()
-        dxf=incoming/'development.dxf';write_dxf(part,dxf,result)
+        dxf=incoming/'development.dxf';write_dxf(part,dxf,result,bend_lines=bend_lines)
         original,bends=_signature(dxf)
         dwg=_convert(dxf,folder/'dwg','DWG',token)
         with dwg.open('rb') as f:header=f.read(6)

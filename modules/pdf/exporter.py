@@ -307,8 +307,12 @@ def export_one_drawing(app, drawing, destination, overwrite, *, checkpoint=None,
 
 
 def export_drawings(source_folder, output_folder, include_subfolders,
-                    overwrite_existing, events, stop_event=None, *, checkpoint=None):
-    """Arayüz kuyruğuna durum, sonuç ve bitiş olayları gönder."""
+                    overwrite_existing, events, stop_event=None, *, checkpoint=None, drawings=None):
+    """Arayüz kuyruğuna durum, sonuç ve bitiş olayları gönder.
+
+    drawings verilirse (aktif montaj taraması) klasör taranmaz; bu teknik resimler çıktı
+    klasörüne yan yana kaydedilir.
+    """
     summary = {"state": "completed", "total": 0, "processed": 0,
                "succeeded": 0, "skipped": 0, "failed": 0, "error": ""}
     initialized = False
@@ -318,8 +322,17 @@ def export_drawings(source_folder, output_folder, include_subfolders,
         mark('scan')
         source = Path(source_folder).resolve()
         output = Path(output_folder).resolve()
-        events.put(("phase", "Teknik resimler taranıyor…"))
-        drawings = find_drawings(source, include_subfolders, stop_event)
+        listed = drawings is not None
+        if listed:
+            from .assembly import flat_destinations
+            drawings = [str(Path(d)) for d in drawings]
+            missing = [d for d in drawings if not Path(d).is_file()]
+            if missing:
+                raise ValueError(f"Teknik resim artık bulunamıyor: {missing[0]}. Aktif montajı yeniden tarayın.")
+            destinations = flat_destinations(drawings, output)
+        else:
+            events.put(("phase", "Teknik resimler taranıyor…"))
+            drawings = find_drawings(source, include_subfolders, stop_event)
         summary["total"] = len(drawings)
         events.put(("files", drawings))
         events.put(("total", len(drawings)))
@@ -328,7 +341,7 @@ def export_drawings(source_folder, output_folder, include_subfolders,
             return
         if not drawings:
             summary["state"] = "empty"
-            events.put(("log", "Kaynak klasörde .SLDDRW dosyası bulunamadı."))
+            events.put(("log", "Aktarılacak teknik resim yok." if listed else "Kaynak klasörde .SLDDRW dosyası bulunamadı."))
             return
         if pythoncom is None or win32com is None:
             raise RuntimeError("pywin32 kurulu değil. Projenin bağımlılıklarını yükleyin.")
@@ -346,7 +359,7 @@ def export_drawings(source_folder, output_folder, include_subfolders,
             if stop_event is not None and stop_event.is_set():
                 summary["state"] = "cancelled"
                 break
-            target = pdf_destination(drawing, source, output)
+            target = destinations[drawing] if listed else pdf_destination(drawing, source, output)
             mark('drawing', index=index)
             events.put(("current", drawing))
             options = {}

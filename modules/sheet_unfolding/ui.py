@@ -190,7 +190,8 @@ class UnfoldPage(BasePage):
         host = QWidget(); box = QVBoxLayout(host); box.setContentsMargins(0, 0, 4, 0); box.setSpacing(6)
         box.addWidget(label('1 · Şekil', 'section')); box.addWidget(self.shape_search); box.addWidget(self.category_box)
         box.addWidget(self.shape_tree, 1)
-        box.addWidget(label('Varyant', 'muted')); box.addWidget(self.variant)
+        # Every variant is its own model in the gallery; the combo only mirrors the choice (titles, older callers).
+        self.variant.setVisible(False)
         box.addWidget(label('Son kullanılanlar', 'muted')); box.addWidget(self.recent)
         host.setMinimumWidth(250)
         self.fill_shapes(); self.fill_recent()
@@ -204,23 +205,54 @@ class UnfoldPage(BasePage):
             if (not needle or needle in text) and (category is None or shape['category'] == category):
                 yield shape
 
+    @staticmethod
+    def variant_names(variant):
+        return [variant['variant_id'], variant['title'], variant.get('search_name', '')]
+
+    def visible_models(self):
+        """(shape, variant) per gallery tile: every variant is a separate model; planned shapes keep one tile."""
+        needle = search_text(self.shape_search.text().strip())
+        category = self.category_box.currentData() if hasattr(self, 'category_box') else None
+        for shape in self.shapes:
+            if category is not None and shape['category'] != category:
+                continue
+            variants = [v for v in shape['variants'] if v['status'] == 'implemented']
+            if shape['status'] != 'implemented' or not variants:
+                text = search_text(' '.join([shape['title'], shape['category'], *shape.get('keywords', ())]))
+                if not needle or needle in text:
+                    yield shape, None
+                continue
+            every = {name for v in variants for name in self.variant_names(v) if name}
+            shared = [k for k in shape.get('keywords', ()) if k not in every]   # shape words, not other variants'
+            for variant in variants:
+                text = search_text(' '.join([shape['title'], shape['category'], *shared, *self.variant_names(variant)]))
+                if not needle or needle in text:
+                    yield shape, variant
+
     def fill_shapes(self, *args):
         colors = COLORS[self.context.appearance]
         self.shape_tree.blockSignals(True); self.shape_tree.clear()
-        # Implemented shapes first; planned ones follow, visibly marked and not selectable.
-        for shape in sorted(self.visible_shapes(), key=lambda s: s['status'] != 'implemented'):
-            planned = shape['status'] != 'implemented'
-            count=len(shape['variants'])
-            suffix='\nPlanlanan' if planned else f'\n{count} varyant' if count>1 else ''
+        icons = {}
+        # Implemented models first; planned shapes follow, visibly marked and not selectable.
+        for shape, variant in sorted(self.visible_models(), key=lambda model: model[1] is None):
+            planned = variant is None
+            several = sum(v['status'] == 'implemented' for v in shape['variants']) > 1
+            suffix = '\nPlanlanan' if planned else f'\n{variant["title"]}' if several else ''
             item = QListWidgetItem(shape['title'] + suffix)
             item.setSizeHint(self.shape_tree.gridSize())
             item.setData(Qt.UserRole, shape['shape_id']); item.setTextAlignment(Qt.AlignHCenter | Qt.AlignTop)
-            item.setIcon(preview_icon(shape.get('preview'), colors['muted' if planned else 'accent'], fill=None if planned else colors['accent']))
-            item.setToolTip(f'{shape["title"]}\n{shape["category"]} · ' + ('Henüz uygulanmadı; seçilemez.' if planned else ', '.join(shape.get('keywords', ()))))
+            item.setData(Qt.UserRole + 1, None if planned else variant['variant_id'])
+            key = (shape['shape_id'], planned)
+            if key not in icons:            # one drawing per shape, shared by its variant tiles
+                icons[key] = preview_icon(shape.get('preview'), colors['muted' if planned else 'accent'],
+                                          fill=None if planned else colors['accent'])
+            item.setIcon(icons[key])
+            item.setToolTip(f'{shape["title"]}\n{shape["category"]} · ' + ('Henüz uygulanmadı; seçilemez.' if planned else
+                            (variant.get('search_name') or f'{shape["title"]}, {variant["title"]}')))
             if planned:
                 item.setFlags(item.flags() & ~(Qt.ItemIsSelectable | Qt.ItemIsEnabled))
             self.shape_tree.addItem(item)
-            if shape['shape_id'] == self.shape_id:
+            if not planned and (shape['shape_id'], variant['variant_id']) == (self.shape_id, self.variant_id):
                 item.setSelected(True)
         self.shape_tree.blockSignals(False)
 
@@ -231,14 +263,9 @@ class UnfoldPage(BasePage):
         items = self.shape_tree.selectedItems()
         if not items or items[0].data(Qt.UserRole) is None:
             return
-        shape = self.shape_by_id(items[0].data(Qt.UserRole))
-        variants=[v for v in shape['variants'] if v['status']=='implemented']
-        needle=search_text(self.shape_search.text().strip())
-        match=next((v for v in variants if needle and any(needle in search_text(text) for text in
-                   (v['variant_id'],v['title'],v.get('search_name',''),f'{shape["title"]}, {v["title"]}'))),None)
-        variant=(match or next(iter(variants),{})).get('variant_id')
-        if variant and (shape['shape_id'] != self.shape_id or match and variant != self.variant_id):
-            self.choose_shape(shape['shape_id'], variant)
+        shape_id, variant = items[0].data(Qt.UserRole), items[0].data(Qt.UserRole + 1)
+        if variant and (shape_id, variant) != (self.shape_id, self.variant_id):
+            self.choose_shape(shape_id, variant)
 
     def choose_shape(self, shape_id, variant_id, keep=True):
         shape = self.shape_by_id(shape_id)
@@ -260,7 +287,7 @@ class UnfoldPage(BasePage):
         self.shape_tree.blockSignals(True)
         for row in range(self.shape_tree.count()):
             item = self.shape_tree.item(row)
-            item.setSelected(item.data(Qt.UserRole) == self.shape_id)
+            item.setSelected((item.data(Qt.UserRole), item.data(Qt.UserRole + 1)) == (self.shape_id, self.variant_id))
         self.shape_tree.blockSignals(False)
 
     def variant_changed(self, *args):
@@ -975,8 +1002,15 @@ class UnfoldPage(BasePage):
             ebox.addWidget(widget)
         result_tab = QWidget(); rbox = QVBoxLayout(result_tab); rbox.setContentsMargins(0, 4, 0, 0)
         rbox.addWidget(self.part_table, 1); rbox.addWidget(self.method_label)
-        selection=QHBoxLayout();selection.addWidget(label('Açınım seçimi','muted'));selection.addWidget(self.export_development);selection.addStretch(1)
+        self.bend_lines=QCheckBox('Büküm çizgilerini ekle');self.bend_lines.setAccessibleName('Büküm çizgilerini ekle')
+        self.bend_lines.setChecked(self.settings.get('unfold_bend_lines',True) is not False)
+        self.bend_lines.setToolTip('Açık: DXF/DWG dosyasında büküm yerleri ayrı BEND katmanında çizgi olarak bulunur (abkant için işaret).\n'
+                                   'Kapalı: dosyada yalnız kesilecek dış ve iç konturlar olur.')
+        self.bend_lines.toggled.connect(lambda on:self.settings.set('unfold_bend_lines',bool(on)))
+        selection=QHBoxLayout();selection.addWidget(label('Açınım seçimi','muted'));selection.addWidget(self.export_development)
+        selection.addSpacing(12);selection.addWidget(self.bend_lines);selection.addStretch(1)
         rbox.addLayout(selection)
+        rbox.addWidget(label('DXF / DWG: kesim konturları düz çizgi ve yay olarak yazılır (spline yok); ölçü 1:1, mm.','muted'))
         out = QHBoxLayout(); out.addStretch(1); out.addWidget(exports); rbox.addLayout(out)
         messages_tab = QWidget(); mbox = QVBoxLayout(messages_tab); mbox.setContentsMargins(0, 4, 0, 0); mbox.addWidget(self.messages)
 
@@ -1252,7 +1286,7 @@ class UnfoldPage(BasePage):
             return
         result, service = self.result, self.service
         options = dict(path=path, format=kind, project_name=self.project_name.text().strip(),
-                       development=self.export_development.currentData(),
+                       development=self.export_development.currentData(), bend_lines=self.bend_lines.isChecked(),
                        include_step='step' in result['capabilities'].get('exports', ()))
         self._start_file_job('Çıktı hazırlanıyor', lambda stop: service.export(result, options, cancel_token=stop),
                              lambda outcome: self._report_files(outcome, EXPORT_FILTERS[kind].split()[0]))
@@ -1307,7 +1341,7 @@ class UnfoldPage(BasePage):
         if not path:
             return
         project, service = self.project_object(), self.service
-        self._start_file_job('Proje çıktıları hazırlanıyor', lambda stop: service.export_project(project, path, cancel_token=stop),
+        self._start_file_job('Proje çıktıları hazırlanıyor', lambda stop, bends=self.bend_lines.isChecked(): service.export_project(project, path, cancel_token=stop, bend_lines=bends),
                              lambda outcome: self._report_files(outcome, 'Proje ZIP'))
 
     def send_to_nesting(self):

@@ -329,6 +329,7 @@ class ExportOptions:
     quantity_multiplier: int = 1
     development: str = 'current'  # current / nominal / compensated / comparison
     step_kind: str = 'solid'  # surface is an explicit diagnostic/legacy option, never a fallback
+    bend_lines: bool = True  # DXF/DWG: write bend lines (BEND/BEND_UP/BEND_DOWN layers) or cut contours only
 
 
 @dataclass(frozen=True)
