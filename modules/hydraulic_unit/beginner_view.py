@@ -294,7 +294,7 @@ class IssueRow(QFrame):
     def __init__(self, severity, problem, action, target):
         super().__init__(); self.setProperty('issue', severity)
         box = QHBoxLayout(self); box.setContentsMargins(10, 6, 8, 6); box.setSpacing(10)
-        tag = label('KRİTİK' if severity == 'critical' else 'KONTROL', 'error' if severity == 'critical' else 'warning', wrap=False)
+        tag = label('Kritik' if severity == 'critical' else 'Kontrol', 'error' if severity == 'critical' else 'warning', wrap=False)
         bold = QFont(tag.font()); bold.setBold(True); tag.setFont(bold); tag.setMinimumWidth(64)
         box.addWidget(tag, 0, Qt.AlignTop)
         text = QVBoxLayout(); text.setSpacing(1)
@@ -474,8 +474,8 @@ class BeginnerView(QWidget):
         outer.addWidget(issues_box)
 
         outer.addWidget(label('Ne seçmeliyim?', 'section'))
-        outer.addWidget(label('Her kartta ne olduğu yazar: İHTİYAÇ hareketler için gereken değerdir, MEVCUT projedeki elemandır, '
-                              'ÖNERİ standart seriden bir üst değerdir. Öneriler üretici veya imalat onayı değildir.', 'muted'))
+        outer.addWidget(label('Her kartta ne olduğu yazar: “İhtiyaç” hareketler için gereken değerdir, “Mevcut” projedeki elemandır, '
+                              '“Öneri” standart seriden bir üst değerdir. Öneriler üretici veya imalat onayı değildir.', 'muted'))
         self.results = ResultCards(); outer.addWidget(self.results)
         self.pump_button = button('Önerilen pompa hacmini uygula', self.owner.use_pump_recommendation)
         self.pump_button.setToolTip(PUMP_TIP)
@@ -541,17 +541,17 @@ class BeginnerView(QWidget):
     def apply_theme(self):
         c = COLORS[self.owner.context.appearance]
         set_style_sheet(self, f'''
-            QPushButton[step="true"] {{ border: 1px solid {c['border']}; border-radius: 12px; padding: 4px 16px; font-weight: 600;
+            QPushButton[step="true"] {{ border: 1px solid {c['border']}; border-radius: 3px; padding: 3px 12px;
                                         color: {c['muted']}; background: transparent; }}
             QPushButton[step="true"]:hover {{ color: {c['text']}; border-color: {c['border_strong']}; }}
-            QPushButton[step="true"]:checked {{ color: {c['on_accent']}; background: {c['accent']}; border-color: {c['accent']}; }}
+            QPushButton[step="true"]:checked {{ color: {c['text']}; background: {c['selected']}; border-color: {c['accent']}; }}
             QPushButton[step="true"][problem="true"] {{ color: {c['danger']}; border-color: {c['danger']}; }}
-            QPushButton[step="true"][problem="true"]:checked {{ color: {c['on_accent']}; background: {c['danger']}; }}
-            QLabel[pill="true"] {{ border: 1px solid {c['border']}; border-radius: 10px; padding: 2px 10px; }}
+            QPushButton[step="true"][problem="true"]:checked {{ color: {c['danger']}; background: {c['selected']}; }}
+            QLabel[pill="true"] {{ border: 1px solid {c['border']}; border-radius: 3px; padding: 1px 6px; }}
             QLabel[pill="true"][role="success"] {{ border-color: {c['success']}; }}
             QLabel[pill="true"][role="warning"] {{ border-color: {c['warning']}; }}
             QLabel[pill="true"][role="error"] {{ border-color: {c['danger']}; }}
-            QLabel[tag="true"] {{ font-size: 10px; font-weight: 600; letter-spacing: 0.5px; }}
+            QLabel[tag="true"] {{ font-size: 11px; font-weight: 600; }}
             QFrame[tone="error"] {{ border: 1px solid {c['danger']}; border-left: 4px solid {c['danger']}; }}
             QFrame[issue="critical"] {{ border-left: 3px solid {c['danger']}; background: {c['panel']}; }}
             QFrame[issue="warning"] {{ border-left: 3px solid {c['warning']}; background: {c['panel']}; }}
@@ -776,40 +776,40 @@ class BeginnerView(QWidget):
         tip = lambda *names: '\n'.join(f'{n}: {rows[n][2]}' for n in names if n in rows)
         cards = self.results.cards
         own_motor = project.selected_motor is not None
-        cards['motor'].fill('SİZİN SEÇİMİNİZ' if own_motor else 'ÖNERİ', v('Seçilen motor'),
+        cards['motor'].fill('Sizin seçiminiz' if own_motor else 'Öneri', v('Seçilen motor'),
                             [f'İhtiyaç (en yüksek mil gücü): {v("Tepe mil gücü")}', f'Sürekli ortalama (RMS): {v("RMS mil gücü")}'],
                             'Elektrik motorunun etiket gücü. Mil gücü, şebekeden çekilen güç değildir.',
                             tip('Seçilen motor', 'Tepe mil gücü', 'RMS mil gücü'))
         rpm = project.pump.angular_speed * 60 / (2 * math.pi)
         nominal = cycle['displacement']['nominal']
-        cards['pump'].fill('İHTİYAÇ', v('Maksimum gerekli debi'),
+        cards['pump'].fill('İhtiyaç', v('Maksimum gerekli debi'),
                            [f'Gereken pompa hacmi: {v("Gerekli deplasman")}',
                             f'Mevcut pompa: {show(project.pump.displacement * 1e6, "cm³/dev")} · {rpm:.0f} dev/dak',
                             f'Öneri (nominal seri): {show(None if nominal is None else nominal * 1e6, "cm³/dev")}'],
                            'Hareketler için dakikada gereken en fazla yağ miktarı.',
                            tip('Maksimum gerekli debi', 'Gerekli deplasman', 'Nominal deplasman adayı'),
                            None if cycle['demand_met'] else ('error', 'Mevcut pompa yetersiz'))
-        cards['pressure'].fill('İHTİYAÇ', v('Maksimum gerekli basınç'),
+        cards['pressure'].fill('İhtiyaç', v('Maksimum gerekli basınç'),
                                [f'Emniyet valfi ayarı: {v("Emniyet valfi ayarı")}' + (' (öneri)' if project.relief_pressure is None else ' (sizin)'),
                                 f'Mevcut pompanın sınırı: {show(convert(project.pump.max_pressure, "Pa", pressure_unit), pressure_unit)}',
                                 f'Hat basınç kaybı: {v("Hat basınç kaybı")}'],
                                'Yükü hareket ettirmek için hattaki en yüksek basınç (hat kayıpları dahil).',
                                tip('Maksimum gerekli basınç', 'Emniyet valfi ayarı', 'Hat basınç kaybı'))
         user_pipe = project.pipe.diameter is not None
-        cards['pipe'].fill('SİZİN GİRDİĞİNİZ' if user_pipe else 'ÖNERİ', v('Boru/hortum iç çapı'),
+        cards['pipe'].fill('Sizin girdiğiniz' if user_pipe else 'Öneri', v('Boru/hortum iç çapı'),
                            [f'En az gereken iç çap: {show(pipe["required_diameter"] * 1000, "mm")}',
                             f'Bu çapta yağ hızı: {v("Gerçek hat hızı")}'],
                            'Hortum veya borunun İÇ çapı; dış çap ya da bağlantı ölçüsü değildir. Basınç dayanımını üreticiden doğrulayın.',
                            tip('Boru/hortum iç çapı', 'Gerçek hat hızı', 'Hat basınç kaybı'))
         enough = thermal['usable_volume'] >= thermal['required_volume']
-        cards['tank'].fill('İHTİYAÇ', v('Gerekli kullanılabilir tank'),
+        cards['tank'].fill('İhtiyaç', v('Gerekli kullanılabilir tank'),
                            [f'Mevcut tankın kullanılabilir hacmi: {v("Mevcut kullanılabilir tank")}'],
                            'Tankta kullanılabilir yağ hacmi; tankın dış (brüt) hacmi değildir.',
                            tip('Gerekli kullanılabilir tank', 'Mevcut kullanılabilir tank'),
                            ('success', 'Mevcut tank yeterli') if enough else ('error', 'Mevcut tank küçük'))
         target = convert(project.thermal.target, 'K', '°C')
         scenario = thermal.get('status') == 'scenario_only'
-        cards['cooler'].fill('İHTİYAÇ' + (' · SENARYO' if scenario else ''), v('Gerekli soğutucu'),
+        cards['cooler'].fill('İhtiyaç' + (' · senaryo' if scenario else ''), v('Gerekli soğutucu'),
                              [f'Soğutucusuz yağ sıcaklığı: {v("Soğutucusuz denge")}', f'Hedef yağ sıcaklığı: {show(target, "°C")}'],
                              'Yağı hedef sıcaklıkta tutmak için atılması gereken ısı. 0 kW ise soğutucu gerekmez.',
                              tip('Gerekli soğutucu', 'Soğutucusuz denge', 'Çevrim ortalama ısı yükü'),

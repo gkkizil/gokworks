@@ -80,10 +80,10 @@ def test_force_unit_switch_relabels_cells_and_keeps_newtons(easy):
 def test_result_cards_separate_need_current_and_recommendation(easy):
     s = easy.simple; cards = s.results.cards
     assert s.results.rowCount() == 6
-    assert cards['pump'].tag.text() == 'İHTİYAÇ' and 'Mevcut pompa' in cards['pump'].lines.text()
+    assert cards['pump'].tag.text() == 'İhtiyaç' and 'Mevcut pompa' in cards['pump'].lines.text()
     assert 'Öneri (nominal seri)' in cards['pump'].lines.text()
-    assert cards['motor'].tag.text() == 'ÖNERİ' and 'İhtiyaç' in cards['motor'].lines.text()
-    assert cards['pipe'].tag.text() == 'ÖNERİ' and 'İÇ çapı' in cards['pipe'].note.text()
+    assert cards['motor'].tag.text() == 'Öneri' and 'İhtiyaç' in cards['motor'].lines.text()
+    assert cards['pipe'].tag.text() == 'Öneri' and 'İÇ çapı' in cards['pipe'].note.text()
     assert 'kullanılabilir' in cards['tank'].note.text()
     assert cards['pressure'].toolTip()          # formula help from the core presentation rows
     nominal = easy.result.cycle['displacement']['nominal'] * 1e6

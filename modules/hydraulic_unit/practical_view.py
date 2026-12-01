@@ -96,7 +96,7 @@ class CycleStrip(QWidget):
 
 
 class Metric(ResultCard):
-    """Compact KPI tile: small caps title, large value, one-line note; accent bar shows the state."""
+    """Compact KPI tile: section-style title, result-size value, one-line note; accent bar shows the state."""
 
     def __init__(self, title):
         super().__init__(title)
@@ -196,7 +196,7 @@ class PracticalView(QWidget):
         self.state = label('Ölçüleri ve hareket sürelerini girip hesaplayın.', 'muted'); output.addWidget(self.state)
         self.cycle = label('', 'muted'); output.addWidget(self.cycle)
         self.metrics = Reflow(176, 10, 4, (4, 2, 1)); self.cards = {}
-        for key, title in (('motor', 'ELEKTRİK MOTORU'), ('pump', 'YAĞ POMPASI'), ('pressure', 'ÇALIŞMA BASINCI'), ('tank', 'YAĞ TANKI')):
+        for key, title in (('motor', 'Elektrik motoru'), ('pump', 'Yağ pompası'), ('pressure', 'Çalışma basıncı'), ('tank', 'Yağ tankı')):
             card = Metric(title); self.metrics.add(card); self.cards[key] = card
         output.addWidget(self.metrics)
         self.issue_box = QVBoxLayout(); self.issue_box.setSpacing(6); output.addLayout(self.issue_box)
@@ -403,17 +403,17 @@ class PracticalView(QWidget):
         self.cycle.setText('İleri → ' + ('uçta bekle → ' if len(project.phases) == 3 else '') +
                            f'geri · toplam {show(cycle["duration"], "s")} · başlangıç konumuna döner')
         nodes = self.owner.simple.schematic.nodes
-        self.cards['motor'].fill('ÖNERİ' if project.selected_motor is None else 'MEVCUT', rows['Seçilen motor'], [],
+        self.cards['motor'].fill('Öneri' if project.selected_motor is None else 'Mevcut', rows['Seçilen motor'], [],
                                  'Etiket gücü; görev sınıfını üreticiyle doğrulayın.',
                                  'Motorun etiket gücü. Üretici görev sınıfı ayrıca doğrulanır.', nodes['motor'].state)
-        self.cards['pump'].fill('GEREKEN', rows['Maksimum gerekli debi'],
+        self.cards['pump'].fill('Gereken', rows['Maksimum gerekli debi'],
                                 ['Yağı, istediğiniz hareket süresine yetiştirecek debi.'],
                                 'Süreye yetişecek debi; basınç sınırı ayrıca karşılanmalı.',
                                 'Debi yeterli olsa da pompanın basınç sınırı ayrıca karşılanmalı.', nodes['pump'].state)
-        self.cards['pressure'].fill('GEREKEN', rows['Maksimum gerekli basınç'], [],
+        self.cards['pressure'].fill('Gereken', rows['Maksimum gerekli basınç'], [],
                                     f'Emniyet valfi: {rows["Emniyet valfi ayarı"]}',
                                     'Yükü hareket ettirmek için hattaki en yüksek basınç (hat kayıpları dahil).', nodes['relief'].state)
-        self.cards['tank'].fill('GEREKEN', rows['Gerekli kullanılabilir tank'], [],
+        self.cards['tank'].fill('Gereken', rows['Gerekli kullanılabilir tank'], [],
                                 'Kullanılabilir yağ; tankın dış hacmi değildir.',
                                 'Tankta bulunması gereken kullanılabilir yağ; tankın dış hacmi değildir.', nodes['tank'].state)
         for card in self.cards.values():card.show()
@@ -470,21 +470,21 @@ class PracticalView(QWidget):
         self.diagram.update(); self.strip.appearance = appearance; self.strip.update()
         self.schematic.appearance = appearance; self.schematic.update()
         set_style_sheet(self, f'''
-            QLabel[chip="true"] {{ border: 1px solid {c['border']}; border-radius: 11px; padding: 3px 12px; font-weight: 600; }}
+            QLabel[chip="true"] {{ border: 1px solid {c['border']}; border-radius: 3px; padding: 1px 6px; font-weight: 600; }}
             QLabel[chip="true"][role="success"] {{ border-color: {c['success']}; }}
             QLabel[chip="true"][role="warning"] {{ border-color: {c['warning']}; }}
             QLabel[chip="true"][role="error"] {{ border-color: {c['danger']}; }}
-            QLabel[stepBadge="true"] {{ background: {c['accent']}; color: {c['on_accent']}; border-radius: 13px; font-weight: 700; }}
+            QLabel[stepBadge="true"] {{ background: {c['selected']}; color: {c['text']}; border-radius: 3px; font-weight: 600; }}
             QLabel[fieldTitle="true"] {{ font-weight: 600; }}
             QLabel[hint="true"] {{ font-size: 11px; }}
-            QFrame[unitField="true"] {{ background: {c['input']}; border: 1px solid {c['border']}; border-radius: 6px; }}
+            QFrame[unitField="true"] {{ background: {c['input']}; border: 1px solid {c['border']}; border-radius: 3px; }}
             QFrame[unitField="true"]:hover {{ border-color: {c['border_strong']}; }}
-            QLineEdit[inUnitField="true"] {{ background: transparent; border: none; font-size: 15px; font-weight: 600; padding: 0 2px 0 8px; }}
+            QLineEdit[inUnitField="true"] {{ background: transparent; border: none; padding: 0 2px 0 6px; }}
             QLineEdit[inUnitField="true"][invalid="true"] {{ color: {c['danger']}; }}
             QFrame[metric="true"] {{ border-left: 4px solid {c['border_strong']}; }}
             QFrame[metric="true"][state="success"] {{ border-left-color: {c['success']}; }}
             QFrame[metric="true"][state="warning"] {{ border-left-color: {c['warning']}; }}
             QFrame[metric="true"][state="error"] {{ border-left-color: {c['danger']}; }}
-            QLabel[kicker="true"] {{ font-size: 11px; font-weight: 700; letter-spacing: 0.6px; }}
-            QLabel[metricValue="true"] {{ font-size: 22px; font-weight: 700; }}
+            QLabel[kicker="true"] {{ font-size: 12px; font-weight: 600; }}
+            QLabel[metricValue="true"] {{ font-size: 20px; font-weight: 600; }}
         ''')
