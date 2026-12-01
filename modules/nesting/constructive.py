@@ -16,7 +16,7 @@ from shapely import affinity
 from . import ENGINE, ENGINE_VERSION
 from .layout_score import layout_score
 from .models import Placement, Result
-from .rotations import search_angles
+from .rotations import allowed_angles, search_angles
 from .validation import validate_result
 
 
@@ -49,14 +49,15 @@ def _split(free, used, checkpoint):
     return result
 
 
-def nest(project, *, deadline, initial=None, stop=None, progress=None):
+def nest(project, *, deadline, initial=None, stop=None, progress=None, cardinal_only=False):
     """Use only the caller's remaining budget; retain the best partial on cancel."""
     project.validate()
     started = time.monotonic(); digest = project.fingerprint(); o = project.options
     best = deepcopy(initial) if initial is not None else Result(
         digest,[],[p.id for p in project.parts for _ in range(p.quantity)],
         ENGINE,ENGINE_VERSION,0.,0,datetime.now(timezone.utc).isoformat())
-    validate_result(project,best,complete=False)
+    if initial is not None:
+        validate_result(project,best,complete=False)
     best_score = layout_score(project,best); attempts = 0; shapes = {}; orientations = {}
     gap = max(o.gap,o.kerf); edge = o.margin+o.kerf/2
     instances = [(p,i) for p in project.parts for i in range(1,p.quantity+1)]
@@ -67,11 +68,16 @@ def nest(project, *, deadline, initial=None, stop=None, progress=None):
         if (stop is not None and stop.is_set()) or time.monotonic() >= plan_deadline:
             raise _Ended()
 
+    def contour(part):
+        if part.id not in shapes:
+            shapes[part.id] = part.polygon
+        return shapes[part.id]
+
     def variants(part):
         if part.id not in orientations:
             checkpoint()
-            shape = part.polygon; shapes[part.id] = shape
-            angles = search_angles(part,o)
+            shape = contour(part)
+            angles = (0.,90.) if cardinal_only and allowed_angles(part,o) is None else search_angles(part,o)
             # Proposals only: leave exhaustive/free-angle work to Sparrow/NFP.
             if len(angles) > 16 and o.angles is not None:
                 selected = {min(angles,key=lambda a:abs((a-360*i/16+180)%360-180)) for i in range(16)}
@@ -79,9 +85,15 @@ def nest(project, *, deadline, initial=None, stop=None, progress=None):
             angles = angles[:16]
             padding = gap/2+part.geometry_error
             rows = []; seen = set()
+            left,bottom,right,top = shape.bounds
             for angle in angles:
                 checkpoint()
-                a,b,c,d = affinity.rotate(shape,angle,origin=(0,0)).bounds
+                if angle==0.:
+                    a,b,c,d = left,bottom,right,top
+                elif angle==90.:
+                    a,b,c,d = -top,left,-bottom,right
+                else:
+                    a,b,c,d = affinity.rotate(shape,angle,origin=(0,0)).bounds
                 key = (round(c-a,9),round(d-b,9))
                 if key in seen: continue
                 seen.add(key)
@@ -138,8 +150,7 @@ def nest(project, *, deadline, initial=None, stop=None, progress=None):
             for part,_ in waiting:
                 if part.id in metrics: continue
                 checkpoint()
-                if part.id not in shapes: variants(part)
-                a,b,c,d = shapes[part.id].bounds
+                a,b,c,d = contour(part).bounds
                 metrics[part.id] = ((c-a)*(d-b),max(c-a,d-b),min(c-a,d-b),0. if extend else rng.random())
             def rank(item):
                 area,long,short,noise = metrics[item[0].id]

@@ -359,6 +359,9 @@ class _Search:
             if not placements:
                 return None
             part_ids = {part.id for part in self.parts}
+            previous = [p for p in incumbent.placements if p.part_id in part_ids]
+            if len(placements)<len(previous) or placements==previous:
+                return None
             unplaced = [key for key in incumbent.unplaced if key not in part_ids]
             unplaced.extend(part.id for part in self.parts for _ in range(part.quantity-counts[part.id]))
             combined = replace(incumbent,placements=[p for p in incumbent.placements if p.part_id not in part_ids]+placements,
