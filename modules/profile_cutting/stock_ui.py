@@ -411,7 +411,7 @@ class InventoryTab(QWidget):
             ('Minimum stok', f'{p.min_level} {p.min_unit}' if p.min_level else ''),
             ('Min. artık', f'{length_mm(p.min_offcut)} mm' if p.min_offcut else 'genel sınır')))
         cuts = inv.offcuts(p.id)
-        self.detail_offcuts_title.setText(f'ARTIKLAR · {len(cuts)}' if cuts else 'ARTIKLAR')
+        self.detail_offcuts_title.setText(f'Artıklar · {len(cuts)}' if cuts else 'Artıklar')
         items = [(c.number, f'{length_mm(c.length)} mm · {c.location or "—"} · {c.status}') for c in cuts[:12]]
         if len(cuts) > 12: items.append((f'… {len(cuts) - 12} daha', ''))
         self.detail_offcuts.set_items(items, 'Bu profilde artık yok.')

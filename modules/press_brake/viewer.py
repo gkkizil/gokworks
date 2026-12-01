@@ -103,10 +103,10 @@ class BendAnnotations(QWidget):
                 if kind not in labelled:
                     labelled.add(kind)
                     edge = min(points, key=lambda p: p.y()) if punch else max(points, key=lambda p: p.y())
-                    text = 'ÜST TAKIM' if punch else 'ALT TAKIM'; width = painter.fontMetrics().horizontalAdvance(text)+12
+                    text = 'Üst takım' if punch else 'Alt takım'; width = painter.fontMetrics().horizontalAdvance(text)+12
                     rect = QRectF(edge.x()-width/2, edge.y()-22 if punch else edge.y()+4, width, 18)
                     pill(painter, rect, text, QColor('#0B1626'), colour, bounds, taken); taken.append(rect)
-            end = b if b.x() >= a.x() else a; text = 'BÜKÜM EKSENİ'; width = painter.fontMetrics().horizontalAdvance(text)+12
+            end = b if b.x() >= a.x() else a; text = 'Büküm ekseni'; width = painter.fontMetrics().horizontalAdvance(text)+12
             rect = QRectF(end.x()+8, end.y()-9, width, 18)
             pill(painter, rect, text, QColor('#1B1300'), QColor(AXIS), bounds, taken); taken.append(rect)
             for hit in v.frame.hits:
@@ -114,7 +114,7 @@ class BendAnnotations(QWidget):
                 painter.drawEllipse(p, 11, 11)
                 painter.drawLine(p+QPointF(-16, 0), p+QPointF(16, 0)); painter.drawLine(p+QPointF(0, -16), p+QPointF(0, 16))
             if v.frame.hits:
-                p = project(v.frame.hits[0].location); text = '✕ ÇARPIŞMA'
+                p = project(v.frame.hits[0].location); text = '✕ Çarpışma'
                 width = painter.fontMetrics().horizontalAdvance(text)+12
                 rect = QRectF(p.x()-width-16, p.y()-30, width, 18)
                 pill(painter, rect, text, QColor('#FFFFFF'), QColor(HIT), bounds, taken); taken.append(rect)

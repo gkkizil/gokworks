@@ -108,7 +108,7 @@ class ToolCardDelegate(QStyledItemDelegate):
         painter.drawText(QRectF(text_x, y, width, 18), Qt.AlignLeft | Qt.AlignVCenter,
                          painter.fontMetrics().elidedText(card_spec(tool), Qt.ElideRight, int(width))); y += 23
         from .standard import is_generic
-        tag, tone = ('DEMO · özgün eğitim geometrisi', 'warning') if tool.demo else ('GENEL · piyasa standardı ölçü', 'success') if is_generic(tool) else ('Katalog · DXF bekleniyor', 'muted') if tool.section is None else ('DXF · kaynak profili', 'accent') if tool.catalog_url else ('DXF · kullanıcı kesiti', 'accent')
+        tag, tone = ('Demo · özgün eğitim geometrisi', 'warning') if tool.demo else ('Genel · piyasa standardı ölçü', 'success') if is_generic(tool) else ('Katalog · DXF bekleniyor', 'muted') if tool.section is None else ('DXF · kaynak profili', 'accent') if tool.catalog_url else ('DXF · kullanıcı kesiti', 'accent')
         painter.setFont(small); tag = painter.fontMetrics().elidedText(tag, Qt.ElideRight, int(width)-12)
         pill = QRectF(text_x, y, min(width, painter.fontMetrics().horizontalAdvance(tag)+14), 18)
         painter.setPen(QPen(QColor(c[tone]), 1)); painter.setBrush(Qt.NoBrush); painter.drawRoundedRect(pill, 9, 9)
@@ -251,7 +251,7 @@ class ToolPicker(QDialog):
     def card_text(self, item, tool):
         measure = f'Uç {tool.tip_angle if tool.tip_angle is not None else "?"}° · R {tool.tip_radius if tool.tip_radius is not None else "?"}' if tool.kind == 'punch' else ' / '.join(f'V{c.opening:g}' for c in tool.channels) or 'V bilinmiyor'
         from .standard import is_generic
-        origin = 'DEMO · özgün geometri' if tool.demo else 'GENEL · piyasa standardı ölçü' if is_generic(tool) else 'Katalog · DXF bekleniyor' if tool.section is None else 'DXF · kaynak profili' if tool.catalog_url else 'DXF · kullanıcı kesiti'
+        origin = 'Demo · özgün geometri' if tool.demo else 'Genel · piyasa standardı ölçü' if is_generic(tool) else 'Katalog · DXF bekleniyor' if tool.section is None else 'DXF · kaynak profili' if tool.catalog_url else 'DXF · kullanıcı kesiti'
         item.setText(('★ ' if tool.id in self.favorites else '')+tool.code+'\n'+tool.maker+'\n'+measure+f'\nYükseklik {tool.height:g} mm\n'+origin)
 
     def card_sizes(self):
@@ -309,7 +309,7 @@ class ToolPicker(QDialog):
         holder = 'Tutucu kesiti mevcut' if tool.holder_section is not None and tool.holder_segments else 'Tutucu geometri/yerleşimi eksik'
         self.description.setText(f'{tool.code} · {tool.maker}\n{spec(tool)} · çalışma yüksekliği {tool.height:g} mm\n'
                                  f'Aile: {tool.family}\nMontaj referansı: {"bilinmiyor" if tool.catalog_url else tool.mount_reference}\nHat yükü: {load}\n{link}\n{holder}\n'
-                                 +('DEMO · GOKWORKS özgün eğitim geometrisi' if tool.demo else 'Kaynak: '+(tool.maker+' / '+tool.code if tool.catalog_url else tool.source))
+                                 +('Demo · GOKWORKS özgün eğitim geometrisi' if tool.demo else 'Kaynak: '+(tool.maker+' / '+tool.code if tool.catalog_url else tool.source))
                                  + ('\n'+tool.catalog_note if tool.catalog_note else '')
                                  + ('\nKaynak örnek segmentleri: '+', '.join(f'{length:g}×{count}' for length, count in tool.catalog_segments) if tool.catalog_segments else ''))
         self.source_button.setVisible(bool(tool.catalog_url))

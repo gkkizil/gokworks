@@ -18,7 +18,7 @@ from math import radians, tan
 from shapely.geometry import Polygon
 from .models import Channel, Mount, Region, Segment, Tool
 
-MAKER = 'GENEL · piyasa standardı'
+MAKER = 'Genel · piyasa standardı'
 FAMILY = 'Avrupa tipi (Promecam) · genel ölçü'
 SOURCE = 'GOKWORKS parametrik kesit · piyasa standardı ölçüler, üretici çizimi değil'
 INTERFACE = 'GENEL-AVRUPA-13'          # same string on tool and generic holder: geometrically placed, not a supplier fit

@@ -43,9 +43,9 @@ def draw_tooling(scene, recipe, result, punch_type, die_type, appearance):
              tag='tooling_empty', color=c['muted'], width=700)
         return
 
-    text(200, 27, 'ÜST BIÇAK', color=c['muted'])
+    text(200, 27, 'Üst bıçak', color=c['muted'])
     text(200, 51, punch_type, font=bold, tag='punch_type')
-    text(600, 27, 'ALT KALIP', color=c['muted'])
+    text(600, 27, 'Alt kalıp', color=c['muted'])
     text(600, 51, die_type, font=bold, tag='die_type')
     line(400, 20, 400, 322, fill=c['border'])
     line(24, 336, 776, 336, fill=c['border'])
@@ -121,7 +121,7 @@ def draw_tooling(scene, recipe, result, punch_type, die_type, appearance):
 
     # Separate bent sample: beta is the turn from a flat sheet, not the
     # included angle of the tooling. No assembled contact is implied.
-    text(35, 361, 'BÜKÜM NUMUNESİ', color=c['muted'], anchor='w')
+    text(35, 361, 'Büküm numunesi', color=c['muted'], anchor='w')
     bx, by = 400, 414
     ri = 8 + 25 * result.radius_mm / (result.radius_mm + 3)
     t = 6 + 8 * result.thickness_mm / (result.thickness_mm + 2)

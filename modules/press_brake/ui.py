@@ -326,7 +326,7 @@ class PressBrakePage(BasePage):
         p = plan.part
         fields = [p.name, p.configuration, f'{p.thickness:g} mm', p.material, f'{len(p.bends)} büküm']
         text = ' · '.join(dict.fromkeys(f for f in fields if f))
-        self.part_label.setText(('DEMO · ' if p.demo and 'DEMO' not in text else '')+text); self.part_label.setToolTip(self.part_label.text())
+        self.part_label.setText(('Demo · ' if p.demo and 'Demo' not in text else '')+text); self.part_label.setToolTip(self.part_label.text())
         self.viewer.frame = None; self.viewer.set_mesh(flat); self.show_result_badge()
         self.show_state('Açınım yüklendi. Sırayı ve takımları atayıp hareketi kontrol edin.', 'Açınım')
         self.set_status('Parça okundu; hareket kontrolü bekleniyor.'); self.refresh_actions()
@@ -377,7 +377,7 @@ class PressBrakePage(BasePage):
         step = self.plan.steps[self.bends.currentRow()]
         for widget, id in ((self.punch_button, step.punch), (self.die_button, step.die)):
             tool = self.plan.tool(id)
-            widget.setText(tool.code+'\n'+('DEMO · ' if tool.demo else '')+'Değiştir…')
+            widget.setText(tool.code+'\n'+('Demo · ' if tool.demo else '')+'Değiştir…')
             widget.setIcon(profile_icon(tool, self.context.appearance, QSize(48, 52)))
             widget.setToolTip(f'{tool.maker} / {tool.code}\nKesit kartlarından seçmek için tıklayın.')
 
@@ -628,7 +628,7 @@ class PressBrakePage(BasePage):
         self.sync_step(frame.step)
         self.viewer.set_frame(frame)
         where = f'Adım {frame.step+1}/{len(self.plan.steps)} · {PHASES[frame.phase]} · dönüş {frame.angle:.2f}°'.replace('.', ',')
-        self.show_state(where+(' · ÇARPIŞMA: '+'; '.join(' ↔ '.join(h.pair) for h in frame.hits) if frame.hits else ''),
+        self.show_state(where+(' · çarpışma: '+'; '.join(' ↔ '.join(h.pair) for h in frame.hits) if frame.hits else ''),
                         where+(' · ✕ çarpışma' if frame.hits else ''))
         if frame.hits:
             self.pause()

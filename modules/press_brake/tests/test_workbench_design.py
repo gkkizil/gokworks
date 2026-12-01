@@ -71,7 +71,7 @@ def test_scene_read_out_follows_step_phase_angle_and_result_badge(window, qtbot)
     p.slider.setValue(hit)
     hud = p.viewer.bend_annotations.hud
     assert hud.startswith('Adım 1/1 · ') and '°' in hud and 'çarpışma' in hud and p.viewer.bend_annotations.state == 'collision'
-    assert 'ÇARPIŞMA' in p.frame_label.text()
+    assert 'çarpışma:' in p.frame_label.text()
     p.direction.setCurrentIndex(1); finish(window, qtbot)           # any change: old result void, badge back to pending
     assert p.result is None and p.result_badge.text() == '○ Kontrol bekliyor' and not p.pdf_button.isEnabled()
 
