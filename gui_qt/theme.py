@@ -31,7 +31,7 @@ COLORS = {
 # Type scale (logical px; Windows applies 100/125/150 % scaling). Segoe UI on
 # Windows; Inter/DejaVu keep metrics close on the Linux test runner.
 FONT_FAMILY = '"Segoe UI", "DejaVu Sans"'
-FONT_SIZES = dict(caption=11, body=12, section=13, title=18, result=22)
+FONT_SIZES = dict(caption=11, body=12, section=12, title=15, result=20)
 
 # Spacing scale and shared metrics. Layout code should use these values
 # instead of new literals: 2, 4, 6, 8, 12, 16.
@@ -67,7 +67,7 @@ QLabel[role="error"] { color: %(danger)s; }
 QLabel[role="warning"] { color: %(warning)s; }
 QLabel[role="success"] { color: %(success)s; }
 QLabel[role="section"] { font-size: %(size_section)spx; font-weight: 600; }
-QLabel[eyebrow="true"] { font-size: 10px; letter-spacing: 1px; color: %(muted)s; padding: 4px 2px 2px 2px; }
+QLabel[eyebrow="true"] { font-size: %(size_section)spx; font-weight: 600; padding: 4px 0 2px 0; }
 QFrame[separator="true"] { background: %(border)s; border: 0; max-height: 1px; min-height: 1px; }
 
 /* ---- Panes (flat, separated by 1 px rules, no shadows) ----------------- */
@@ -84,28 +84,28 @@ QFrame#pdfSummary QLabel[pdfTone="muted"] { color: %(muted)s; }
 QLabel[pdfFormat="true"] { font-size: 10px; color: %(muted)s; }
 
 /* Profile cutting & stock workspace: stat strip, entry panel, inspector, action bar. */
-QFrame[statStrip="true"] { background: %(panel)s; border: 1px solid %(border)s; border-radius: 4px; }
+QFrame[statStrip="true"] { background: %(panel)s; border: 1px solid %(border)s; border-radius: %(panel_radius)spx; }
 QFrame[stat="true"] { background: transparent; border: 0; border-right: 1px solid %(border)s; border-radius: 0; }
 QFrame[stat="last"] { background: transparent; border: 0; border-radius: 0; }
-QLabel[statCaption="true"] { font-size: 10px; font-weight: 600; letter-spacing: 1px; color: %(muted)s; }
-QLabel[statValue="true"] { font-size: 20px; font-weight: 600; color: %(text)s; }
+QLabel[statCaption="true"] { font-size: %(size_section)spx; font-weight: 600; }
+QLabel[statValue="true"] { font-size: %(size_result)spx; font-weight: 600; color: %(text)s; }
 QLabel[statDetail="true"] { font-size: %(size_caption)spx; color: %(muted)s; }
-QFrame[pcEntry="true"] { background: %(panel)s; border: 1px solid %(border)s; border-left: 3px solid %(accent)s; border-radius: 4px; }
-QFrame[pcPanel="true"] { background: %(panel)s; border: 1px solid %(border)s; border-radius: 4px; }
-QFrame[pcBand="true"] { background: %(panel)s; border: 1px solid %(border)s; border-radius: 4px; }
-QFrame[pcActionBar="true"] { background: %(panel)s; border: 1px solid %(border)s; border-radius: 4px; }
-QLabel[pcCaption="true"] { font-size: 10px; font-weight: 600; letter-spacing: 1px; color: %(muted)s; }
+QFrame[pcEntry="true"] { background: %(panel)s; border: 1px solid %(border)s; border-left: 3px solid %(accent)s; border-radius: %(panel_radius)spx; }
+QFrame[pcPanel="true"] { background: %(panel)s; border: 1px solid %(border)s; border-radius: %(panel_radius)spx; }
+QFrame[pcBand="true"] { background: %(panel)s; border: 1px solid %(border)s; border-radius: %(panel_radius)spx; }
+QFrame[pcActionBar="true"] { background: %(panel)s; border: 1px solid %(border)s; border-radius: %(panel_radius)spx; }
+QLabel[pcCaption="true"] { font-size: %(size_section)spx; font-weight: 600; }
 QLabel[pcKey="true"] { color: %(muted)s; }
 QLabel[pcValue="true"] { color: %(text)s; font-weight: 600; }
-QLabel[pcBig="true"] { font-size: 20px; font-weight: 600; color: %(text)s; }
-QLabel[pcHeadline="true"] { font-size: 14px; font-weight: 600; color: %(text)s; }
-QLabel[pcCount="true"] { background: %(selected)s; color: %(text)s; border-radius: 8px; padding: 1px 7px;
+QLabel[pcBig="true"] { font-size: %(size_result)spx; font-weight: 600; color: %(text)s; }
+QLabel[pcHeadline="true"] { font-size: %(size_title)spx; font-weight: 600; color: %(text)s; }
+QLabel[pcCount="true"] { background: %(selected)s; color: %(text)s; border-radius: %(radius)spx; padding: 1px 6px;
     font-size: %(size_caption)spx; font-weight: 600; }
-QLabel[pcBadge="success"] { color: %(success)s; border: 1px solid %(success)s; border-radius: 9px; padding: 1px 8px; font-weight: 600; font-size: %(size_caption)spx; }
-QLabel[pcBadge="warning"] { color: %(warning)s; border: 1px solid %(warning)s; border-radius: 9px; padding: 1px 8px; font-weight: 600; font-size: %(size_caption)spx; }
-QLabel[pcBadge="danger"] { color: %(danger)s; border: 1px solid %(danger)s; border-radius: 9px; padding: 1px 8px; font-weight: 600; font-size: %(size_caption)spx; }
-QLabel[pcBadge="accent"] { color: %(accent)s; border: 1px solid %(accent)s; border-radius: 9px; padding: 1px 8px; font-weight: 600; font-size: %(size_caption)spx; }
-QLabel[pcBadge="muted"] { color: %(muted)s; border: 1px solid %(border_strong)s; border-radius: 9px; padding: 1px 8px; font-weight: 600; font-size: %(size_caption)spx; }
+QLabel[pcBadge="success"] { color: %(success)s; border: 1px solid %(success)s; border-radius: %(radius)spx; padding: 1px 6px; font-weight: 600; font-size: %(size_caption)spx; }
+QLabel[pcBadge="warning"] { color: %(warning)s; border: 1px solid %(warning)s; border-radius: %(radius)spx; padding: 1px 6px; font-weight: 600; font-size: %(size_caption)spx; }
+QLabel[pcBadge="danger"] { color: %(danger)s; border: 1px solid %(danger)s; border-radius: %(radius)spx; padding: 1px 6px; font-weight: 600; font-size: %(size_caption)spx; }
+QLabel[pcBadge="accent"] { color: %(accent)s; border: 1px solid %(accent)s; border-radius: %(radius)spx; padding: 1px 6px; font-weight: 600; font-size: %(size_caption)spx; }
+QLabel[pcBadge="muted"] { color: %(muted)s; border: 1px solid %(border_strong)s; border-radius: %(radius)spx; padding: 1px 6px; font-weight: 600; font-size: %(size_caption)spx; }
 QTabWidget#profileTabs > QTabBar::tab { padding: 7px 14px; font-weight: 600; }
 QTabWidget[segmented="true"] > QTabBar::tab { background: transparent; color: %(muted)s; border: 1px solid transparent;
     border-radius: 3px; padding: 3px 12px; margin: 0 4px 4px 0; }
@@ -144,13 +144,13 @@ QToolButton::menu-button { border: 0; width: 14px; }
 
 /* ---- Sidebar navigation ----------------------------------------------- */
 QPushButton[nav="true"] { text-align: left; background: transparent; border: 0;
-    border-left: 2px solid transparent; border-radius: 0; padding: 4px 8px; color: %(text)s; }
+    border-left: 2px solid transparent; border-radius: 0; padding: 3px 8px; color: %(text)s; }
 QPushButton[nav="true"]:hover { background: %(hover)s; }
 QPushButton[nav="true"]:checked { background: %(selected)s; color: %(text)s;
     border-left-color: %(accent)s; font-weight: 600; }
-QPushButton[nav="true"]:focus { border: 1px solid %(focus)s; border-left: 2px solid %(accent)s; padding: 3px 7px; }
+QPushButton[nav="true"]:focus { border: 1px solid %(focus)s; border-left: 2px solid %(accent)s; padding: 2px 7px; }
 QToolButton[navigationGroup="true"] { background: transparent; border: 0; border-radius: 0;
-    color: %(muted)s; font-size: 10px; font-weight: 600; letter-spacing: 1px; padding: 8px 2px 3px 2px; text-align: left; }
+    color: %(muted)s; font-size: %(size_section)spx; font-weight: 600; padding: 6px 2px 2px 2px; text-align: left; }
 QToolButton[navigationGroup="true"]:hover { color: %(text)s; }
 QToolButton[ribbonTab="true"] { background: transparent; border: 0; border-bottom: 2px solid transparent;
     border-radius: 0; padding: 5px 10px; color: %(muted)s; font-weight: 600; }
@@ -260,7 +260,7 @@ QDockWidget { color: %(muted)s; font-size: %(size_caption)spx; }
 QDockWidget::title { background: %(sidebar)s; padding: 6px 8px; border-bottom: 1px solid %(border)s; }
 QDockWidget QWidget#inspectorBody { background: %(panel)s; }
 QFrame[inspectorSection="true"] { border: 0; border-bottom: 1px solid %(border)s; border-radius: 0; }
-QToolButton[inspectorGroup="true"] { color: %(muted)s; font-size: 10px; font-weight: 600; }
+QToolButton[inspectorGroup="true"] { color: %(text)s; font-size: %(size_section)spx; font-weight: 600; }
 QMenuBar#pageMenuBar { background: transparent; border: 0; padding: 0; spacing: 2px; }
 QMenuBar#pageMenuBar::item { background: transparent; padding: 4px 10px; border-radius: 3px; color: %(text)s; }
 QMenuBar#pageMenuBar::item:selected { background: %(hover)s; }

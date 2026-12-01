@@ -16,6 +16,8 @@ WORKSPACES = (
     ('Hesaplar', ('iso_fits', 'geometric_tolerances', 'tolerance_stack', 'bolt', 'bolt_torque', 'weight', 'hydraulic_unit')),
     ('Makine Elemanları', ('gear_calculator', 'belt_drive')),
 )
+# Group keys stay stable (saved open/closed state); the sidebar shows sentence case.
+GROUP_LABELS = {'Makine Elemanları': 'Makine elemanları'}
 
 
 class NavigationGroup(QFrame):
@@ -23,7 +25,7 @@ class NavigationGroup(QFrame):
         super().__init__(parent)
         self.setObjectName('navigationGroup')
         body = QVBoxLayout(self); body.setContentsMargins(0,0,0,0); body.setSpacing(1)
-        self.toggle = QToolButton(); self.toggle.setText(title.replace('i','İ').upper())
+        self.toggle = QToolButton(); self.toggle.setText(GROUP_LABELS.get(title, title))
         self.toggle.setProperty('navigationGroup', True)
         self.toggle.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
         self.toggle.setCheckable(True); self.toggle.setChecked(True)
@@ -51,7 +53,7 @@ class ModuleBrowser(QFrame):
         self.menu_toggle = QToolButton(); self.menu_toggle.setObjectName('sidebarToggle')
         self.menu_toggle.setText('‹'); self.menu_toggle.setFixedSize(24,24)
         self.menu_toggle.clicked.connect(toggle_sidebar); brand.addWidget(self.menu_toggle); body.addLayout(brand)
-        self.caption = label('ÇALIŞMA ALANLARI','muted'); self.caption.setProperty('eyebrow',True)
+        self.caption = label('Çalışma alanları','muted'); self.caption.setProperty('eyebrow',True)
         # The workspace caption is retained for callers; the grouped list is self-explanatory.
         self.caption.setParent(self); self.caption.hide()
         self.search = QLineEdit(); self.search.setPlaceholderText('Araç bul…  Ctrl+K'); self.search.setClearButtonEnabled(True)
@@ -67,7 +69,6 @@ class ModuleBrowser(QFrame):
         if not isinstance(preferences,dict): preferences = {}
         for title, keys in WORKSPACES:
             group = NavigationGroup(title); self.groups[title] = group
-            group.toggle.setText(group.toggle.text()+'  ·  '+str(len(keys)))
             for key in keys:
                 nav = button(titles[key],lambda checked=False,key=key:navigate(key))
                 nav.setProperty('nav',True); nav.setCheckable(True); nav.setIconSize(QSize(16,16))
