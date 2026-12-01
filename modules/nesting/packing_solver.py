@@ -3,7 +3,7 @@
 from collections import Counter, defaultdict
 from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import ExitStack, contextmanager
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from functools import lru_cache
 from hashlib import file_digest, sha256
 from itertools import repeat
@@ -24,7 +24,7 @@ from shapely.geometry.polygon import orient
 
 from .geometry import polygons
 from .layout_score import layout_score
-from .models import Placement, Project
+from .models import Placement, Project, Result
 from .rotations import allowed_angles
 from .sparrow_files import filesystem_call
 from .stock_selection import minimum_stock_plan
@@ -163,12 +163,11 @@ def _request(project, parts, sheets, checkpoint=lambda:None):
     return payload, list(by_shape.values()), origins
 
 
-def _stock_request(project, parts, payload, stocks, checkpoint):
-    plan = minimum_stock_plan(project.options, parts, stocks, checkpoint)
-    if plan is None or plan.copies == tuple(spec['copies'] for spec in payload['bin_types']):
+def _stock_request(payload, stocks, copies_by_type):
+    if copies_by_type == tuple(spec['copies'] for spec in payload['bin_types']):
         return None
     bins, selected = [], []
-    for spec, group, copies in zip(payload['bin_types'], stocks, plan.copies):
+    for spec, group, copies in zip(payload['bin_types'], stocks, copies_by_type):
         if not copies:
             continue
         bins.append(dict(spec, copies=copies))
@@ -296,7 +295,9 @@ class _Search:
             data = filesystem_call(read)
             if len(data)>CERTIFICATE_LIMIT:
                 raise ValueError('PackingSolver certificate exceeds the size limit.')
-            return _placements(json.loads(data),self.parts,self.stocks,self.origins)
+            certificate = json.loads(data)
+            if certificate is not None:
+                return _placements(certificate,self.parts,self.stocks,self.origins)
         except FileNotFoundError:
             pass
         except (OSError,ValueError,KeyError,IndexError,TypeError,OverflowError,GEOSException) as error:
@@ -388,11 +389,14 @@ class _GroupPortfolio:
     future: Future | None
     finished: Event
     workers: list[_Search]
+    probe_tasks: list[Future] = field(default_factory=list)
 
     def _finish(self):
         self.finished.set()
         if self.future is not None:
             self.future.result()
+        for task in self.probe_tasks:
+            task.result()
 
     def completed_workers(self):
         return tuple(worker for worker in tuple(self.workers) if worker.process.poll() is not None)
@@ -471,13 +475,7 @@ def search(project, deadline, stop=None):
                 LOGGER.warning('PackingSolver full search could not start: %s', error)
         return None
 
-    def launch_stock_probe(name, parts, payload, stocks, origins, cap, check):
-        seconds = min(1.8, cap * .24)
-        if seconds < .9:
-            return None
-        target = _stock_request(project, parts, payload, stocks, check)
-        if target is None:
-            return None
+    def launch_stock(name, parts, target, origins, seconds):
         restricted, selected = target
         try:
             return launch(name=name,payload=restricted,parts=parts,stocks=selected,origins=origins,
@@ -486,12 +484,65 @@ def search(project, deadline, stop=None):
             LOGGER.warning('PackingSolver limited stock search could not start: %s',error)
             return None
 
-    def portfolio(groups, finished, workers, allowance):
+    def widen_stock(first, target, name, finished, workers, cap, until):
+        def check():
+            checkpoint(.8)
+            if finished.is_set() or until-time.monotonic()<.8:
+                raise InterruptedError()
+
+        try:
+            if not await_exit(first,finished):
+                return
+            check()
+            # Confirm the cheaper plan before omitting the larger plates.
+            missing = [p.id for p in project.parts for _ in range(p.quantity)]
+            empty = Result(project.fingerprint(),[],missing,'PackingSolver','',0.,0,'')
+            candidate = first.contender(empty,finished)
+            part_ids = {p.id for p in first.parts}
+            if candidate is not None and part_ids.isdisjoint(candidate.unplaced):
+                return
+            check()
+            restricted, selected = target
+            cardinal = _cardinal_request(restricted,first.parts,check) if free_angles else None
+            seconds = min(3.25, cap * .4, until-time.monotonic())
+            if seconds >= 1.:
+                worker = launch_stock(name,first.parts,(cardinal or restricted,selected),first.origins,seconds)
+                if worker is not None:
+                    workers.append(worker)
+                    await_exit(worker,finished)
+        except InterruptedError:
+            pass
+        except (OSError,ValueError,GEOSException) as error:
+            LOGGER.warning('PackingSolver larger stock search could not start: %s',error)
+
+    def launch_stock_probe(name, parts, payload, stocks, origins, cap, check, job):
+        seconds = min(1.8, cap * .24)
+        if seconds < .9:
+            return None
+        started = time.monotonic()
+        plan = minimum_stock_plan(project.options,parts,stocks,check)
+        if plan is None:
+            return None
+        target = _stock_request(payload,stocks,plan.copies)
+        if target is None:
+            return None
+        probe = launch_stock(name,parts,target,origins,seconds)
+        if probe is not None:
+            job.workers.append(probe)
+            if plan.largest_first != plan.copies:
+                wider = _stock_request(payload,stocks,plan.largest_first)
+                if wider is not None:
+                    task = probe_executor.submit(widen_stock,probe,wider,name+'-larger',
+                                                 job.finished,job.workers,cap,started+cap)
+                    job.probe_tasks.append(task)
+        return probe
+
+    def portfolio(groups, job, allowance):
         # Complete a first pass over independent stocks before spending
         # time on additional rotation searches for any one group.
         def check():
             checkpoint(.8)
-            if finished.is_set() or allowance<.8:
+            if job.finished.is_set() or allowance<.8:
                 raise InterruptedError()
 
         active_probe = None
@@ -501,14 +552,13 @@ def search(project, deadline, stop=None):
             check()
             started = time.monotonic()
             worker = launch(payload,name,parts,stocks,origins,seconds,minimum=.8,deadline_fraction=1.)
-            workers.append(worker)
-            if probe_name is not None and (active_probe is None or active_probe.process.poll() is not None):
-                active_probe = launch_stock_probe(probe_name,parts,payload,stocks,origins,seconds,check)
-                if active_probe is not None:
-                    workers.append(active_probe)
-            if not await_exit(worker,finished):
+            job.workers.append(worker)
+            if (probe_name is not None and (active_probe is None or active_probe.process.poll() is not None)
+                    and (not job.probe_tasks or job.probe_tasks[-1].done())):
+                active_probe = launch_stock_probe(probe_name,parts,payload,stocks,origins,seconds,check,job)
+            if not await_exit(worker,job.finished):
                 raise InterruptedError()
-            return min(seconds,time.monotonic()-started)
+            return worker,min(seconds,time.monotonic()-started)
 
         retry = []; rescue = []
         try:
@@ -519,12 +569,12 @@ def search(project, deadline, stop=None):
                     payload,stocks,origins = _request(project,parts,sheets,check)
                     cardinal = _cardinal_request(payload,parts,check) if free_angles else None
                     if cardinal is not None:
-                        spent = run(f'g{index}-cardinal',cardinal,parts,stocks,origins,min(2.25,cap))
-                        if project.options.seconds is None and not workers[-1].meets_group_area_bound():
+                        worker,spent = run(f'g{index}-cardinal',cardinal,parts,stocks,origins,min(2.25,cap))
+                        if project.options.seconds is None and not worker.meets_group_area_bound():
                             rescue.append((index,cardinal,parts,stocks,origins))
                         retry.append((index,payload,parts,stocks,origins))
                     else:
-                        spent = run(f'g{index}-full',payload,parts,stocks,origins,cap,probe_name=f'g{index}-stock')
+                        _,spent = run(f'g{index}-full',payload,parts,stocks,origins,cap,probe_name=f'g{index}-stock')
                     allowance -= spent
                 except InterruptedError:
                     raise
@@ -536,7 +586,8 @@ def search(project, deadline, stop=None):
                 if cap<1.5:
                     break
                 try:
-                    allowance -= run(f'g{group}-cardinal-retry',payload,parts,stocks,origins,cap)
+                    _,spent = run(f'g{group}-cardinal-retry',payload,parts,stocks,origins,cap)
+                    allowance -= spent
                 except InterruptedError:
                     raise
                 except OSError as error:
@@ -545,7 +596,8 @@ def search(project, deadline, stop=None):
                 check()
                 cap = min(allowance,max(.8,allowance/(len(retry)-index)))
                 try:
-                    allowance -= run(f'g{group}-full',payload,parts,stocks,origins,cap)
+                    _,spent = run(f'g{group}-full',payload,parts,stocks,origins,cap)
+                    allowance -= spent
                 except InterruptedError:
                     raise
                 except OSError as error:
@@ -567,13 +619,12 @@ def search(project, deadline, stop=None):
                         cap = {'Hızlı':5.,'Dengeli':15.,'Yüksek':30.}[project.options.quality]
                         options = project.options
                         free_angles = options.rotation and options.angles is None and not options.grain_locked
+                        probe_executor = resources.enter_context(ThreadPoolExecutor(max_workers=1))
                         if len(groups)>1:
-                            finished = Event()
-                            workers = []
                             executor = resources.enter_context(ThreadPoolExecutor(max_workers=1))
                             allowance = min(cap,.75*(deadline-time.monotonic()))
-                            future = executor.submit(portfolio,groups,finished,workers,allowance)
-                            job = _GroupPortfolio(future,finished,workers)
+                            job = _GroupPortfolio(None,Event(),[])
+                            job.future = executor.submit(portfolio,groups,job,allowance)
                             resources.callback(job.close)
                         else:
                             (parts,sheets), = groups
@@ -586,10 +637,10 @@ def search(project, deadline, stop=None):
                             if cardinal is None:
                                 job = launch(payload,'full',parts,stocks,origins,cap)
                                 resources.callback(_reap,job.process)
-                                probe = launch_stock_probe('stock',parts,payload,stocks,origins,allowance,checkpoint)
-                                if probe is not None:
-                                    job = _GroupPortfolio(None,Event(),[job,probe])
+                                if len(stocks)>1:
+                                    job = _GroupPortfolio(None,Event(),[job])
                                     resources.callback(job.close)
+                                    launch_stock_probe('stock',parts,payload,stocks,origins,allowance,checkpoint,job)
                             else:
                                 first = launch(cardinal,'cardinal',parts,stocks,origins,probe_cap)
                                 resources.callback(_reap,first.process)

@@ -13,9 +13,9 @@ LOCAL = ('repair', 'stock-limit', 'variable-stock', 'native-clearance', 'example
 PUBLIC = ('gardeyn0', 'gardeyn1', 'gardeyn4', 'gardeyn7')
 PUBLIC_CONTINUOUS = ('gardeyn4_c', 'gardeyn7_c')
 MIXED = 'gardeyn_mixed_c'
-MIXED_STOCK = 'gardeyn4_variable_stock'
+VARIABLE_STOCK = {'gardeyn4_variable_stock':'gardeyn4_c', 'gardeyn7_variable_stock':'gardeyn7_c'}
 REMNANT = '2d-irregular-remnant-with-void'
-EXTERNAL = (*PUBLIC, *PUBLIC_CONTINUOUS, MIXED, MIXED_STOCK, REMNANT)
+EXTERNAL = (*PUBLIC, *PUBLIC_CONTINUOUS, MIXED, *VARIABLE_STOCK, REMNANT)
 CASES = (*LOCAL, *EXTERNAL)
 
 
@@ -84,13 +84,13 @@ def measure(case, seconds, datasets):
         project.options.gap = data['options']['partGap']
         project.options.kerf = 0
     else:
-        continuous = case in (*PUBLIC_CONTINUOUS, MIXED, MIXED_STOCK)
+        continuous = case in PUBLIC_CONTINUOUS or case == MIXED or case in VARIABLE_STOCK
         if continuous:
             project.options.angles = None
         if case==MIXED:
             groups = (('gardeyn4_c','S235JR'),('gardeyn7_c','AISI 304'))
         else:
-            groups = (('gardeyn4_c' if case==MIXED_STOCK else case,'S235JR'),)
+            groups = ((VARIABLE_STOCK.get(case,case),'S235JR'),)
         project.sheets = []
         source_files = {}
         for source,material in groups:
@@ -99,7 +99,7 @@ def measure(case, seconds, datasets):
             data = json.loads(raw)
             height = min(1500., data['strip_height'])
             scale = height / data['strip_height']
-            if case==MIXED_STOCK:
+            if case in VARIABLE_STOCK:
                 project.sheets.extend(Sheet(key,key,height*ratio,height,material=material,stock=2)
                                       for key,ratio in (('small',1.3),('medium',1.6),('large',2.)))
             else:
@@ -149,7 +149,7 @@ def measure(case, seconds, datasets):
                   demand=sum(p.quantity for p in project.parts),
                   score=layout_score(project,result),elapsed=result.elapsed,timeout=result.timed_out,
                   engine_version=result.engine_version)
-    if case in (MIXED,MIXED_STOCK,'variable-stock'):
+    if case in (MIXED,'variable-stock') or case in VARIABLE_STOCK:
         sheet_keys = {(p.sheet_id,p.sheet_number) for p in result.placements}
         report['sheets_by_stock'] = dict(Counter(key for key,_ in sheet_keys))
         if source_files is not None:

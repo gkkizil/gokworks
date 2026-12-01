@@ -201,6 +201,7 @@ def check(output):
         packing_verified = False
         mixed_packing_verified = False
         variable_stock_verified = False
+        larger_stock_verified = False
         automatic_budget_verified = False
         if packing_executable() is not None:
             finite_project = new_project()
@@ -238,6 +239,20 @@ def check(output):
                 assert {(row.sheet_id,row.sheet_number) for row in limited.placements}=={
                     ('medium',1),('medium',2)}
                 variable_stock_verified = True
+            wide = new_project()
+            wide.parts = [Part.create('Long',box(0,0,70,15))]
+            wide.sheets = [Sheet('small','Small',55,55,stock=1),Sheet('large','Large',105,65,stock=1)]
+            wide.options.rotation = False
+            empty = Result(wide.fingerprint(),[],[wide.parts[0].id],'smoke','',0.,0,'')
+            with finite_search(wide,time.monotonic()+8) as finite:
+                assert finite is not None and len(finite.probe_tasks)==1
+                finite.probe_tasks[0].result(timeout=8)
+                probe = finite.workers[-1]
+                assert probe.certificate.name=='stock-larger-solution.json'
+                expanded = probe.contender(empty,None)
+                assert expanded and not expanded.unplaced and len(expanded.placements)==1
+                assert expanded.placements[0].sheet_id=='large'
+                larger_stock_verified = True
             mixed = new_project()
             mixed.parts = [Part.create('Steel',box(0,0,42,30),quantity=2),
                            Part.create('Stainless',box(0,0,37,24),'AISI 304',3,quantity=2)]
@@ -440,6 +455,7 @@ def check(output):
                       distribution=distribution, bundled_dwg_converter=bundled_dwg, packing_solver_verified=packing_verified,
                       packing_solver_mixed_verified=mixed_packing_verified,
                       packing_solver_variable_stock_verified=variable_stock_verified,
+                      packing_solver_larger_stock_verified=larger_stock_verified,
                       packing_solver_automatic_budget_verified=automatic_budget_verified,
                       external_qt_verified=external_qt,external_cad_verified=external_cad,pdf_exit_observer=observer,
                       python=platform.python_version(),platform=platform.platform(),qt_platform=app.platformName(),
