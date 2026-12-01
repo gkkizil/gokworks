@@ -280,17 +280,29 @@ def nest(project, *, stop=None, progress=None, deadline=None, allow_disconnected
             axes = [0,90] if height<=width else [90,0]
             if sheet_deadline-now<2 or abs(width-height)<1e-7:
                 axes = axes[:1]
-            for index,axis in enumerate(axes):
-                if ended() or time.monotonic()>=sheet_deadline: break
-                slice_seconds = min((sheet_deadline-time.monotonic())/(len(axes)-index),
-                                    {'Hızlı':1.,'Dengeli':4.,'Yüksek':10.}[options.quality])
+            received_snapshot = False
+            for index,axis in enumerate((*axes,axes[0])):
+                now = time.monotonic()
+                if ended() or now>=sheet_deadline: break
+                if index==len(axes):
+                    # A worker can spend its whole short slice starting up.
+                    # Retry once from the unused allowance for this plate.
+                    if received_snapshot or best is not None or sheet_deadline-now<1.5:
+                        break
+                    slice_seconds = min(3.,sheet_deadline-now)
+                    seed = options.seed
+                else:
+                    slice_seconds = min((sheet_deadline-now)/(len(axes)-index),
+                                        {'Hızlı':1.,'Dengeli':4.,'Yüksek':10.}[options.quality])
+                    seed = options.seed+index
                 request = dict(items=[dict(id=k,shape=s['shape'],demand=s['demand'],
                                angles=None if s['angles'] is None else [(a-axis)%360 for a in s['angles']]) for k,s in specs.items()],
                                height=((height if axis==0 else width)+2*clearance)*scale, separation=None,
-                               seconds=max(1,math.ceil(slice_seconds)),seed=options.seed+index)
+                               seconds=max(1,math.ceil(slice_seconds)),seed=seed)
                 rows = _run(request,min(sheet_deadline,time.monotonic()+slice_seconds+.25),stop)
                 iterations += 1
                 if rows is None: continue
+                received_snapshot = True
                 candidate = _poses(rows,specs,scale,pad,clearance,sheet,stock[sheet.id]+1,counts,axis)
                 if not candidate: continue
                 # Both strip orientations are measured in the original mm

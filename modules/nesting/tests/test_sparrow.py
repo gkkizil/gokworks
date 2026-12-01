@@ -165,6 +165,32 @@ def test_pre_cancel_returns_a_valid_unplaced_result():
 
 
 @pytest.mark.parametrize('cancel',[False,True])
+def test_missing_short_strip_snapshots_retry_only_with_time_and_no_cancellation(monkeypatch,cancel):
+    p = project(box(-1000,200,-970,220))
+    stop = Event()
+    native = sparrow._run
+    calls = []
+
+    def short_startup(request,deadline,signal):
+        calls.append((request['seed'],deadline-time.monotonic()))
+        if len(calls)<=2:
+            if cancel and len(calls)==2:
+                stop.set()
+            return None
+        return native(request,deadline,signal)
+
+    monkeypatch.setattr(sparrow,'_run',short_startup)
+    result = nest(p,stop=stop)
+    if cancel:
+        assert result.stopped and len(calls)==2 and not result.placements
+        assert validate_result(p,result,complete=False)
+    else:
+        assert validate_result(p,result)
+        assert [seed for seed,_ in calls]==[p.options.seed,p.options.seed+1,p.options.seed]
+        assert calls[2][1]>max(duration for _,duration in calls[:2])
+
+
+@pytest.mark.parametrize('cancel',[False,True])
 def test_worker_is_killed_and_reaped_on_deadline_or_cancel(monkeypatch,cancel):
     original=subprocess.Popen; children=[]
     def blocking(*args,**kwargs):
