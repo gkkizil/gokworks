@@ -18,10 +18,13 @@ def plate_strip_area(sheet, rows, bounds):
 
 def layout_score(project, result, bounds=None):
     if bounds is None:
-        source = {p.id:p.polygon for p in project.parts}; cache = {}
+        parts = {p.id:p for p in project.parts}
+        source = {}; cache = {}
         def bounds(part_id, angle):
             key = (part_id,angle)
             if key not in cache:
+                if part_id not in source:
+                    source[part_id] = parts[part_id].polygon
                 cache[key] = affinity.rotate(source[part_id],angle,origin=(0,0)).bounds
             return cache[key]
     groups = defaultdict(list)

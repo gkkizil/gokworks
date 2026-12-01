@@ -85,7 +85,7 @@ def nest(project, *, stop=None, progress=None):
             # Establish a finite stock layout before native processes compete
             # for CPU. Missing demand has priority over yield improvements.
             limit = started+min(2.5,(budget.deadline-started)*.3)
-            fallback = constructive.nest(project,deadline=limit,stop=stop,
+            fallback = constructive.nest(project,deadline=limit,stop=stop,cardinal_only=True,
                                          progress=report('Stok başlangıcı',0,8))
             iterations = fallback.iterations
         # Reserve contour refinement time even when strip optimization is difficult.

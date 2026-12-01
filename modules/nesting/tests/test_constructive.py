@@ -59,11 +59,12 @@ def test_maxrects_slots_cover_free_cells_without_occupying_either_used_rectangle
 
 
 @pytest.mark.parametrize('locked', [False,True])
-def test_only_real_allowed_angles_can_fit_a_narrow_stock(locked):
-    p = job(((60,20),)); p.options.rotation = True
+@pytest.mark.parametrize('cardinal_only', [False,True])
+def test_only_real_allowed_angles_can_fit_a_narrow_stock(locked,cardinal_only):
+    p = job(((60,20),)); p.options.rotation = True; p.options.angles = None
     p.parts[0].grain_locked = locked
     p.sheets[0].width,p.sheets[0].height = 30,70
-    result = constructive.nest(p,deadline=time.monotonic()+1)
+    result = constructive.nest(p,deadline=time.monotonic()+1,cardinal_only=cardinal_only)
     assert validate_result(p,result,complete=False)
     assert len(result.placements) == (0 if locked else 1)
     if not locked: assert result.placements[0].angle in (90.,270.)
