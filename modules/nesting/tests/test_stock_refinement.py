@@ -111,8 +111,8 @@ def test_cancel_inside_plate_assignment_search_retains_the_verified_seed(monkeyp
     original = engine.refine_stock
 
     def cancel_during_beam(project, plates, place, bounds, checkpoint, commit):
-        def stop_after_placement(part, sheet, previous, precise):
-            point = place(part, sheet, previous, precise)
+        def stop_after_placement(part,sheet,previous,precise,guard):
+            point = place(part,sheet,previous,precise,guard)
             if isinstance(previous, tuple) and point is not None:
                 stop.set()
             return point
@@ -148,7 +148,7 @@ def test_exchange_drafts_cannot_lose_displaced_instances_or_mutate_the_input(mon
     monkeypatch.setattr(stock_refinement,'time',SimpleNamespace(monotonic=lambda:clock[0]))
     def checkpoint():
         if cancelled[0]: raise InterruptedError('Caller cancelled')
-    def place(part,sheet,previous,precise):
+    def place(part,sheet,previous,precise,guard):
         if part.id==p.parts[1].id and sheet.id=='small' and not previous:
             inserted.append(part.id)
             if interruption=='cancel':cancelled[0]=True
@@ -268,7 +268,7 @@ def test_rebuilding_drops_unused_target_plates_from_stock_reservations():
     initial=seed(p,[(0,1,0,1,2,2,0),(0,2,1,1,2,2,0),(0,3,2,1,2,2,0)])
     plates=[(s,1,[r for r in initial.placements if r.sheet_id==s.id]) for s in p.sheets]
     rebuilding=False; committed=[]
-    def place(part,sheet,previous,precise):
+    def place(part,sheet,previous,precise,guard):
         nonlocal rebuilding
         if sheet.id!='a':return None
         if not previous:rebuilding=True

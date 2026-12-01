@@ -14,6 +14,7 @@ from .rotations import angle_allowed
 
 
 def refine_stock(project, plates, place, bounds, checkpoint, commit, *, pending=None):
+    """Repair plates using a placement callback that polls the supplied guard."""
     parts = {p.id:p for p in project.parts}
     metrics = {}
     beam_width, max_rows, allowance = {'Hızlı': (4, 24, .12), 'Dengeli': (8, 48, .4),
@@ -166,7 +167,7 @@ def refine_stock(project, plates, place, bounds, checkpoint, commit, *, pending=
             for i in choices:
                 sheet,number,previous = draft[i]
                 if not compatible(old,sheet): continue
-                point = place(parts[old.part_id],sheet,previous,precise)
+                point = place(parts[old.part_id],sheet,previous,precise,guard)
                 guard()
                 if point is not None:
                     x,y,angle = point
@@ -309,7 +310,7 @@ def refine_stock(project, plates, place, bounds, checkpoint, commit, *, pending=
                         equivalent_targets.add(key)
                         query = (old.part_id, key)
                         if query not in tested:
-                            tested[query] = place(parts[old.part_id], sheet, previous, False)
+                            tested[query] = place(parts[old.part_id],sheet,previous,False,guard)
                         guard()
                         point = tested[query]
                         if point is None:

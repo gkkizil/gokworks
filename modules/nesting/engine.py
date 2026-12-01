@@ -179,7 +179,9 @@ def nest(project, *, stop=None, progress=None, initial=None, budget=None, native
                           if distance else obstacle)
         return cache[key]
 
-    def candidate(part, sheet, previous, *, detailed, angle_limit=None, detail_slice=None, gaps=False):
+    def candidate(part, sheet, previous, *, detailed, angle_limit=None, detail_slice=None,
+                  gaps=False, guard=checkpoint):
+        guard()
         angles = part_angles[part.id]
         outline = remnants.get(sheet.id)
         margin = o.margin+part.geometry_error+o.kerf/2+sheet.geometry_error
@@ -193,6 +195,7 @@ def nest(project, *, stop=None, progress=None, initial=None, budget=None, native
             anchors = stock_vertices[key]
         fixed = []
         for old in previous:
+            guard()
             key = (old.part_id,old.angle,old.x,old.y)
             if key not in fixed_cache:
                 shape = affinity.translate(geometry(parts[old.part_id],old.angle),old.x,old.y)
@@ -217,7 +220,7 @@ def nest(project, *, stop=None, progress=None, initial=None, budget=None, native
         winner = None
         detail_deadline = None
         def refinement_checkpoint():
-            checkpoint()  # Cancellation/global safety limits always take precedence.
+            guard()
             if detail_deadline is not None and time.monotonic() >= detail_deadline:
                 raise RefinementYield()
         coarse = _baseline_angles(angles,angle_limit or 16) if not detailed or angle_limit else angles
@@ -230,7 +233,7 @@ def nest(project, *, stop=None, progress=None, initial=None, budget=None, native
         for precise,phase_angles,fallback in phases:
             if fallback and winner is not None: break
             for angle in phase_angles:
-                checkpoint()
+                guard()
                 g = geometry(part, angle); x0, y0, x1, y1 = g.bounds
                 left, bottom = margin-x0, margin-y0
                 right, top = sheet.width-margin-x1, sheet.height-margin-y1
@@ -238,7 +241,7 @@ def nest(project, *, stop=None, progress=None, initial=None, budget=None, native
                     continue
                 if gaps:
                     points = set(_rectangular_gap_origins((x0,y0,x1,y1),
-                                 (left,bottom,right,top),fixed,checkpoint))
+                                 (left,bottom,right,top),fixed,guard))
                 else:
                     points = {(left,bottom),(right,bottom),(left,top),(right,top)}
                 if anchors:
@@ -247,7 +250,7 @@ def nest(project, *, stop=None, progress=None, initial=None, budget=None, native
                     edge_y = {y-b for _,y in anchors for b in (y0,y1)}
                 usable_holes = []
                 for hole,distance in holes:
-                    checkpoint()
+                    guard()
                     a,b,c,d = hole.bounds
                     clearance = distance+2e-6 if distance else 0
                     low_x,high_x = a+clearance-x0,c-clearance-x1
@@ -263,7 +266,7 @@ def nest(project, *, stop=None, progress=None, initial=None, budget=None, native
                     # These are only proposals: the curved/concave material and
                     # every other part are still checked below at full precision.
                     for _,neighbor,gap,neighbor_bounds,_ in fixed:
-                        checkpoint()
+                        guard()
                         u,v,w,z = neighbor_bounds
                         if w<a or u>c or z<b or v>d:
                             continue
@@ -334,7 +337,7 @@ def nest(project, *, stop=None, progress=None, initial=None, budget=None, native
                 for want_hole in ((True,False) if usable_holes else (False,)):
                     found = False
                     for x,y in ordered:
-                        checkpoint()
+                        guard()
                         if not (left-1e-7<=x<=right+1e-7 and bottom-1e-7<=y<=top+1e-7):
                             continue
                         translated = affinity.translate(g,x,y)
@@ -376,10 +379,10 @@ def nest(project, *, stop=None, progress=None, initial=None, budget=None, native
                 progress(budget.percent(time.monotonic()),
                          f'Stok iyileştirildi · {len(plates)} plaka · {len(draft.placements)} parça')
 
-    def place(part,sheet,rows,precise):
-        point = candidate(part,sheet,rows,detailed=False)
+    def place(part,sheet,rows,precise,guard):
+        point = candidate(part,sheet,rows,detailed=False,guard=guard)
         if point is None and precise and rows:
-            point = candidate(part,sheet,rows,detailed=True,angle_limit=16,
+            point = candidate(part,sheet,rows,detailed=True,angle_limit=16,guard=guard,
                               detail_slice={'Hızlı':.05,'Dengeli':.2,'Yüksek':.6}[o.quality])
         return point[1:] if point is not None else None
 
