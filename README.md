@@ -65,15 +65,15 @@ olmadan da çalışır.
 `GOKWORKS.exe`'yi indirip çift tıklayın. Son başarılı CI paketinin kaydı:
 
 <!-- windows-release:start -->
-**Son başarılı Windows EXE:** [GOKWORKS.exe indir](https://github.com/gkkizil/gokworks/releases/download/windows-onefile-46616330010-1/GOKWORKS.exe)
+**Son başarılı Windows EXE · Sürüm 1.0:** [GOKWORKS.exe indir](https://github.com/gkkizil/gokworks/releases/download/windows-onefile-46857709965-1/GOKWORKS.exe)
 
 **GOKWORKS.exe** tek başına çalışır; yanında klasör gerekmez. Windows 10/11 x64; Python kurulumu gerekmez.
 
-Uygulama kodu: `ec1c59b` · [Derleme kaydı](https://github.com/gkkizil/gokworks/actions/runs/46616330010) · [Paket bilgisi ve SHA256](packaging/latest-windows.json)
+Uygulama kodu: `ec1c59b` · [Derleme kaydı](https://github.com/gkkizil/gokworks/actions/runs/46857709965) · [Paket bilgisi ve SHA256](packaging/latest-windows.json)
 
-Derleme no: `46616330010` · Derlenen commit: `386c670` (uygulama koduna yalnız derleme isteği eklenmiş hali) · Paketteki araç sayısı: 23 · EXE doğrulaması: yalnız paket açılış kontrolü (regresyon test paketi bu EXE üzerinde çalıştırılmadı)
+Derleme no: `46857709965` · Derlenen commit: `c3349ac` (uygulama koduna yalnız derleme isteği eklenmiş hali) · Paketteki araç sayısı: 23 · EXE doğrulaması: yalnız paket açılış kontrolü (regresyon test paketi bu EXE üzerinde çalıştırılmadı)
 
-SHA256: `9ace1f0a079d5464c55fcd7fcbf85c6f38b35bdcd4562eef39247fdf06235ae8`
+SHA256: `7ec002b0991a81d32f134cbe6f4665179335ce79ce14f567ea793cdbdd9b471c`
 
 EXE, yukarıdaki uygulama kodundan derlenmiştir; kaynak koddaki daha yeni değişiklikleri içermez. Yeni EXE yalnız derlemesi ve açılış kontrolü başarılı olunca bu bağlantının yerini alır.
 <!-- windows-release:end -->
