@@ -3,7 +3,7 @@
 import math
 
 from PySide6.QtCore import Qt, QRectF, Signal, QLineF
-from PySide6.QtGui import QPainter, QPen, QColor, QFont, QTransform, QBrush
+from PySide6.QtGui import QPainter, QPen, QColor, QFont, QTransform, QBrush, QKeySequence
 from PySide6.QtWidgets import (QApplication, QDialog, QVBoxLayout, QDialogButtonBox, QGraphicsView, QGraphicsScene, QSizePolicy, QGraphicsItem)
 
 from gui_qt.components import ValueForm, label, scroll
@@ -94,6 +94,10 @@ class Editor(QDialog):
 class NestingCanvas(QGraphicsView):
     # An empty ID means the user clicked the sheet/background to clear selection.
     partActivated = Signal(str)
+    copySelected = Signal(object)
+    copyMoved = Signal(object,float,float)
+    copyLocation = Signal(float,float)
+    copyCommand = Signal(str)
 
     def __init__(self):
         super().__init__()
@@ -113,6 +117,8 @@ class NestingCanvas(QGraphicsView):
         self.label_geometry = []
         self.show_labels = True; self.part_labels = []
         self.part_items = {}; self.part_styles = {}; self.selected_part_ids = set()
+        self.copy_items = {}; self.manual = False; self.placing = False; self.selected_copy = None
+        self._copy_press = None; self._copy_ghost = None
         self.content_rect = None; self.content_margin = 8
         self._click_position = None; self._click_part_id = ''; self._dragged = False
         self.setAccessibleName('Sac üzerinde parça yerleşimi')
@@ -127,6 +133,7 @@ class NestingCanvas(QGraphicsView):
         self.part_labels = []
         self.label_geometry = []
         self.part_items = {}; self.part_styles = {}
+        self.copy_items = {}; self._copy_press = None; self._copy_ghost = None
         self.content_rect = None; self.content_margin = 8
         self.scene().clear()
 
@@ -206,11 +213,12 @@ class NestingCanvas(QGraphicsView):
         self.scene().setSceneRect(self.content_rect)
         self.fit()
 
-    def _show_mark(self, part, mark, tooltip):
+    def _show_mark(self, part, mark, tooltip, instance=None):
         pen = QPen(QColor(COLORS['dark' if self.theme == 'dark' else 'light']['warning']),1.2)
         pen.setCosmetic(True)
         item = self.scene().addPath(marking_path(mark.strokes),pen)
         item.setData(0,part.id); item.setZValue(2)
+        item.setData(1,instance)
         item.setToolTip(f'{tooltip}\nMarkalama: {mark.text}')
 
     def render_part(self,project,part):
@@ -237,11 +245,13 @@ class NestingCanvas(QGraphicsView):
         self.content_rect = bounds; self.content_margin = size.boundingRect().height()+14
         self.scene().setSceneRect(bounds); self.fit(); self._apply_selection()
 
-    def render(self, project, result, key):
+    def render(self, project, result, key, *, keep_view=False):
+        view_center = (self.mapToScene(self.viewport().rect().center())
+                       if keep_view and not self.auto_fit and self.key==key else None)
         self.project, self.result, self.key = project, result, key
         self.mode = 'layout'
         self._clear_scene()
-        if result is None or key is None:
+        if key is None:
             return self.empty()
         self.empty_label.hide()
         colors = self._colors()
@@ -250,13 +260,15 @@ class NestingCanvas(QGraphicsView):
                        for index,part in enumerate(project.parts)}
         font = QFont(self.font()); font.setPixelSize(11)
         marks = {}
-        for p in result.placements:
+        for p in result.placements if result is not None else ():
             if (p.sheet_id, p.sheet_number) != key:
                 continue
             part,fill,outline,area = part_lookup[p.part_id]; g = placed(part, p)
             pen = QPen(outline,1); pen.setCosmetic(True)
             item = self.scene().addPath(painter_path(g), pen, fill)
             item.setData(0,part.id)
+            item.setData(1,p.instance)
+            self.copy_items[part.id,p.instance] = item
             self.part_items.setdefault(part.id,[]).append(item); self.part_styles[part.id] = (pen,QBrush(fill))
             item.setToolTip(f'{part.code} #{p.instance}\n{area:,.2f} mm² · {part.thickness:g} mm\n'
                             f'X={p.x:.3f}; Y={p.y:.3f}; {p.angle:g}°')
@@ -266,13 +278,14 @@ class NestingCanvas(QGraphicsView):
                 item.setToolTip(f'{item.toolTip()}\n{error}')
             else:
                 if mark is not None:
-                    self._show_mark(part,mark,item.toolTip())
+                    self._show_mark(part,mark,item.toolTip(),p.instance)
                     continue
             # Keep long file names out of neighbouring parts. The full code
             # and instance remain available on hover, including with names off.
             caption = part.code if len(part.code) <= 18 else part.code[:15]+'…'
             text = self.scene().addSimpleText(caption)
             text.setData(0,part.id); text.setZValue(2)
+            text.setData(1,p.instance)
             text.setFont(font)
             text.setFlag(QGraphicsItem.ItemIgnoresTransformations)
             text.setBrush(QColor(colors['text'])); center = g.representative_point()
@@ -280,7 +293,20 @@ class NestingCanvas(QGraphicsView):
             text.setToolTip(item.toolTip())
             text.setVisible(self.show_labels); self.part_labels.append(text)
         self._apply_selection()
-        self.scene().setSceneRect(self.content_rect); self.fit()
+        if view_center is None:
+            self.scene().setSceneRect(self.content_rect); self.fit()
+        else:
+            self.centerOn(view_center); self.update_labels()
+
+    def set_manual(self, enabled, selected=None, *, placing=False):
+        self.manual, self.selected_copy, self.placing = enabled,selected,placing
+        if placing:
+            self.viewport().setCursor(Qt.CrossCursor)
+        else:
+            self.viewport().unsetCursor()
+        if not enabled:
+            self._cancel_copy_drag()
+        self._apply_selection()
 
     def set_selected_parts(self, ids):
         """Highlight every placement of these IDs without rebuilding the scene."""
@@ -292,9 +318,10 @@ class NestingCanvas(QGraphicsView):
         selected = QPen(QColor(colors['accent']),3); selected.setCosmetic(True)
         highlight = QColor(colors['accent']); highlight.setAlpha(90)
         for part_id,items in self.part_items.items():
-            active = part_id in self.selected_part_ids
             normal, brush = self.part_styles.get(part_id,(QPen(QColor(colors['muted'])),QBrush()))
             for item in items:
+                active = ((part_id,item.data(1))==self.selected_copy if self.manual
+                          else part_id in self.selected_part_ids)
                 item.setPen(selected if active else normal)
                 item.setBrush(QBrush(highlight) if active else brush)
                 item.setZValue(1 if active else 0)
@@ -355,15 +382,58 @@ class NestingCanvas(QGraphicsView):
             item = self.itemAt(self._click_position)
             self._click_part_id = str(item.data(0) or '') if item is not None else ''
             self._dragged = False
+            if self.manual:
+                self.setFocus(Qt.MouseFocusReason)
+                if self.placing:
+                    self._click_position = None
+                    position = self.mapToScene(event.position().toPoint())
+                    self.copyLocation.emit(position.x(),-position.y())
+                    event.accept()
+                    return
+                if item is not None and item.data(1) is not None:
+                    key = (self._click_part_id,item.data(1))
+                    self._copy_press = (key,self._click_position)
+                    self._click_position = None
+                    self.copySelected.emit(key)
+                    event.accept()
+                    return
         super().mousePressEvent(event)
 
+    def _cancel_copy_drag(self):
+        self._copy_press = None
+        if self._copy_ghost is not None:
+            self.scene().removeItem(self._copy_ghost)
+            self._copy_ghost = None
+
     def mouseMoveEvent(self, event):
+        if self._copy_press is not None:
+            key,start = self._copy_press
+            point = event.position().toPoint()
+            if (point-start).manhattanLength()>=QApplication.startDragDistance() or self._copy_ghost is not None:
+                if self._copy_ghost is None:
+                    color = QColor(self._colors()['accent']); color.setAlpha(100)
+                    pen = QPen(QColor(self._colors()['accent']),2,Qt.DashLine); pen.setCosmetic(True)
+                    self._copy_ghost = self.scene().addPath(self.copy_items[key].path(),pen,QBrush(color))
+                    self._copy_ghost.setZValue(3)
+                self._copy_ghost.setPos(self.mapToScene(point)-self.mapToScene(start))
+            event.accept()
+            return
         if self._click_position is not None:
             distance = (event.position().toPoint()-self._click_position).manhattanLength()
             self._dragged |= distance >= QApplication.startDragDistance()
         super().mouseMoveEvent(event)
 
     def mouseReleaseEvent(self, event):
+        if event.button()==Qt.LeftButton and self._copy_press is not None:
+            key,start = self._copy_press
+            point = event.position().toPoint()
+            moved = (point-start).manhattanLength()>=QApplication.startDragDistance()
+            delta = self.mapToScene(point)-self.mapToScene(start)
+            self._cancel_copy_drag()
+            if moved:
+                self.copyMoved.emit(key,delta.x(),-delta.y())
+            event.accept()
+            return
         activated = None
         if event.button() == Qt.LeftButton and self._click_position is not None:
             distance = (event.position().toPoint()-self._click_position).manhattanLength()
@@ -372,7 +442,10 @@ class NestingCanvas(QGraphicsView):
             self._click_position = None
         super().mouseReleaseEvent(event)
         if activated is not None:
-            self.partActivated.emit(activated)
+            if self.manual:
+                self.copySelected.emit(None)
+            else:
+                self.partActivated.emit(activated)
             event.accept()
 
     def wheelEvent(self, event):
@@ -381,6 +454,20 @@ class NestingCanvas(QGraphicsView):
         event.accept()
 
     def keyPressEvent(self,event):
+        if self.manual:
+            if event.matches(QKeySequence.Undo) or event.matches(QKeySequence.Redo):
+                self.copyCommand.emit('undo' if event.matches(QKeySequence.Undo) else 'redo')
+                event.accept()
+                return
+            shortcuts = {Qt.Key_P:'add',Qt.Key_R:'rotate',Qt.Key_Delete:'remove',Qt.Key_Escape:'cancel',
+                         Qt.Key_Left:'left',Qt.Key_Right:'right',Qt.Key_Up:'up',Qt.Key_Down:'down'}
+            command = shortcuts.get(event.key())
+            if command is not None:
+                if command=='cancel': self._cancel_copy_drag()
+                if command in ('left','right','up','down') and event.modifiers()&Qt.ShiftModifier:
+                    command += '10'
+                self.copyCommand.emit(command); event.accept()
+                return
         if event.key() in (Qt.Key_Plus,Qt.Key_Equal): self.zoom(1.25); event.accept()
         elif event.key()==Qt.Key_Minus: self.zoom(.8); event.accept()
         elif event.key()==Qt.Key_Home: self.fit(); event.accept()

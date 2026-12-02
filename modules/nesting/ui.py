@@ -20,6 +20,7 @@ from modules.nesting.materials import new_project, SIZES
 from modules.nesting.models import Marking, Material, Sheet, Options, Operations, uid, number, integer
 from modules.nesting.geometry import polygons
 from modules.nesting.accounting import mass, calculate
+from .manual_ui import ManualLayout
 from .workspace_models import PartTreeModel, PartTree, PartQuantityDelegate, SheetTreeModel, configure_sheet_tree
 from .design import apply_design, plate_tabs_style, PANEL_WIDTH, PROPERTIES_WIDTH, CONTROL_HEIGHT, SPACING
 
@@ -225,6 +226,9 @@ class NestingPage(BasePage):
         tools = QWidget(); tool_layout = QHBoxLayout(tools)
         tool_layout.setContentsMargins(0,0,0,0); tool_layout.setSpacing(2)
         tool_layout.addWidget(self.parts_toggle)
+        self.manual_button = button('Elle',flat=True); tool_layout.addWidget(self.manual_button)
+        self.manual_button.setAccessibleName('Elle yerleşim')
+        self.manual_button.setToolTip('Elle yerleşimi aç veya kapat')
         self.fit_button = button('Sığdır', self.canvas.fit, flat=True); tool_layout.addWidget(self.fit_button)
         self.fit_button.setToolTip('Bütün plakayı göster (Home)')
         self.labels_toggle = QCheckBox('Adlar'); self.labels_toggle.setChecked(True)
@@ -312,6 +316,8 @@ class NestingPage(BasePage):
         folder_action=action(files,'Klasör ve alt klasörlerden ekle…',self.import_folder_dialog,'folder')
         self.controls.append(folder_action)
         edit = self.command_menus['DÜZENLE']
+        self.sketch_action = action(edit,'Parça çiz…',self.draw_part)
+        self.controls.append(self.sketch_action)
         self.edit_action = action(edit,'Seçili parçayı düzenle…',self.edit_part)
         self.marking_action = action(edit,'Seçili parçalara markalama…',self.edit_marking)
         self.remove_action = action(edit,'Seçili parçaları kaldır',self.remove_part)
@@ -323,6 +329,9 @@ class NestingPage(BasePage):
         self.nest_action = action(placement,'Otomatik yerleştir',self.start_nest,'play')
         self.stop_action = action(placement,'İşlemi durdur',self.jobs.cancel,'stop')
         self.stop_action.triggered.connect(self.cancel_folder_import)
+        placement.addSeparator()
+        self.manual = ManualLayout(self,placement,self.manual_button)
+        placement.addSeparator()
         placement.addAction(self.verify_button)
         action(placement,'Yerleşim ve maliyet ayarları…',self.show_settings)
         view = self.command_menus['GÖRÜNÜM']
@@ -400,18 +409,29 @@ class NestingPage(BasePage):
             self.activate_sheet_key((row['id'],row['number']))
 
     def activate_sheet_key(self,key):
+        if self.manual.active:
+            return self.manual.switch_plate(key)
         index = next((i for i in range(self.sheet_tabs.count()) if self.sheet_tabs.tabData(i)==key),-1)
         if index >= 0:
             self.preview_target = None
             self.sheet_tabs.setCurrentIndex(index); self.render_sheet()
 
     def activate_plate(self,*args):
+        if hasattr(self,'manual') and self.manual.active:
+            key = self.selected_sheet_key()
+            if key is not None:
+                self.manual.switch_plate(key)
+            return
         self.preview_target = None; self.render_sheet()
 
     def select_browser_sheet(self,index,*args):
         if self._syncing_sheet or not index.isValid(): return
         data = index.data(Qt.UserRole)
         if not data: return
+        if self.manual.active:
+            if data['kind']=='plate': self.manual.switch_plate(data['key'])
+            else: self.manual.select_stock(data['id'])
+            return
         if data['kind']=='plate': self.activate_sheet_key(data['key'])
         else:
             key = next(((s['id'],s['number']) for s in self.sheet_totals if s['id']==data['id']),None)
@@ -448,7 +468,9 @@ class NestingPage(BasePage):
         if not hasattr(self,'module_status'): return
         pieces = sum(p.quantity for p in self.project.parts)
         text = f'{len(self.project.parts)} parça tipi · {pieces} adet'
-        if self.result and self.totals and self.canvas.mode=='layout':
+        if hasattr(self,'manual') and self.manual.active:
+            text += f' · Elle yerleşim · Levha {self.manual.key[1]}'
+        elif self.result and self.totals and self.canvas.mode=='layout':
             index = self.sheet_tabs.currentIndex()
             text += f' · {index+1}/{len(self.sheet_totals)} plaka · %{fmt(self.totals["efficiency"],1)}'
         elif self.canvas.mode in ('stock','part'):
@@ -511,6 +533,8 @@ class NestingPage(BasePage):
         if not hasattr(self,'canvas') or self._refreshing or self.part_table._restoring: return
         ids = self.selected_part_ids()
         self.canvas.set_selected_parts(ids)
+        if hasattr(self,'manual') and self.manual.active:
+            return
         if self.result is None:
             self.preview_target = ('part',next(iter(ids))) if len(ids)==1 else None
             self.render_sheet()
@@ -528,7 +552,7 @@ class NestingPage(BasePage):
 
     def select_canvas_part(self, part_id):
         if not part_id: return self.part_table.clearSelection()
-        self.parts_toggle.setChecked(True)
+        if not self.manual.active: self.parts_toggle.setChecked(True)
         # A click on the drawing should still find a row hidden by the search.
         index = self.part_tree_model.index_for_id(part_id)
         if not index.isValid():
@@ -546,6 +570,8 @@ class NestingPage(BasePage):
             self.edit_action.setEnabled(not self.busy and count==1)
             self.marking_action.setEnabled(not self.busy and bool(self.selected_part_ids()))
             self.remove_action.setEnabled(not self.busy and count>0)
+        if hasattr(self,'manual'):
+            self.manual.update_controls()
 
     def selected(self, table):
         data = table.currentIndex().data(Qt.UserRole) if table.currentIndex().isValid() else None
@@ -571,6 +597,7 @@ class NestingPage(BasePage):
 
     def invalidate(self, *, preserve_price_candidate=False):
         if self.loading: return
+        if hasattr(self,'manual'): self.manual.reset()
         if not preserve_price_candidate:
             self.price_candidate = None; self.price_timer.stop()
         had_result = self.result is not None
@@ -644,7 +671,7 @@ class NestingPage(BasePage):
             self.nest_action.setEnabled(self.nest_button.isEnabled()); self.stop_action.setEnabled(self.busy)
             self.results_action.setEnabled(ready)
         self.stop_button.setVisible(self.busy)
-        self.sheet_tabs.setEnabled(bool(self.sheet_totals))
+        self.sheet_tabs.setEnabled(bool(self.sheet_totals) or self.manual.active)
         self.import_report_button.setVisible(bool(self.imports))
         self.update_part_actions()
 
@@ -686,7 +713,7 @@ class NestingPage(BasePage):
         # Typed options/costs are part of the project file; read them without changing the project.
         kept = self.project.options, self.project.operations
         try:
-            self.read_parameters()
+            self.read_parameters(preserve_duration=True)
             project = self.project.to_data()
         finally:
             self.project.options, self.project.operations = kept
@@ -700,7 +727,7 @@ class NestingPage(BasePage):
         from modules.nesting.storage import save_project
         kept = self.project.options, self.project.operations
         try:
-            try: self.read_parameters()
+            try: self.read_parameters(preserve_duration=True)
             except ValueError: pass         # keep the last valid options; parts and stock are the work
             save_project(self.project, path, self.result, overwrite=True, imports=self.imports)
         finally:
@@ -719,6 +746,7 @@ class NestingPage(BasePage):
         self.guard_unsaved('Yeni projeye geçmeden', self._new_project)
 
     def _new_project(self):
+        self.manual.reset()
         self.project = self.fresh_stock_project(); self.result = None; self.imports = []; self.sync_forms(); self.refresh(); self.invalidate()
         self.search.clear(); self.parts_toggle.setChecked(True)
         self.settings_dialog.reject()
@@ -810,7 +838,7 @@ class NestingPage(BasePage):
         f.changed.connect(lambda:self.parameters_changed()); c.changed.connect(lambda:self.cost_changed())
         layout.addStretch(); return widget
 
-    def read_parameters(self):
+    def read_parameters(self, *, preserve_duration=False):
         f = self.form
         step = f.value('angle_step').strip()
         if f.value('rotation_mode') == 'Serbest':
@@ -828,10 +856,12 @@ class NestingPage(BasePage):
         o = Options(**{k:number(f.value(k),titles[k]) for k in titles},
                     rotation=f.value('rotation'), angles=angles, grain_locked=f.value('grain_locked'),
                     quality=f.value('quality'),seed=integer(f.value('seed'),'Deneme sırası kodu',minimum=0,maximum=2**32-1),
+                    seconds=self.project.options.seconds if preserve_duration else None,
                     engine=self.project.options.engine)
         operations = Operations(**{key:number(self.cost_form.value(key),self.cost_form.form.labelForField(self.cost_form.fields[key]).text())
                                    for key in asdict(self.project.operations)})
-        self.project.options = o; self.project.operations = operations
+        if o!=self.project.options: self.project.options = o
+        if operations!=self.project.operations: self.project.operations = operations
 
     def parameters_changed(self):
         if not self.loading: self.invalidate()
@@ -1009,6 +1039,44 @@ class NestingPage(BasePage):
         if index.column() == 1 and (index.data(Qt.UserRole) or {}).get('kind') == 'part':
             return  # Native delegate edits the quantity in this cell.
         self.edit_part()
+
+    def draw_part(self):
+        if not self.can_start(): return
+        from .manual_layout import layout
+        from .remnants import cut_key
+        from .sketch_ui import SketchDialog
+
+        if self.result and self.stock_library.has_cut(cut_key(self.result)):
+            return self.set_status('Bu plan stoğa işlendi. Çizdiğiniz parçayı yeni bir plana ekleyin.',True)
+        key = self.manual.key if self.manual.active else self.selected_sheet_key()
+        stock = self.preview_target[1] if self.preview_target and self.preview_target[0]=='stock' else None
+        sheet_id = key[0] if key else stock
+        sheet = next((item for item in self.project.sheets if item.id==sheet_id),next(iter(self.project.sheets),None))
+        dialog = SketchDialog(self,self.project,sheet)
+        try:
+            if dialog.exec()!=QDialog.Accepted:
+                return
+            part = dialog.part
+            project = replace(self.project,parts=[*self.project.parts,part])
+            project.validate(require_work=False)
+            result = layout(project,self.result.placements) if self.result is not None else None
+            totals = calculate(project,result,complete=False) if result is not None else None
+        except ValueError as error:
+            return self.set_status(str(error),True)
+        finally:
+            dialog.deleteLater()
+        self.project = project
+        self.manual.past.clear(); self.manual.future.clear()
+        self.manual.signature = project.fingerprint()
+        self.manual.placing = None
+        self.refresh()
+        if result is not None:
+            self.preferred_sheet = key
+            self.show_result(result,totals)
+        elif self.manual.active:
+            self.render_sheet()
+        self.select_canvas_part(part.id)
+        self.set_status(f'{part.code} · çizimden yeni parça eklendi.')
 
     def set_part_quantity(self, part_id, value):
         if not self.can_start(): return False
@@ -1342,11 +1410,15 @@ class NestingPage(BasePage):
         self.adjust_result_visibility()
         if hasattr(self,'inspector'): self.inspector.refresh_part()
         if result.unplaced:
+            if self.manual.active:
+                return self.set_status(f'{len(result.unplaced)} kopya yerleştirilmeyi bekliyor.')
             codes = sorted({self.project.part(key).code for key in result.unplaced})
             reason = ('İşlem durduruldu; yeniden yerleşim başlatabilirsiniz.' if result.stopped else
                       'Otomatik hesaplama sınırına ulaşıldı; bulunan en iyi doğrulanmış sonuç gösteriliyor. Sacı/stoku ve yerleşim koşullarını kontrol edin.' if result.timed_out else
                       'Sac ölçüsü/stoku, dönüş açıları ve yerleşim paylarını kontrol edin.')
             self.set_status(f'{len(result.unplaced)} parça yerleşmedi: '+', '.join(codes)+'. '+reason+' Üretim çıktısı kapalı.',True)
+        elif self.manual.active:
+            self.set_status(f'Elle yerleşim doğrulandı · {totals["part_count"]} parça · {totals["sheet_count"]} levha')
         else: self.set_status(f'Yerleşim doğrulandı · {totals["part_count"]} parça · {totals["sheet_count"]} levha · {result.elapsed:.1f} sn')
 
     def update_result_text(self):
@@ -1373,6 +1445,9 @@ class NestingPage(BasePage):
                                      'Sıfır bırakılan fiyat ve giderler hesaba eklenmez.')
 
     def render_sheet(self):
+        if hasattr(self,'manual') and self.manual.active:
+            self.manual.render()
+            return
         target = self.preview_target
         if target and target[0]=='part' and any(p.id==target[1] for p in self.project.parts):
             part = self.project.part(target[1]); self.canvas.render_part(self.project,part)
@@ -1526,7 +1601,7 @@ class NestingPage(BasePage):
     def save_project(self):
         if not self.can_start(): return
         if hasattr(self,'inspector') and not self.inspector.apply_sheet(): return
-        try: self.read_parameters(); self.project.validate(require_work=False)
+        try: self.read_parameters(preserve_duration=True); self.project.validate(require_work=False)
         except ValueError as error: return self.set_status(error,True)
         path,_ = QFileDialog.getSaveFileName(self,'Nesting projesini kaydet','Nesting.goknest.json','Nesting (*.goknest.json)')
         if not path: return
@@ -1590,8 +1665,11 @@ class NestingPage(BasePage):
                     self.sheet_tree.setCurrentIndex(item.index())
                 self.select_browser_sheet(item.index())
             elif kind == 'nest_project':
+                self.manual.reset()
                 self.price_candidate = None; self.price_timer.stop()
                 self.project,result,self.imports,totals = value
+                self.result = None; self.sheet_totals = []; self.totals = None
+                self.clear_sheet_tabs()
                 self.search.clear(); self.sync_forms(); self.refresh(); self.show_result(result,totals)
                 self.parts_toggle.setChecked(True)
                 if result is None: self.set_status('Proje açıldı. Otomatik yerleşim yapabilirsiniz.')

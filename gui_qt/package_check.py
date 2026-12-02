@@ -338,6 +338,38 @@ def check(output):
         assert w.pages['nesting'].sheet_tabs.tabText(0) == '1. plaka'
         assert w.pages['nesting'].canvas.key == (nesting_project.sheets[0].id,1)
         assert w.pages['nesting'].export_button.isEnabled()
+        from modules.nesting.sketch_ui import SketchDialog
+        manual_project = new_project()
+        workbench = w.pages['nesting']
+        sketch = SketchDialog(workbench,manual_project,manual_project.sheets[0])
+        try:
+            sketch.tool.setCurrentIndex(sketch.tool.findData('rectangle'))
+            sketch.accept_point(0.,0.)
+            sketch.accept_point(80.,50.)
+            sketch.tool.setCurrentIndex(sketch.tool.findData('fillet'))
+            sketch.accept_point(0.,0.)
+            sketch.tool.setCurrentIndex(sketch.tool.findData('circle'))
+            sketch.accept_point(30.,20.)
+            sketch.save_part()
+            assert sketch.part is not None, sketch.note.text()
+            manual_project.parts = [sketch.part]
+        finally:
+            sketch.deleteLater()
+        workbench.invalidate()
+        workbench.project = manual_project
+        workbench.sync_forms()
+        workbench.refresh()
+        workbench.select_canvas_part(manual_project.parts[0].id)
+        workbench.manual_button.click()
+        workbench.manual.arm_copy()
+        workbench.manual.place(90.,70.)
+        assert workbench.result and not workbench.result.unplaced and workbench.manual.active
+        workbench.manual.rotate_copy()
+        assert workbench.result.placements[0].angle==90.
+        manual_dxf, = nesting_dxf(manual_project,workbench.result,Path(folder)/'Manual-nesting-DXF')
+        curves = ezdxf.readfile(manual_dxf).modelspace()
+        assert len(curves.query('ARC[layer=="PART_OUTER"]'))==1
+        assert len(curves.query('CIRCLE[layer=="PART_INNER"]'))==1
         assert not w.pages['k_factor'].save_files.isChecked()
         from .models import TableModel, Column, FilterProxy
         model = TableModel((Column('Parça','name'),Column('Adet','quantity')))
@@ -492,6 +524,7 @@ def check(output):
                       'irregular remnant / DXF intake, void-aware stock, true area and boundary export',
                       'confirmed cut inventory / atomic stock consumption and recovered material for the next job',
                       'nesting shared parts-and-layout workspace / document plate tabs',
+                      'nesting manual placement / sketch fillet and circle / analytic DXF',
                       'live press-brake tooling profiles and dimensions',
                       'press-brake workbench / native 2 mm holed L / 120 inside to 60 turn / three phases / operator PDF / no live COM',
                       'quick bolt torque / 51.96 Nm / 25.98 kN / clipboard',
