@@ -16,6 +16,7 @@ from solidworks.connection import connect_to_solidworks
 
 DRAWING = 3
 SILENT = 1
+SAVE_REFERENCED = 4  # swSaveAsOptions_SaveReferenced: parts changed with the drawing
 PDF_DATA = 1
 ALL_SHEETS = 1
 SPECIFIED_SHEETS = 3
@@ -107,6 +108,33 @@ def _save_error(errors, warnings):
     return f'hata kodu: {errors} ({", ".join(descriptions) or "nedeni bildirilmedi"}); uyarı kodu: {warnings}'
 
 
+def _save_drawing(model):
+    """Save a drawing this export opened, with its referenced models, silently (Save3).
+
+    Opening/rebuilding a drawing for PDF often marks it (and its parts) modified; closing it
+    then shows SolidWorks' modal "Save Modified Documents" dialog and blocks the batch.
+    Only used when the user leaves "save drawings after export" on. Returns True if saved.
+    """
+    model = _late_bound(model)
+    if not read_com_value(model, 'GetSaveFlag'):
+        return False
+    if read_com_value(model, 'IsOpenedReadOnly'):
+        raise RuntimeError('teknik resim salt okunur açıldı')
+    errors, warnings = _out_integer(), _out_integer()
+    if hasattr(model, '_FlagAsMethod'):
+        model._FlagAsMethod('Save3')
+    result = model.Save3(SILENT | SAVE_REFERENCED, errors, warnings)
+    if isinstance(result, tuple) and len(result) == 3:
+        ok, error_code, warning_code = result
+    else:
+        ok, error_code, warning_code = _com_success(result), errors.value, warnings.value
+    if not ok or error_code:
+        raise RuntimeError(_save_error(error_code or 0, warning_code or 0))
+    if read_com_value(model, 'GetSaveFlag'):
+        raise RuntimeError('kayıttan sonra belge hâlâ değiştirilmiş görünüyor')
+    return True
+
+
 def _save_pdf(app, model, drawing, temporary, names, mark, stop_event):
     """Prefer SaveAs3; retry a generic failure once with explicit named sheets.
 
@@ -182,7 +210,8 @@ def _validate_pdf(path):
             raise RuntimeError("PDF dosyası eksik veya dosya sonu bulunamadı.")
 
 
-def export_one_drawing(app, drawing, destination, overwrite, *, checkpoint=None, stop_event=None):
+def export_one_drawing(app, drawing, destination, overwrite, *, checkpoint=None, stop_event=None,
+                       save_drawing=False):
     """Tüm sayfaları geçici PDF dosyasına aktar; başarılı dosyayı hedefe taşı."""
     destination = Path(destination)
     if destination.exists():
@@ -280,7 +309,17 @@ def export_one_drawing(app, drawing, destination, overwrite, *, checkpoint=None,
                 temporary.unlink(missing_ok=True)
         except OSError as error:
             notes.append(f"Geçici PDF temizlenemedi: {error}")
-        if opened_here and model is not None:
+        keep_open = False
+        if opened_here and model is not None and save_drawing:
+            try:
+                mark('save_drawing')
+                if _save_drawing(model):
+                    notes.append('Teknik resim kaydedildi.')
+            except Exception as error:
+                # A dirty document must not reach CloseDoc: it would open the modal save dialog.
+                keep_open = True
+                notes.append(f'Teknik resim kaydedilemedi ({error}); SolidWorks\'te açık bırakıldı.')
+        if opened_here and model is not None and not keep_open:
             try:
                 title = read_com_value(model, "GetTitle")
                 # Drop child interfaces while the document and COM apartment
@@ -307,7 +346,8 @@ def export_one_drawing(app, drawing, destination, overwrite, *, checkpoint=None,
 
 
 def export_drawings(source_folder, output_folder, include_subfolders,
-                    overwrite_existing, events, stop_event=None, *, checkpoint=None, drawings=None, process_id=None):
+                    overwrite_existing, events, stop_event=None, *, checkpoint=None, drawings=None, process_id=None,
+                    save_drawings=False):
     """Arayüz kuyruğuna durum, sonuç ve bitiş olayları gönder.
 
     drawings verilirse (aktif montaj taraması) klasör taranmaz; bu teknik resimler çıktı
@@ -362,7 +402,7 @@ def export_drawings(source_folder, output_folder, include_subfolders,
             target = destinations[drawing] if listed else pdf_destination(drawing, source, output)
             mark('drawing', index=index)
             events.put(("current", drawing))
-            options = {}
+            options = {'save_drawing': True} if save_drawings else {}
             if checkpoint is not None:
                 options['checkpoint'] = checkpoint
             if stop_event is not None:

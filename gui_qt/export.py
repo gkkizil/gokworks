@@ -66,6 +66,12 @@ class ExportPage(BasePage):
         self.options_form = ValueForm(self.settings, mode + '_')
         self.options_form.check('recursive', 'Alt klasörleri tara', True)
         self.options_form.check('overwrite', 'Üzerine yaz', False).setToolTip('Mevcut çıktıların üzerine yaz')
+        if pdf:
+            self.options_form.check('save_drawings', 'Teknik resmi kaydet', True).setToolTip(
+                'PDF için açılan teknik resim SolidWorks\'te değişmiş görünürse (yeniden oluşturma vb.)\n'
+                'kapatılmadan önce sessizce kaydedilir; bağlı parçalar da kaydedilir.\n'
+                'Kapalıysa SolidWorks "Değiştirilmiş belgeleri kaydet" penceresini açabilir.\n'
+                'Sizin zaten açık tuttuğunuz teknik resimlere dokunulmaz.')
         if not pdf:
             self.options_form.check('bend_lines', 'Büküm çizgilerini ekle', False)
             self.options_form.check('group_by_thickness', 'Kalınlığa göre klasörle', True)
@@ -170,7 +176,7 @@ class ExportPage(BasePage):
                 raise ValueError('Çıktı konumu bir klasör olmalı.')
             args = (values['source'], values['output'], values['recursive'], values['overwrite'], sink, stop)
             if mode == 'pdf':
-                export_drawings(*args)
+                export_drawings(*args, save_drawings=values['save_drawings'])
             else:
                 export_parts(*args, formats=(values['format'].lower(),), bend_lines=values['bend_lines'],
                              group_by_thickness=values['group_by_thickness'], **extra)

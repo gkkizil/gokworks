@@ -75,13 +75,13 @@ class PdfPage(ExportPage):
         from gui_qt import export as shared
         drawings = list(self.assembly_scan['drawings'])
         folder = str(Path(self.assembly_scan['assembly']).parent)
-        overwrite = values['overwrite']
+        overwrite, save_drawings = values['overwrite'], values['save_drawings']
 
         def operation(sink, stop):
             target = Path(output)
             if target.exists() and not target.is_dir():
                 raise ValueError('Çıktı konumu bir klasör olmalı.')
-            shared.export_drawings(folder, output, False, overwrite, sink, stop, drawings=drawings)
+            shared.export_drawings(folder, output, False, overwrite, sink, stop, drawings=drawings, save_drawings=save_drawings)
 
         self.jobs.start(self, operation)
         self.set_status(f'{len(drawings)} teknik resim PDF’e aktarılıyor…')

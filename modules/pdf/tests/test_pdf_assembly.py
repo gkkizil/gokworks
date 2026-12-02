@@ -117,6 +117,6 @@ def test_pdf_page_scans_the_active_assembly_and_exports_its_drawings(qtbot, tmp_
     assert page.assembly_scan is None                      # changing the folder returns to folder mode
     page.assembly_scan = dict(assembly=top, models=len(models), drawings=drawings, missing=missing)
     page.start_button.click(); qtbot.waitUntil(lambda: not window.jobs.busy, timeout=8000)
-    assert calls == [((str(tmp_path / 'PDF'), False, False), dict(drawings=drawings))]
+    assert calls == [((str(tmp_path / 'PDF'), False, False), dict(drawings=drawings, save_drawings=True))]
     window.settings.flush(); window.close(); window.deleteLater()
     QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete); gc.collect()

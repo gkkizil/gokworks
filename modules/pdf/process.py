@@ -66,6 +66,8 @@ def run_worker(request_path):
     for name in ('recursive', 'overwrite'):
         if type(config.get(name)) is not bool:
             raise ValueError('Geçersiz PDF aktarım seçeneği.')
+    if type(config.get('save_drawings', False)) is not bool:
+        raise ValueError('Geçersiz PDF aktarım seçeneği.')
     listed = config.get('drawings')
     selected_pid = config.get('solidworks_pid')
     if selected_pid is not None and (type(selected_pid) is not int or selected_pid <= 0):
@@ -100,6 +102,8 @@ def run_worker(request_path):
                 options['drawings'] = listed
             if selected_pid is not None:
                 options['process_id'] = selected_pid
+            if config.get('save_drawings'):
+                options['save_drawings'] = True
             export_drawings(config['source'], config['output'], config['recursive'],
                             config['overwrite'], sink, _Stop(folder/'stop'), checkpoint=checkpoint,
                             **options)
@@ -130,7 +134,7 @@ def _cleanup_temporary(context, output):
 
 
 def export_drawings(source_folder, output_folder, include_subfolders,
-                    overwrite_existing, events, stop_event=None, *, drawings=None):
+                    overwrite_existing, events, stop_event=None, *, drawings=None, save_drawings=False):
     """Queue-compatible wrapper. The terminal event waits for clean worker exit.
 
     Cancellation is cooperative: finish an in-flight SaveAs, then stop. Never
@@ -201,7 +205,7 @@ def export_drawings(source_folder, output_folder, include_subfolders,
             from solidworks.connection import chosen_session
             request.write_text(json.dumps(dict(protocol=PROTOCOL, source=str(source_folder),
                 output=str(output_folder), recursive=bool(include_subfolders),
-                overwrite=bool(overwrite_existing),
+                overwrite=bool(overwrite_existing), save_drawings=bool(save_drawings),
                 drawings=None if drawings is None else [str(d) for d in drawings],
                 solidworks_pid=chosen_session(),
                 diagnostic_log=str(diagnostic_log) if diagnostic_log else None),
