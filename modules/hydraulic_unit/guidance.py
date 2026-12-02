@@ -22,6 +22,7 @@ ACTIONS = {
     'VELOCITY': 'Hat ve yağ sekmesinde önerilen hızları uygulayın veya iç çapı kontrol edin.',
     'CAPACITY': 'Pompa debisi/basıncını artırmayı veya çevrimde hız/kuvvet ihtiyacını azaltmayı değerlendirin.',
     'BUCKLING': 'Silindir ayarlarında mil çapını, bağlantıyı ve gerçek burkulma boyunu kontrol edin.',
+    'BUCKLING_LENGTH': 'Silindir ayarlarında burkulma boyunu açık silindirin pim arası boyu olarak girin.',
     'TANK_VOLUME': 'Tank ölçülerini veya kullanılabilir doluluk oranını kontrol edin.',
     'RELIEF_LIMIT': 'Emniyet valfi ayarını pompanın izin verilen basıncıyla uyumlu hâle getirin.',
     'MOTOR_SMALL': 'Elle seçilen motoru büyütün veya alanı boş bırakıp otomatik öneriyi kullanın.',

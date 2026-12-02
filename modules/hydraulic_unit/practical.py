@@ -37,8 +37,11 @@ def practical_project(base: Project, values: PracticalInputs) -> Project:
         except InputError:
             suffix = 'sıfır veya daha büyük' if key in ('force', 'hold_time', 'return_force') else 'sıfırdan büyük'
             raise InputError('practical.' + key, f'{title}: {suffix} bir sayı girin.') from None
+    # The practical screen has no column-length field: an extended cylinder is
+    # at least about two strokes long pin to pin, so never check a shorter column.
     cylinder = replace(base.cylinders[0], bore=values.bore / 1000, rod=values.rod / 1000,
-                       stroke=values.stroke / 1000, initial_position=0.)
+                       stroke=values.stroke / 1000, initial_position=0.,
+                       effective_length=max(base.cylinders[0].effective_length, 2 * values.stroke / 1000))
     try:
         areas(cylinder); buckling(cylinder, 0)
     except InputError as error:

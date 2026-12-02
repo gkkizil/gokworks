@@ -985,8 +985,10 @@ class HydraulicPage(BasePage):
             ('Debi · L/min', convert(check['flow'], 'm3/s', 'L/min')), ('Süre · s', check['duration']),
             ('Gerekli piston Ø (teorik) · mm', None if check['theoretical_bore'] is None else check['theoretical_bore'] * 1000),
             ('Nominal piston Ø · mm', None if check['nominal_bore'] is None else check['nominal_bore'] * 1000),
-            ('Euler kritik kuvvet · kN', b['critical_force'] / 1000),
-            ('Burkulma emniyeti', b['safety']), ('Euler kontrolü (≥ 3,5)', 'geçti' if b['passed'] else 'kaldı')])
+            ('Narinlik λ (sınır λg)', f"{b['slenderness']:.0f} ({b['slenderness_limit']:.0f})"),
+            ('Kritik burkulma kuvveti · kN', b['critical_force'] / 1000),
+            ('Burkulma yöntemi', 'Euler' if b['method'] == 'euler' else 'Tetmajer'),
+            ('Burkulma emniyeti', b['safety']), ('Burkulma kontrolü (≥ 3,5)', 'geçti' if b['passed'] else 'kaldı')])
 
     # ----------------------------------------------------------------- table commands
     def _commit(self):

@@ -43,7 +43,7 @@ def _calculate_project(project: Project) -> ProjectResult:
     tank_return = max(r.return_flow + max(0., r.supply_flow - r.flow) for r in cycle['phases'])
     cycle['max_tank_return_flow'] = tank_return
     cycle['demand_met'] = all(r.feasible for r in cycle['phases'])
-    line_q = q if project.pipe.role == 'suction' else tank_return if project.pipe.role == 'return' else cycle['max_flow']
+    line_q = q if project.pipe.role == 'suction' else tank_return if project.pipe.role == 'return' else cycle['max_line_flow']
     pipe = pipe_result(project.pipe, line_q, project.oil)
     thermal = thermal_result(project.thermal, q, cycle['average_loss'])
     thermal['status'] = 'calculated' if cycle['demand_met'] and cycle['repeatable_geometry'] else 'scenario_only'
@@ -57,7 +57,7 @@ def _calculate_project(project: Project) -> ProjectResult:
         issues.append(Issue('PIPE_SERIES', 'Boru çapı nominal seri dışında.', 'pipe.diameter', 'critical'))
     elif line_q and not project.pipe.min_velocity <= pipe['velocity'] <= project.pipe.max_velocity:
         issues.append(Issue('VELOCITY', 'Hat hızı kullanıcı sınırlarının dışında.', 'pipe', 'warning'))
-    if pipe['regime'] in ('transition','outside_blasius'):
+    if pipe['regime'] == 'transition':
         issues.append(Issue('FRICTION_MODEL', 'Akış modeli doğrulanmış aralığın dışında; kayıp yaklaşık ön tahmindir.', 'pipe'))
     if project.pipe.role == 'suction':
         issues.append(Issue('CAVITATION', 'Kavitasyon uygunluğu değerlendirilmedi: giriş mutlak basıncı, kot ve üretici emiş limiti gerekli.', 'pipe', 'warning'))
@@ -91,7 +91,9 @@ def _calculate_project(project: Project) -> ProjectResult:
         'Ortak tank dönüş hesabı silindir çıkışı ve valften/by-pass hattından gelen fazla debiyi içerir.',
         'Pompa ihtiyacı karşılamıyorsa ısı sonuçları scenario_only: erişilmiş performans değildir.',
         'Kaçak sıfırsa bekleme ideal kabul edilir; gerçek pompa standby kaybı ve yağ verileri üreticiden alınmalıdır.',
-        'Euler yalnız ideal elastik kolon ön kontrolüdür; motor RMS hesabı üretici görev sınıfı onayı değildir.',
+        'Burkulma: narin milde Euler, kısa milde Tetmajer (mil çeliği Re 355 MPa kabulü); yalnız milin kolon ön kontrolüdür. '
+        'Motor RMS hesabı üretici görev sınıfı onayı değildir.',
+        'Basınç hattı tek çaptır; rejeneratif fazda silindir giriş hattından A1·v geçer (rejenerasyon valfte kabulü).',
         'Nominal boru iç çapı seçimi basınç dayanımı, et kalınlığı veya hortum ürün seçimi değildir.',
         'Tankın altı kapalı, üstü ve dört yanı ısı atar; doğrusal ısı atımı yüksek sıcaklıklarda yalnız ekstrapolasyondur.',
         project.oil.source)
