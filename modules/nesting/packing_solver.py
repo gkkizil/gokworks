@@ -18,6 +18,7 @@ from tempfile import TemporaryDirectory
 from threading import Event
 import time
 
+from shapely import affinity
 from shapely.errors import GEOSException
 from shapely.geometry import Polygon
 from shapely.geometry.polygon import orient
@@ -39,6 +40,7 @@ STOCK_PROBE_EXIT_GRACE = .9
 PARTITION_EXIT_GRACE = 2.
 PARTITION_START_SECONDS = 8.
 GROUP_EXIT_GRACE = 2.
+REFLECTED_STOCK_DELAY = 1.5
 CONTINUOUS_ROTATION = [dict(start=0,end=360)]
 CARDINAL_ROTATIONS = [dict(start=angle,end=angle) for angle in (0,90,180,270)]
 LOGGER = logging.getLogger(__name__)
@@ -113,7 +115,7 @@ def _outline(polygon, origin):
     return dict(type='polygon', vertices=[dict(x=x-origin[0],y=y-origin[1]) for x,y in list(ring.coords)[:-1]])
 
 
-def _request(project, parts, sheets, checkpoint=lambda:None):
+def _request(project, parts, sheets, checkpoint=lambda:None, *, reflected_axis=None):
     options = project.options
     guard = max(.0001,2e-6*max(max(sheet.width,sheet.height) for sheet in sheets))
     edge = options.margin+options.kerf/2+guard
@@ -147,6 +149,9 @@ def _request(project, parts, sheets, checkpoint=lambda:None):
     for part in parts:
         checkpoint()
         geometry = part.polygon
+        if reflected_axis is not None:
+            geometry = affinity.scale(geometry,-1 if reflected_axis=='x' else 1,
+                                       -1 if reflected_axis=='y' else 1,origin=(0,0))
         origin = geometry.bounds[:2]
         if part.geometry_error:
             geometry = geometry.buffer(part.geometry_error,join_style=2)
@@ -161,6 +166,8 @@ def _request(project, parts, sheets, checkpoint=lambda:None):
         angles = allowed_angles(part,options)
         if angles == []:
             raise ValueError('No rotation satisfies the grain lock.')
+        if reflected_axis is not None and angles is not None:
+            angles = [(-angle)%360 for angle in angles]
         allowed = (CONTINUOUS_ROTATION if angles is None else
                    [dict(start=angle,end=angle) for angle in dict.fromkeys(a%360 for a in angles)])
         shape = shapes[0] if len(shapes)==1 else dict(shapes=shapes)
@@ -293,7 +300,7 @@ def _sheet_slots(sheets):
         yield from repeat(sheet,sheet.stock)
 
 
-def _placements(certificate, parts, stocks, origins):
+def _placements(certificate, parts, stocks, origins, *, reflected_axis=None):
     """Rebuild physical sheet and copy identities from the native certificate."""
     stock_counts = Counter()
     copied = Counter()
@@ -325,6 +332,10 @@ def _placements(certificate, parts, stocks, origins):
             stock_counts[sheet.id] += 1
             for part,x,y,angle in prepared:
                 copied[part.id] += 1
+                if reflected_axis=='x':
+                    x,angle = sheet.width-x,(-angle)%360
+                elif reflected_axis=='y':
+                    y,angle = sheet.height-y,(-angle)%360
                 placements.append(Placement(part.id,copied[part.id],sheet.id,stock_counts[sheet.id],x,y,angle))
     return placements, copied
 
@@ -335,11 +346,10 @@ def _reap(process):
     process.wait()
 
 
-def _single_logical_cpu():
-    if getattr(os,'process_cpu_count',os.cpu_count)()==1:
-        return True
-    if sys.platform!='win32':
-        return False
+def _logical_cpus_available():
+    count = getattr(os,'process_cpu_count',os.cpu_count)() or 1
+    if count==1 or sys.platform!='win32':
+        return count
     # Python on Windows can return the machine CPU count even for a process
     # restricted by affinity. Only use the mask on a single processor group.
     from ctypes import WinDLL, byref, c_size_t, POINTER
@@ -347,13 +357,18 @@ def _single_logical_cpu():
     kernel = WinDLL('kernel32')
     kernel.GetActiveProcessorGroupCount.restype = WORD
     if kernel.GetActiveProcessorGroupCount()!=1:
-        return False
+        return count
     kernel.GetCurrentProcess.restype = HANDLE
     kernel.GetProcessAffinityMask.argtypes = (HANDLE, POINTER(c_size_t), POINTER(c_size_t))
     kernel.GetProcessAffinityMask.restype = BOOL
     process_mask, system_mask = c_size_t(), c_size_t()
-    return (bool(kernel.GetProcessAffinityMask(kernel.GetCurrentProcess(),byref(process_mask),byref(system_mask)))
-            and process_mask.value.bit_count()==1)
+    if kernel.GetProcessAffinityMask(kernel.GetCurrentProcess(),byref(process_mask),byref(system_mask)):
+        return min(count,process_mask.value.bit_count() or count)
+    return count
+
+
+def _single_logical_cpu():
+    return _logical_cpus_available()==1
 
 
 @dataclass
@@ -394,6 +409,7 @@ class _Search:
     certificate: Path
     process: subprocess.Popen
     stage_expired: bool = False
+    reflected_axis: str | None = None
 
     def completed_workers(self):
         return () if self.process.poll() is None else (self,)
@@ -408,7 +424,8 @@ class _Search:
                 raise ValueError('PackingSolver certificate exceeds the size limit.')
             certificate = json.loads(data)
             if certificate is not None:
-                return _placements(certificate,self.parts,self.stocks,self.origins)
+                return _placements(certificate,self.parts,self.stocks,self.origins,
+                                   reflected_axis=self.reflected_axis)
         except FileNotFoundError:
             pass
         except (OSError,ValueError,KeyError,IndexError,TypeError,OverflowError,GEOSException) as error:
@@ -496,7 +513,9 @@ class _GroupPortfolio:
             task.result()
 
     def completed_workers(self):
-        return tuple(worker for worker in tuple(self.workers) if worker.process.poll() is not None)+tuple(self.layouts)
+        # Compare the reflected result after the primary plan finishes refining.
+        return tuple(worker for worker in tuple(self.workers)
+                     if worker.reflected_axis is None and worker.process.poll() is not None)+tuple(self.layouts)
 
     def contender(self, incumbent, stop):
         self._finish()
@@ -538,19 +557,23 @@ def search(project, deadline, stop=None):
         if deadline-time.monotonic()<minimum or (stop is not None and stop.is_set()):
             raise InterruptedError()
 
-    def launch(payload, name, parts, stocks, origins, cap, *, minimum=2.5, deadline_fraction=.75):
+    def launch(payload, name, parts, stocks, origins, cap, *, minimum=2.5, deadline_fraction=.75,
+               reflected_axis=None):
         request = folder/f'{name}-input.json'
         certificate = folder/f'{name}-solution.json'
         request.write_text(json.dumps(payload,allow_nan=False),encoding='utf-8')
         checkpoint(minimum)
         seconds = min(cap,deadline_fraction*(deadline-time.monotonic()))
+        creationflags = getattr(subprocess,'CREATE_NO_WINDOW',0)
+        if reflected_axis is not None:
+            creationflags |= getattr(subprocess,'BELOW_NORMAL_PRIORITY_CLASS',0)
         process = subprocess.Popen([str(executable),'--input',request.name,
             '--certificate',certificate.name,'--time-limit',f'{seconds:.6f}',
             '--seed',str(project.options.seed),
             '--verbosity-level','0'],cwd=folder,stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,
-            creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
-        return _Search(project,parts,stocks,origins,certificate,process)
+            creationflags=creationflags)
+        return _Search(project,parts,stocks,origins,certificate,process,reflected_axis=reflected_axis)
 
     def await_exit(worker, finished, until=deadline):
         while worker.process.poll() is None:
@@ -592,6 +615,30 @@ def search(project, deadline, stop=None):
         worker.stage_expired = True
         _reap(worker.process)
         return True
+
+    def run_reflected_stock(job,parts,sheets,until):
+        def check():
+            checkpoint(.8)
+            if job.finished.is_set() or until-time.monotonic()<.8:
+                raise InterruptedError()
+
+        try:
+            # Let the primary worker begin building its own layout first.
+            if job.finished.wait(REFLECTED_STOCK_DELAY):
+                return
+            sheet, = sheets
+            axis = 'y' if sheet.width>=sheet.height else 'x'
+            request,bins,offsets = _request(project,parts,sheets,check,reflected_axis=axis)
+            check()
+            duration = min(4.,until-time.monotonic())
+            second = launch(request,'reflected',parts,bins,offsets,duration,
+                            minimum=.8,deadline_fraction=1.,reflected_axis=axis)
+            job.workers.append(second)
+            finish_stock_probe(second,job.finished,min(until,time.monotonic()+duration+.5))
+        except InterruptedError:
+            pass
+        except (OSError,ValueError,GEOSException) as error:
+            LOGGER.debug('PackingSolver reflected stock search could not continue: %s',error)
 
     def run_partition(job, name, request, demand, stock, origins, allocated, until):
         checkpoint(.8)
@@ -1090,6 +1137,11 @@ def search(project, deadline, stop=None):
                             probe_cap = min(2.25,.55*allowance)
                             paired = (options.quality!='Hızlı' and allowance>=PARTITION_START_SECONDS
                                       and _stock_pair(parts,sheets))
+                            long_single = (not free_angles and len(project.sheets)==len(sheets)==1 and allowance>=6.
+                                           and sheets[0].stock==1 and sheets[0].geometry is None
+                                           and max(sheets[0].width,sheets[0].height)>=3*min(sheets[0].width,sheets[0].height)
+                                           and sum(p.area*p.quantity for p in parts)<=.6*sheets[0].area
+                                           and _logical_cpus_available()>=8)
                             cardinal = (_cardinal_request(payload,parts,checkpoint)
                                         if not paired and probe_cap>=1.5 and free_angles else None)
                             if paired:
@@ -1098,6 +1150,11 @@ def search(project, deadline, stop=None):
                                 job.future = probe_executor.submit(two_stock_portfolio,job,parts,sheets,
                                                                   payload,stocks,origins,partition_allowance)
                                 resources.callback(job.close)
+                            elif long_single:
+                                primary = launch(payload,'full',parts,stocks,origins,cap)
+                                job = _GroupPortfolio(None,Event(),[primary])
+                                resources.callback(job.close)
+                                job.future = probe_executor.submit(run_reflected_stock,job,parts,sheets,native_deadline)
                             elif cardinal is None:
                                 job = launch(payload,'full',parts,stocks,origins,cap)
                                 if len(stocks)>1:
