@@ -142,6 +142,27 @@ def test_long_single_stock_keeps_primary_budget_and_uses_spare_capacity(monkeypa
         assert 'reflected-input.json' not in launches and layout.placements[0].x==50
 
 
+@pytest.mark.parametrize('quantity,stock,shortage',[(1,1,False),(2,1,True),(2,2,False)])
+def test_single_stock_shortage_prioritizes_the_number_of_parts(monkeypatch,tmp_path,quantity,stock,shortage):
+    order = project([Part.create('A',box(0,0,49,43),quantity=quantity)],
+                    [Sheet('s','Stock',100,50,stock=stock)])
+    order.options.margin = 3.
+    requests = []
+    monkeypatch.setattr(packing_solver,'executable_path',lambda:tmp_path/'test.exe')
+
+    def start(command, *, cwd, **options):
+        name = command[command.index('--input')+1]
+        requests.append(json.loads((cwd/name).read_text(encoding='utf-8')))
+        return SimpleNamespace(poll=lambda:0,wait=lambda:0)
+
+    monkeypatch.setattr(packing_solver.subprocess,'Popen',start)
+    with packing_solver.search(order,time.monotonic()+10) as worker:
+        assert worker is not None
+    request, = requests
+    assert request['objective']==('knapsack' if shortage else 'bin-packing-with-leftovers')
+    assert request['item_types'][0].get('profit')==(1 if shortage else None)
+
+
 def test_fixed_stock_repack_preserves_rotated_origin_and_copy_identity():
     part = Part.create('A',box(5,7,25,17),quantity=3)
     a = Sheet('a','A',100,90,stock=1)

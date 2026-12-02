@@ -15,15 +15,7 @@ class StockPlan:
     largest_first: tuple[int, ...]
 
 
-def minimum_stock_plan(options, parts, stocks, checkpoint=lambda: None):
-    """Return a count and area bound, with stock quantities in input order.
-
-    Each entry in stocks groups sheets with identical dimensions. Exact geometry
-    still decides whether the quantities in the bound can be used.
-    """
-    if len(stocks) < 2 or any(s.geometry is not None for group in stocks for s in group):
-        return None
-    quantity = sum(part.quantity for part in parts)
+def _relaxed_area_demand(options, parts, quantity):
     try:
         net = math.fsum(part.area * part.quantity for part in parts)
     except OverflowError:
@@ -33,16 +25,39 @@ def minimum_stock_plan(options, parts, stocks, checkpoint=lambda: None):
     # The verifier allows tiny intersections when the required distance is
     # itself within EPS. Subtract an upper bound on those intersections.
     overlap = quantity * (quantity - 1) / 2 * EPS if max(options.gap, options.kerf) <= EPS else 0.
-    demand = net - overlap - max(EPS, net * 1e-12)
-    if demand <= 0:
+    return net - overlap - max(EPS, net * 1e-12)
+
+
+def _rectangular_capacity(options, sheet):
+    edge = options.margin + options.kerf / 2 - EPS
+    return max(0., sheet.width - 2 * edge) * max(0., sheet.height - 2 * edge)
+
+
+def single_sheet_area_shortage(options, parts, sheet):
+    """Prove that the parts cannot all fit, using an optimistic area bound."""
+    demand = _relaxed_area_demand(options, parts, sum(part.quantity for part in parts))
+    capacity = sheet.area if sheet.geometry is not None else _rectangular_capacity(options, sheet)
+    return demand is not None and math.isfinite(capacity) and demand > capacity
+
+
+def minimum_stock_plan(options, parts, stocks, checkpoint=lambda: None):
+    """Return a count and area bound, with stock quantities in input order.
+
+    Each entry in stocks groups sheets with identical dimensions. Exact geometry
+    still decides whether the quantities in the bound can be used.
+    """
+    if len(stocks) < 2 or any(s.geometry is not None for group in stocks for s in group):
+        return None
+    quantity = sum(part.quantity for part in parts)
+    demand = _relaxed_area_demand(options, parts, quantity)
+    if demand is None or demand <= 0:
         return None
 
-    edge = options.margin + options.kerf / 2 - EPS
     capacities = []
     for group in stocks:
         checkpoint()
         sheet = group[0]
-        usable = max(0., sheet.width - 2 * edge) * max(0., sheet.height - 2 * edge)
+        usable = _rectangular_capacity(options, sheet)
         if not math.isfinite(usable):
             return None
         available = min(quantity, sum(s.stock for s in group))

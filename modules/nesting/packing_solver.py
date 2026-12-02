@@ -28,7 +28,7 @@ from .layout_score import layout_score
 from .models import Placement, Project, Result
 from .rotations import allowed_angles
 from .sparrow_files import filesystem_call
-from .stock_selection import minimum_stock_plan
+from .stock_selection import minimum_stock_plan, single_sheet_area_shortage
 from .validation import validate_result
 
 
@@ -1131,14 +1131,20 @@ def search(project, deadline, stop=None):
                         else:
                             (parts,sheets), = groups
                             payload,stocks,origins = _request(project,parts,sheets,checkpoint)
+                            single_stock = len(project.sheets)==len(sheets)==1 and sheets[0].stock==1
+                            if single_stock and single_sheet_area_shortage(options,parts,sheets[0]):
+                                payload['objective'] = 'knapsack'
+                                payload['bin_types'][0].pop('cost',None)
+                                for item in payload['item_types']:
+                                    item['profit'] = 1
                             now = time.monotonic()
                             allowance = min(cap,.75*(deadline-now))
                             native_deadline = now+allowance
                             probe_cap = min(2.25,.55*allowance)
                             paired = (options.quality!='Hızlı' and allowance>=PARTITION_START_SECONDS
                                       and _stock_pair(parts,sheets))
-                            long_single = (not free_angles and len(project.sheets)==len(sheets)==1 and allowance>=6.
-                                           and sheets[0].stock==1 and sheets[0].geometry is None
+                            long_single = (single_stock and not free_angles and allowance>=6.
+                                           and sheets[0].geometry is None
                                            and max(sheets[0].width,sheets[0].height)>=3*min(sheets[0].width,sheets[0].height)
                                            and sum(p.area*p.quantity for p in parts)<=.6*sheets[0].area
                                            and _logical_cpus_available()>=8)
