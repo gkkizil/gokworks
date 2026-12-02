@@ -119,7 +119,7 @@ def main():
     build_request=ROOT/'packaging/windows-build-request.json'
     requested=json.loads(build_request.read_text(encoding='utf-8')) if build_request.exists() else {}
     info.write_text(json.dumps(dict(schema=1,revision=source_revision(ROOT),source_commit=requested.get('source_commit'),
-                                    build=os.environ.get('GITHUB_RUN_ID'),
+                                    build=os.environ.get('GITHUB_RUN_ID'),version=os.environ.get('GOKWORKS_VERSION') or None,
                                     validation_profile=requested.get('validation_profile','full'))),encoding='utf-8')
     # Opening image shown by the EXE while it unpacks, before Python starts; drawn by gui_qt.splash.save_boot_image.
     splash=ROOT/'assets/splash.png'
@@ -247,7 +247,9 @@ def main():
     validation_note = ('Kullanıcı isteğiyle tam regresyon test paketi çalıştırılmadı. '
                        'Paketlenmiş uygulamanın açılış ve CAD özdenetimleri yapıldı.\n\n'
                        if request.get('validation_profile') == 'package-only' else '')
+    version = os.environ.get('GOKWORKS_VERSION')
     (ROOT/'dist/release-notes.md').write_text(
+        (f'**GOKWORKS Sürüm {version}**\n\n' if version else '') +
         'Windows 10/11 x64 · Tek dosya GOKWORKS.exe. Yanında klasör veya Python kurulumu gerekmez.\n\n'
         'Uygulama ve geliştirici bilgileri Hakkında ekranındadır. CAD işlemleri kurulu ve açık SolidWorks gerektirir.\n\n'
         + validation_note + f'SHA256: `{digest}`\n\nDerlenen commit: `{os.environ.get("GITHUB_SHA", "yerel derleme")}`'

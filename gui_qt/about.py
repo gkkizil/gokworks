@@ -5,7 +5,7 @@ from PySide6.QtCore import Qt,QUrl
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import QDialog,QVBoxLayout,QHBoxLayout,QFormLayout,QWidget
 
-from shared.app_info import AUTHOR,GITHUB_URL,EMAIL,LINKEDIN_URL,COPYRIGHT,DISCLAIMER,version_text
+from shared.app_info import AUTHOR,GITHUB_URL,EMAIL,LINKEDIN_URL,COPYRIGHT,DISCLAIMER,version_text,revision_text
 from .components import button,label,scroll
 
 
@@ -32,6 +32,7 @@ class AboutDialog(QDialog):
         fields=QFormLayout();fields.setSpacing(8)
         self.developer=label(AUTHOR);self.version=label(version_text())
         self.version.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        self.version.setToolTip(revision_text())
         self.github=link('github.com/gkkizil/gokworks',GITHUB_URL)
         fields.addRow('Geliştirici',self.developer);fields.addRow('Sürüm',self.version);fields.addRow('GitHub',self.github)
         body.addLayout(fields)

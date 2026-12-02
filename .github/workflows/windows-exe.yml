@@ -176,6 +176,15 @@ jobs:
           python -m pip install -r requirements-dev.txt *> windows-test-setup.log
           if ($LASTEXITCODE -ne 0) { Get-Content windows-test-setup.log; exit $LASTEXITCODE }
           python packaging/run_windows_tests.py modules/dxf_dwg/tests/test_dxf_dwg.py modules/dxf_dwg/tests/test_preview_source.py tests/test_build_request_validation.py tests/test_single_file_distribution.py
+      - name: Assign release number
+        # Sürüm 1.0, 1.1 … — the next number after the permanent v<series>.<n> tags.
+        id: version
+        run: |
+          $version = python packaging/release_version.py next
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          "GOKWORKS Sürüm $version"
+          "GOKWORKS_VERSION=$version" >> $env:GITHUB_ENV
+          "version=$version" >> $env:GITHUB_OUTPUT
       - name: Build and open the packaged EXE
         run: python packaging/build_windows.py *> windows-build.log
       - name: Upload single executable
@@ -194,9 +203,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $tag = "windows-onefile-${env:GITHUB_RUN_ID}-${env:GITHUB_RUN_ATTEMPT}"
-          gh release create $tag dist/GOKWORKS.exe --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --title "GOKWORKS Windows - Tek EXE" --prerelease --notes-file dist/release-notes.md *> windows-release.log
+          gh release create $tag dist/GOKWORKS.exe --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --title "GOKWORKS Sürüm $env:GOKWORKS_VERSION" --prerelease --notes-file dist/release-notes.md *> windows-release.log
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           "download_url=https://github.com/$env:GITHUB_REPOSITORY/releases/download/$tag/GOKWORKS.exe" >> $env:GITHUB_OUTPUT
+      - name: Keep the release number
+        # Only a published EXE uses up its number; the tag stays when old releases are removed.
+        run: python packaging/release_version.py tag $env:GOKWORKS_VERSION $env:GITHUB_SHA
       - name: Remove older EXE releases
         # Keep only the newest few single-EXE prereleases; their tags go with them.
         # Cleanup never fails the build: the new download is already published.

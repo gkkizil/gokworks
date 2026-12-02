@@ -38,11 +38,32 @@ def source_revision(root=ROOT):
     except (OSError,UnicodeError):return None
 
 
+def _package_info():
+    try:
+        info=json.loads((ROOT/'build/application-info.json').read_text(encoding='utf-8'))
+    except (OSError,ValueError):return None
+    return info if isinstance(info,dict) else {}
+
+
+def release_version():
+    """Numbered release of this EXE ('1.4'), or None when running from source or an older EXE."""
+    if not getattr(sys,'frozen',False):return None
+    version=(_package_info() or {}).get('version')
+    return version if isinstance(version,str) and re.fullmatch(r'\d+\.\d+',version) else None
+
+
 def version_text():
+    version=release_version()
+    if version:return 'Sürüm '+version
+    return revision_text()
+
+
+def revision_text():
+    """Technical build detail (commit and CI run); shown as a tooltip next to the version."""
     if getattr(sys,'frozen',False):
         try:
-            info=json.loads((ROOT/'build/application-info.json').read_text(encoding='utf-8'))
-            info=info if isinstance(info,dict) else {}
+            info=_package_info()
+            if info is None:raise OSError
             revision=info.get('revision')
             if isinstance(revision,str) and re.fullmatch(r'[0-9a-fA-F]{40,64}',revision):
                 text='Derleme revizyonu '+revision[:8]
@@ -53,7 +74,7 @@ def version_text():
                 if isinstance(build,(str,int)) and str(build).isdigit():
                     text+=' · derleme '+str(build)
                 return text
-        except (OSError,ValueError):pass
+        except OSError:pass
         return 'Paket sürüm bilgisi bulunamadı'
     revision=source_revision()
     return 'Kaynak revizyonu '+revision[:8] if revision else 'Kaynak dağıtımı'

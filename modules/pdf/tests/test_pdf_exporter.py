@@ -284,6 +284,52 @@ class PdfTests(unittest.TestCase):
         self.assertEqual(self.app.closed, ['drawing.SLDDRW'])
         self.assertIs(self.app.ActiveDoc, previous)
 
+    def _dirty_opened_drawing(self, *, save_error=0):
+        self.app = FakePdfApp([self.model], opened=[])
+        self.model.dirty = True
+        self.model.saves = []
+
+        def save3(options, errors, warnings):
+            self.model.saves.append(options)
+            errors.value = save_error
+            if not save_error:
+                self.model.dirty = False
+            return not save_error
+        self.model.Save3 = save3
+
+    def test_drawing_opened_for_pdf_is_saved_with_its_parts_before_closing(self):
+        self._dirty_opened_drawing()
+        status, detail = ex.export_one_drawing(self.app, str(self.drawing), self.target, False, save_drawing=True)
+        self.assertEqual(status, 'success', detail)
+        self.assertEqual(self.model.saves, [ex.SILENT | ex.SAVE_REFERENCED])
+        self.assertIn('Teknik resim kaydedildi.', detail)
+        self.assertEqual(self.app.closed, ['drawing.SLDDRW'])
+
+    def test_failed_drawing_save_leaves_it_open_instead_of_raising_the_save_dialog(self):
+        self._dirty_opened_drawing(save_error=16)
+        status, detail = ex.export_one_drawing(self.app, str(self.drawing), self.target, False, save_drawing=True)
+        self.assertEqual(status, 'success', detail)  # The PDF itself was written.
+        self.assertIn('kaydedilemedi', detail)
+        self.assertFalse(self.app.closed)
+
+    def test_drawing_is_not_saved_when_the_option_is_off_or_the_user_already_had_it_open(self):
+        self._dirty_opened_drawing()
+        self.assertEqual(self.run_one()[0], 'success')
+        self.assertEqual(self.model.saves, [])
+        self.app = FakePdfApp([self.model])  # Already open by the user.
+        self.model.dirty = True
+        status, detail = ex.export_one_drawing(self.app, str(self.drawing), self.target, True, save_drawing=True)
+        self.assertEqual(status, 'success', detail)
+        self.assertEqual(self.model.saves, [])
+        self.assertFalse(self.app.closed)
+
+    def test_batch_passes_the_save_option_to_each_drawing(self):
+        self._dirty_opened_drawing()
+        events = Queue()
+        with patch.object(ex, 'connect_to_solidworks', return_value=self.app):
+            ex.export_drawings(self.source, self.output, True, False, events, None, save_drawings=True)
+        self.assertEqual(self.model.saves, [ex.SILENT | ex.SAVE_REFERENCED])
+
     def test_open_error_closes_owned_document_without_export(self):
         self.app.opened.clear()
         self.app.open_error = 2

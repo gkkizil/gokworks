@@ -47,7 +47,7 @@ def test_export_uses_original_service_arguments_and_worker(window,qtbot,tmp_path
             sink.put(event)
     monkeypatch.setattr('gui_qt.export.export_drawings',export)
     page.start_button.click();qtbot.waitUntil(lambda:not window.jobs.busy,timeout=8000)
-    assert calls[0][:2]==((str(source),str(output),False,True),{})
+    assert calls[0][:2]==((str(source),str(output),False,True),{'save_drawings':True})
     assert calls[0][2] is not window.thread()
     assert page.results.metrics['success'].text()=='1'
     assert page.results.transfer_progress.value()==1
