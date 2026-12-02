@@ -236,6 +236,35 @@ def test_groups_reserve_shared_thickness_stock_for_the_joint_search():
     assert packing_solver._groups(project([a,b,c],[shared,own]))==[([c],[own])]
 
 
+def test_group_portfolio_maximizes_count_only_in_the_short_group(monkeypatch,tmp_path):
+    short = Part.create('Short',box(0,0,49,43),quantity=2,thickness=2)
+    full = Part.create('Full',box(0,0,30,20),thickness=3)
+    stock = [Sheet('a','Short stock',100,50,thickness=2,stock=1),
+             Sheet('b','Full stock',100,50,thickness=3,stock=1)]
+    job = project([short,full],stock)
+    job.options.margin = 3.
+    requests = []
+    monkeypatch.setattr(packing_solver,'executable_path',lambda:tmp_path/'test.exe')
+
+    def start(command, *, cwd, **options):
+        request = cwd/command[command.index('--input')+1]
+        requests.append(json.loads(request.read_text(encoding='utf-8')))
+        certificate = cwd/command[command.index('--certificate')+1]
+        certificate.write_text(json.dumps(dict(bins=[dict(id=0,copies=1,items=[pose(y=3.25)])])),
+                               encoding='utf-8')
+        return SimpleNamespace(returncode=0,poll=lambda:0,wait=lambda:0)
+
+    monkeypatch.setattr(packing_solver.subprocess,'Popen',start)
+    with packing_solver.search(job,time.monotonic()+10) as worker:
+        worker.future.result(timeout=2)
+        improved = worker.contender(result(job,[]),None)
+    assert [item['objective'] for item in requests]==['knapsack','bin-packing-with-leftovers']
+    assert requests[0]['item_types'][0]['profit']==1
+    assert improved and validate_result(job,improved,complete=False)
+    assert improved.unplaced==[short.id]
+    assert {(p.part_id,p.sheet_id) for p in improved.placements}=={(short.id,'a'),(full.id,'b')}
+
+
 def test_group_portfolio_combines_verified_results_and_keeps_valid_fallback_on_bad_certificate(
         monkeypatch,tmp_path):
     parts = [Part.create(str(i),box(0,0,30-i*2,20),thickness=i+1) for i in range(3)]
