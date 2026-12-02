@@ -115,7 +115,7 @@ def _outline(polygon, origin):
     return dict(type='polygon', vertices=[dict(x=x-origin[0],y=y-origin[1]) for x,y in list(ring.coords)[:-1]])
 
 
-def _request(project, parts, sheets, checkpoint=lambda:None, *, reflected_axis=None):
+def _request(project, parts, sheets, checkpoint=lambda:None, *, reflected_axis=None, allow_partial=False):
     options = project.options
     guard = max(.0001,2e-6*max(max(sheet.width,sheet.height) for sheet in sheets))
     edge = options.margin+options.kerf/2+guard
@@ -177,6 +177,12 @@ def _request(project, parts, sheets, checkpoint=lambda:None, *, reflected_axis=N
     payload = dict(objective='variable-sized-bin-packing' if variable_stock else 'bin-packing-with-leftovers',
                    parameters=dict(item_item_minimum_spacing=max(options.gap,options.kerf)+2*guard),
                    bin_types=bins,item_types=items)
+    if (allow_partial and len(sheets)==1 and sheets[0].stock==1
+            and single_sheet_area_shortage(options,parts,sheets[0])):
+        payload['objective'] = 'knapsack'
+        bins[0].pop('cost',None)
+        for item in items:
+            item['profit'] = 1
     return payload, list(by_shape.values()), origins
 
 
@@ -1007,7 +1013,7 @@ def search(project, deadline, stop=None):
                 check()
                 cap = min(allowance,max(.8,allowance/(len(groups)-index)))
                 try:
-                    payload,stocks,origins = _request(project,parts,sheets,check)
+                    payload,stocks,origins = _request(project,parts,sheets,check,allow_partial=True)
                     if cap>=PARTITION_START_SECONDS and index in pairing:
                         started = time.monotonic()
                         layout = split_stock(job,parts,sheets,cap,f'g{index}-partition',first_pass=True)
@@ -1130,13 +1136,8 @@ def search(project, deadline, stop=None):
                             resources.callback(job.close)
                         else:
                             (parts,sheets), = groups
-                            payload,stocks,origins = _request(project,parts,sheets,checkpoint)
+                            payload,stocks,origins = _request(project,parts,sheets,checkpoint,allow_partial=True)
                             single_stock = len(project.sheets)==len(sheets)==1 and sheets[0].stock==1
-                            if single_stock and single_sheet_area_shortage(options,parts,sheets[0]):
-                                payload['objective'] = 'knapsack'
-                                payload['bin_types'][0].pop('cost',None)
-                                for item in payload['item_types']:
-                                    item['profit'] = 1
                             now = time.monotonic()
                             allowance = min(cap,.75*(deadline-now))
                             native_deadline = now+allowance
