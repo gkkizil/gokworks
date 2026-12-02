@@ -207,6 +207,32 @@ def _fixed_stock_request(project, demand, sheet, locked, checkpoint):
     return request,stocks,origins
 
 
+def _shortest_occupied_strip(project,parts,rows,checkpoint):
+    sheets = defaultdict(list)
+    for row in rows:
+        sheets[row.sheet_id,row.sheet_number].append(row)
+    if len(sheets)<2:
+        return None
+
+    shapes = {part.id:part.polygon for part in parts}
+    bounds = {}
+    strips = []
+    for (sheet_id,number),placements in sheets.items():
+        sheet = project.sheet(sheet_id)
+        right = top = 0.
+        for row in placements:
+            checkpoint()
+            key = (row.part_id,row.angle)
+            if key not in bounds:
+                bounds[key] = affinity.rotate(shapes[row.part_id],row.angle,origin=(0,0)).bounds
+            _,_,xmax,ymax = bounds[key]
+            right = max(right,row.x+xmax)
+            top = max(top,row.y+ymax)
+        strips.append((right*sheet.height,sheet,number,'x',placements))
+        strips.append((top*sheet.width,sheet,number,'y',placements))
+    return min(strips,key=lambda strip:strip[0])[1:]
+
+
 def _keep_fixed_copies(parts, retained, locked, proposals):
     def key(row):
         return row.part_id,round(row.x,6),round(row.y,6),round(row.angle,6)
@@ -594,7 +620,7 @@ def search(project, deadline, stop=None):
             raise InterruptedError()
 
     def launch(payload, name, parts, stocks, origins, cap, *, minimum=2.5, deadline_fraction=.75,
-               reflected_axis=None, low_priority=False):
+               reflected_axis=None, low_priority=False, final_certificate_only=False):
         request = folder/f'{name}-input.json'
         certificate = folder/f'{name}-solution.json'
         request.write_text(json.dumps(payload,allow_nan=False),encoding='utf-8')
@@ -603,10 +629,12 @@ def search(project, deadline, stop=None):
         creationflags = getattr(subprocess,'CREATE_NO_WINDOW',0)
         if reflected_axis is not None or low_priority:
             creationflags |= getattr(subprocess,'BELOW_NORMAL_PRIORITY_CLASS',0)
-        process = subprocess.Popen([str(executable),'--input',request.name,
+        command = [str(executable),'--input',request.name,
             '--certificate',certificate.name,'--time-limit',f'{seconds:.6f}',
-            '--seed',str(project.options.seed),
-            '--verbosity-level','0'],cwd=folder,stdin=subprocess.DEVNULL,
+            '--seed',str(project.options.seed),'--verbosity-level','0']
+        if final_certificate_only:
+            command.append('--only-write-at-the-end')
+        process = subprocess.Popen(command,cwd=folder,stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,
             creationflags=creationflags)
         return _Search(project,parts,stocks,origins,certificate,process,reflected_axis=reflected_axis)
@@ -677,13 +705,13 @@ def search(project, deadline, stop=None):
             LOGGER.debug('PackingSolver reflected stock search could not continue: %s',error)
 
     def run_partition(job, name, request, demand, stock, origins, allocated, until, *,
-                      low_priority=False, exit_grace=PARTITION_EXIT_GRACE):
+                      low_priority=False, exit_grace=PARTITION_EXIT_GRACE, final_certificate_only=False):
         checkpoint(.8)
         if job.finished.is_set() or time.monotonic()>=until-.8:
             raise InterruptedError()
         duration = min(allocated,until-time.monotonic())
         worker = launch(request,name,demand,stock,origins,duration,minimum=.8,deadline_fraction=1.,
-                        low_priority=low_priority)
+                        low_priority=low_priority,final_certificate_only=final_certificate_only)
         try:
             limit = min(until,time.monotonic()+duration+exit_grace)
             if finish_stock_probe(worker,job.finished,limit) and (worker.process.returncode==0 or worker.stage_expired):
@@ -712,21 +740,50 @@ def search(project, deadline, stop=None):
             if not templates:
                 return
             request,stock,origins = _request(project,paired,sheets,check_preparation)
-            # Curved compound parts produce a larger native certificate.
-            # Leave time for writing it before applying the final validation.
-            exit_grace = 4.
+            # Reserve time for the final certificate of curved compound parts.
+            # Writing intermediate certificates competes with the search.
+            exit_grace = 5.
             allowance = min(16.,until-time.monotonic()-exit_grace)
             if allowance<4.:
                 return
             candidate = run_partition(job,'part-in-part',request,paired,stock,origins,allowance,until,
-                                      low_priority=True,exit_grace=exit_grace)
+                                      low_priority=True,exit_grace=exit_grace,final_certificate_only=True)
             if candidate is not None:
                 rows,counts = expand_pairs(candidate[0],templates,check_job)
                 job.layouts.append(_NativeLayout(project,parts,rows,counts))
+                if all(candidate[1][part.id]==part.quantity for part in paired):
+                    compact_opening_sheet(job,parts,paired,templates,candidate[0],check_job)
         except InterruptedError:
             pass
         except (OSError,ValueError,GEOSException) as error:
             LOGGER.debug('PackingSolver part-in-part search could not continue: %s',error)
+
+    def compact_opening_sheet(job,parts,paired,templates,native_rows,check):
+        from .opening_pairs import expand_pairs
+
+        until = deadline-1.
+        if until-time.monotonic()<4.:
+            return
+        strip = _shortest_occupied_strip(project,paired,native_rows,check)
+        if strip is None:
+            return
+        sheet,number,axis,tail = strip
+        counts = Counter(row.part_id for row in tail)
+        demand = [replace(part,quantity=counts[part.id]) for part in paired if counts[part.id]]
+        request,stock,origins = _request(project,demand,[sheet],check)
+        request['bin_types'][0]['copies'] = 1
+        request['objective'] = 'open-dimension-'+axis
+        allowance = min(6.,until-time.monotonic()-1.5)
+        if allowance<2.5:
+            return
+        candidate = run_partition(job,'part-in-part-strip',request,demand,stock,origins,allowance,until,
+                                  low_priority=True)
+        if candidate is None or candidate[1]!=counts:
+            return
+        replaced = [row for row in native_rows if (row.sheet_id,row.sheet_number)!=(sheet.id,number)]
+        replaced.extend(replace(row,sheet_number=number) for row in candidate[0])
+        rows,counts = expand_pairs(replaced,templates,check)
+        job.layouts.append(_NativeLayout(project,parts,rows,counts))
 
     def split_stock(job, parts, sheets, allowance, prefix='partition', *, first_pass=False, previous=None):
         until = min(deadline,time.monotonic()+allowance)

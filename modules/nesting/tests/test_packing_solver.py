@@ -239,6 +239,19 @@ def test_part_in_part_pair_keeps_exact_identities_rotation_and_clearance():
     assert validate_result(order,result(order,rows),complete=False)
 
 
+def test_part_in_part_strip_uses_the_most_compact_physical_sheet_and_axis():
+    part = Part.create('Bracket',box(0,0,40,80),quantity=3)
+    sheet = Sheet('s','Plate',300,200,stock=2)
+    order = project([part],[sheet])
+    rows = [Placement(part.id,1,sheet.id,1,220,95,0),
+            Placement(part.id,2,sheet.id,1,40,70,0),
+            Placement(part.id,3,sheet.id,2,130,20,90)]
+    assert validate_result(order,result(order,rows))
+    chosen = packing_solver._shortest_occupied_strip(order,order.parts,rows,lambda:None)
+    assert chosen == (sheet,2,'y',rows[-1:])
+    assert packing_solver._shortest_occupied_strip(order,order.parts,rows[-1:],lambda:None) is None
+
+
 def test_replacing_the_loaded_group_preserves_other_materials_and_rejects_invalid_geometry(tmp_path):
     part = Part.create('A',box(0,0,60,40),quantity=1)
     other = Part.create('B',box(0,0,10,10),material='AISI 304')
