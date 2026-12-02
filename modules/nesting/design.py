@@ -17,6 +17,9 @@ SPACING = 4
 def apply_design(page, appearance):
     c = dict(COLORS[appearance]); c.update(radius=CONTROL_RADIUS, caption=FONT_SIZES['caption'])
     set_style_sheet(page, '''
+        QWidget#nestingWorkspace QTabWidget#nestingWorkTabs::pane { border: 0;
+            border-top: 1px solid %(border)s; }
+        QWidget#nestingDrawing QToolButton[ribbonCommand="true"] { padding: 2px 5px; }
         QWidget#nestingWorkspace QToolBar#nestingCommands { background: transparent; border: 0;
             border-bottom: 1px solid %(border)s; spacing: 0; padding: 0 0 4px 0; }
         QWidget#nestingWorkspace QToolButton[nestingMenu="true"] { background: transparent;

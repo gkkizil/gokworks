@@ -7,6 +7,7 @@ from tempfile import TemporaryDirectory
 
 import ezdxf
 
+from modules.tolerance_stack.storage import atomic_write
 from .dxf_import import read_dxf
 
 
@@ -97,9 +98,9 @@ def fillet(entities, corner, radius):
     return result
 
 
-def drawn_part(entities, code, material, thickness, quantity):
+def sketch_document(entities):
     if not entities:
-        raise ValueError('Önce kapalı bir parça konturu çizin.')
+        raise ValueError('Önce bir çizim öğesi oluşturun.')
     document = ezdxf.new('R2018'); document.units = ezdxf.units.MM
     space = document.modelspace()
     for entity in entities:
@@ -114,6 +115,15 @@ def drawn_part(entities, code, material, thickness, quantity):
             if entity.sweep<0.:
                 initial,final = final,initial
             space.add_arc(entity.center,entity.radius,initial,final)
+    return document
+
+
+def save_sketch_dxf(entities, path, *, overwrite=False):
+    return atomic_write(path,sketch_document(entities).saveas,overwrite=overwrite)
+
+
+def drawn_part(entities, code, material, thickness, quantity):
+    document = sketch_document(entities)
     with TemporaryDirectory(prefix='gokworks-sketch-') as directory:
         path = Path(directory)/'Parca.dxf'
         document.saveas(path)

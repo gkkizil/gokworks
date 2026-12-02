@@ -22,6 +22,7 @@ from modules.nesting.models import Marking, Material, Sheet, Options, Operations
 from modules.nesting.geometry import polygons
 from modules.nesting.accounting import mass, calculate
 from .manual_ui import ManualLayout
+from .sketch_ui import SketchPage
 from .workspace_models import PartTreeModel, PartTree, PartQuantityDelegate, SheetTreeModel, configure_sheet_tree
 from .design import apply_design, plate_tabs_style, PANEL_WIDTH, PROPERTIES_WIDTH, CONTROL_HEIGHT, SPACING
 
@@ -75,7 +76,7 @@ class NestingPage(BasePage):
         project_menu.addSeparator()
         self.new_button = project_menu.addAction('Yeni proje', self.new_project)
         self.project_menu = project_menu; self.command_bar.hide()
-        # A compact project header; the working surface has no wizard tabs.
+        # Project identity is shared by the layout and drawing workspaces.
         heading = self.layout.itemAt(0).layout(); captions = heading.itemAt(0).layout()
         captions.itemAt(0).widget().setText('Nesting · Sac maliyeti')
         captions.itemAt(0).widget().setWordWrap(False)
@@ -83,6 +84,15 @@ class NestingPage(BasePage):
         self.name = QLineEdit(self.project.name); self.name.textEdited.connect(self.name_changed)
         self.name.setMinimumWidth(0); self.name.setAccessibleName('Nesting proje adı')
         self.name.setToolTip('Proje adı'); heading.insertWidget(1,self.name,1); self.controls.append(self.name)
+        self.work_tabs = QTabWidget()
+        self.work_tabs.setObjectName('nestingWorkTabs')
+        self.work_tabs.setAccessibleName('Nesting çalışma sekmeleri')
+        self.work_tabs.setDocumentMode(True)
+        self.layout.addWidget(self.work_tabs,1)
+        self.placement_page = QWidget()
+        placement_layout = QVBoxLayout(self.placement_page)
+        placement_layout.setContentsMargins(0,0,0,0); placement_layout.setSpacing(SPACING)
+        self.work_tabs.addTab(self.placement_page,'Yerleşim')
         commands = QToolBar(); commands.setObjectName('nestingCommands')
         commands.setMovable(False); commands.setFloatable(False); commands.setIconSize(QSize(16,16))
         commands.setAccessibleName('Nesting: Dosya, Düzenle, Yerleşim, Görünüm ve Rapor')
@@ -103,19 +113,15 @@ class NestingPage(BasePage):
         self.settings_button = button('Sac ve ayarlar',self.show_settings,flat=True)
         self.controls.append(self.settings_button)
         spacer = QWidget(); spacer.setSizePolicy(QSizePolicy.Expanding,QSizePolicy.Preferred); commands.addWidget(spacer)
-        self.draw_part_button = button('Parça çiz',self.draw_part); commands.addWidget(self.draw_part_button)
-        self.draw_part_button.setIcon(icon('sketch',COLORS[self.context.appearance]['accent']))
-        self.draw_part_button.setToolTip('Çizgi, daire, yay, dikdörtgen ve köşe radyüsü ile parça oluştur')
-        self.controls.append(self.draw_part_button)
         self.stop_button = button('Durdur',self.jobs.cancel,destructive=True); self.stop_button.hide(); commands.addWidget(self.stop_button)
         self.stop_button.clicked.connect(self.cancel_folder_import)
         self.nest_button = button('Yerleştir',self.start_nest,primary=True); commands.addWidget(self.nest_button)
         self.nest_button.setMinimumHeight(CONTROL_HEIGHT); self.stop_button.setMinimumHeight(CONTROL_HEIGHT)
         self.nest_button.setToolTip('Birinci plakadan başlayarak, stok adedi kadar plakayı sırayla doldur')
-        self.controls.append(self.nest_button); self.layout.addWidget(commands)
+        self.controls.append(self.nest_button); placement_layout.addWidget(commands)
         self.workspace = QSplitter(Qt.Horizontal); self.workspace.setChildrenCollapsible(False)
         self.workspace.setAccessibleName('Parçalar ve sac yerleşimi')
-        self.layout.addWidget(self.workspace,1)
+        placement_layout.addWidget(self.workspace,1)
         # Flush panes on the panel surface: regions are separated by the
         # splitter gap and 1 px rules, never by nested framed cards.
         left = QFrame(); left.setProperty('nestingPane',True); left_outer = QVBoxLayout(left)
@@ -287,13 +293,17 @@ class NestingPage(BasePage):
         self.unit_status = label('mm', 'muted'); self.selection_status = label('', 'muted')
         self.selection_status.setWordWrap(False); self.unit_status.setWordWrap(False)
         self.module_status.addPermanentWidget(self.selection_status); self.module_status.addPermanentWidget(self.unit_status)
-        self.layout.addWidget(self.module_status)
+        placement_layout.addWidget(self.module_status)
+        self.drawing_page = SketchPage(self)
+        self.work_tabs.addTab(self.drawing_page,'Çizim')
+        self.work_tabs.currentChanged.connect(self.workspace_changed)
         self.finish_layout(); self.refresh()
         self.layout.setContentsMargins(8,8,8,6); self.layout.setSpacing(SPACING)
         from .inspector import NestingInspector
         self.inspector = NestingInspector(self)
         self.controls.append(self.inspector)
-        context.register_inspector('nesting',self.inspector)
+        context.register_inspector('nesting',self.inspector,
+                                   available=lambda:self.work_tabs.currentWidget() is self.placement_page)
         self.style_sheet_tabs()
         self.set_status('DXF ekleyin · Sac ve ayarlardan stok tanımlayın · Yerleştir')
         if self.stock_load_error:
@@ -307,20 +317,19 @@ class NestingPage(BasePage):
             if image: item.setIcon(icon(image,COLORS[self.context.appearance]['muted']))
             if image: item.setProperty('nestingIcon',image)
             if shortcut:
-                item.setShortcut(shortcut); item.setShortcutContext(Qt.WidgetWithChildrenShortcut); self.addAction(item)
+                item.setShortcut(shortcut); item.setShortcutContext(Qt.WidgetWithChildrenShortcut)
+                self.placement_page.addAction(item)
             return item
         files = self.command_menus['DOSYA']
         import_action = QAction('DXF içe aktar…',self); import_action.triggered.connect(self.import_dialog)
         import_action.setShortcut('Ctrl+I'); import_action.setShortcutContext(Qt.WidgetWithChildrenShortcut)
         import_action.setIcon(icon('folder',COLORS[self.context.appearance]['muted']))
         import_action.setProperty('nestingIcon','folder')
-        files.insertAction(files.actions()[0],import_action); self.addAction(import_action)
+        files.insertAction(files.actions()[0],import_action); self.placement_page.addAction(import_action)
         self.controls.append(import_action)
         folder_action=action(files,'Klasör ve alt klasörlerden ekle…',self.import_folder_dialog,'folder')
         self.controls.append(folder_action)
         edit = self.command_menus['DÜZENLE']
-        self.sketch_action = action(edit,'Parça çiz…',self.draw_part,'sketch')
-        self.controls.append(self.sketch_action)
         self.edit_action = action(edit,'Seçili parçayı düzenle…',self.edit_part)
         self.marking_action = action(edit,'Seçili parçalara markalama…',self.edit_marking)
         self.remove_action = action(edit,'Seçili parçaları kaldır',self.remove_part)
@@ -1043,31 +1052,36 @@ class NestingPage(BasePage):
             return  # Native delegate edits the quantity in this cell.
         self.edit_part()
 
-    def draw_part(self):
-        if not self.can_start(): return
-        from .manual_layout import layout
-        from .remnants import cut_key
-        from .sketch_ui import SketchDialog
-
-        if self.result and self.stock_library.has_cut(cut_key(self.result)):
-            return self.set_status('Bu plan stoğa işlendi. Çizdiğiniz parçayı yeni bir plana ekleyin.',True)
+    def drawing_sheet(self):
         key = self.manual.key if self.manual.active else self.selected_sheet_key()
         stock = self.preview_target[1] if self.preview_target and self.preview_target[0]=='stock' else None
         sheet_id = key[0] if key else stock
-        sheet = next((item for item in self.project.sheets if item.id==sheet_id),next(iter(self.project.sheets),None))
-        dialog = SketchDialog(self,self.project,sheet)
-        try:
-            if dialog.exec()!=QDialog.Accepted:
-                return
-            part = dialog.part
-            project = replace(self.project,parts=[*self.project.parts,part])
-            project.validate(require_work=False)
-            result = layout(project,self.result.placements) if self.result is not None else None
-            totals = calculate(project,result,complete=False) if result is not None else None
-        except ValueError as error:
-            return self.set_status(str(error),True)
-        finally:
-            dialog.deleteLater()
+        return next((item for item in self.project.sheets if item.id==sheet_id),next(iter(self.project.sheets),None))
+
+    def workspace_changed(self):
+        drawing = self.work_tabs.currentWidget() is self.drawing_page
+        self.title_label.setText('Nesting · Çizim' if drawing else 'Nesting · Sac maliyeti')
+        self.style_work_tabs()
+        self.context.update_inspector()
+        if drawing:
+            self.drawing_page.prepare(self.project,self.drawing_sheet())
+            self.drawing_page.view.setFocus(Qt.OtherFocusReason)
+        else:
+            self.adjust_result_visibility()
+
+    def add_drawn_part(self, part):
+        from .manual_layout import layout
+        from .remnants import cut_key
+
+        if self.jobs.busy:
+            raise ValueError('Aktarmak için çalışan işlemin tamamlanmasını bekleyin.')
+        if self.result and self.stock_library.has_cut(cut_key(self.result)):
+            raise ValueError('Bu plan stoğa işlendi. Çizdiğiniz parçayı yeni bir plana ekleyin.')
+        key = self.manual.key if self.manual.active else self.selected_sheet_key()
+        project = replace(self.project,parts=[*self.project.parts,part])
+        project.validate(require_work=False)
+        result = layout(project,self.result.placements) if self.result is not None else None
+        totals = calculate(project,result,complete=False) if result is not None else None
         self.project = project
         self.manual.past.clear(); self.manual.future.clear()
         self.manual.signature = project.fingerprint()
@@ -1078,6 +1092,7 @@ class NestingPage(BasePage):
             self.show_result(result,totals)
         elif self.manual.active:
             self.render_sheet()
+        self.work_tabs.setCurrentWidget(self.placement_page)
         self.select_canvas_part(part.id)
         self.set_status(f'{part.code} · çizimden yeni parça eklendi.')
 
@@ -1482,13 +1497,20 @@ class NestingPage(BasePage):
     def theme_changed(self):
         self.style_sheet_tabs()
         apply_design(self,self.context.appearance)
-        self.draw_part_button.setIcon(icon('sketch',COLORS[self.context.appearance]['accent']))
+        self.style_work_tabs()
+        self.drawing_page.theme_changed(self.context.appearance)
         for menu in self.command_menus.values():
             for action in menu.actions():
                 name = action.property('nestingIcon')
                 if name: action.setIcon(icon(name,COLORS[self.context.appearance]['muted']))
         self.canvas.theme = self.context.appearance; self.render_sheet()
         self.part_table.viewport().update()
+
+    def style_work_tabs(self):
+        colors = COLORS[self.context.appearance]
+        for index,name in enumerate(('nesting','sketch')):
+            color = 'accent' if index==self.work_tabs.currentIndex() else 'muted'
+            self.work_tabs.setTabIcon(index,icon(name,colors[color]))
 
     def style_sheet_tabs(self):
         set_style_sheet(self.sheet_tabs, plate_tabs_style(self.context.appearance))
