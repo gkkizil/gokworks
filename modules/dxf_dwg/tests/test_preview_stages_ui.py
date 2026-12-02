@@ -98,3 +98,33 @@ def test_same_immutable_payload_retains_scene_camera_and_mesh_render(page, qtbot
     assert panel.flat_view.transform() == transform and panel.mesh_view.generation == generation
     panel.clear()
     assert not panel.flat_view.scene().items() and panel.mesh_view.mesh is None
+
+
+@pytest.mark.parametrize('mesh_visible', [True, False])
+def test_provisional_3d_is_shown_before_the_flat_only_when_the_3d_pane_is_open(page, qtbot, monkeypatch, mesh_visible):
+    from modules.dxf_dwg import ui
+    p, window, _ = page
+    p.preview.set_mesh_visible(mesh_visible)
+    release, offered = threading.Event(), []
+    def reader(request, cache, stop, *, on_flat, save_modified=False, on_mesh=None):
+        offered.append(on_mesh is not None)
+        result = payload(request.source)
+        if on_mesh is not None:
+            on_mesh(result.mesh)
+        assert release.wait(5)
+        on_flat(result.flat)
+        return result
+    monkeypatch.setattr(ui, 'capture', reader)
+    p._capture = reader
+    p.results.table.selectRow(0)
+    try:
+        qtbot.waitUntil(lambda: bool(offered), timeout=4000)
+        assert offered == [mesh_visible]
+        if mesh_visible:
+            qtbot.waitUntil(lambda: p.preview.mesh_view.mesh is not None, timeout=4000)
+            assert p.preview_payload is None and not p._flat_ready_for_export()
+            assert not p.preview.flat_view.scene().items()
+    finally:
+        release.set()
+    qtbot.waitUntil(lambda: not window.jobs.busy, timeout=5000)
+    assert p.preview_payload is not None and p.preview.mesh_view.mesh is not None

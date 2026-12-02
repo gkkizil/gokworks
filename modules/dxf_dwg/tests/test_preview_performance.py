@@ -252,3 +252,66 @@ def test_mesh_and_flat_share_one_bounded_lru_budget(native):
     assert cache.size <= cache.maximum
     cache.clear()
     assert not cache.items and cache.size == 0
+
+
+def test_folded_3d_is_shown_before_the_flat_export_and_reused_by_the_validated_read(native):
+    _, model, calls, _, capture, _ = native
+    order = []
+
+    def mesh_ready(mesh):
+        assert not model.export_calls and model.selection == ['user selection']
+        order.append(('3D', mesh))
+
+    result = capture(on_mesh=mesh_ready, on_flat=lambda flat: order.append(('açınım', flat)))
+    assert [stage for stage, _ in order] == ['3D', 'açınım']
+    assert order[0][1] is result.mesh            # unchanged revision: not tessellated twice
+    assert calls['tessellations'] == 1 and len(model.export_calls) == 1
+    assert '3D ön' in dict(result.timings)
+
+
+def test_early_3d_never_rebuilds_the_model_itself(native):
+    _, model, calls, _, capture, _ = native
+    rebuilds, shown = [], []
+    model.Extension.NeedsRebuild2 = True
+    def rebuild():
+        rebuilds.append(len(shown))
+        model.Extension.NeedsRebuild2 = False
+        return True
+    model.EditRebuild3 = rebuild
+    result = capture(on_mesh=shown.append)
+    assert not shown and rebuilds == [0]         # the flat read rebuilds and reports it, as before
+    assert result.flat and result.mesh and any('yeniden oluşturuldu' in w for w in result.warnings)
+
+
+def test_single_body_part_is_tessellated_in_one_call_and_multibody_by_faces(monkeypatch):
+    monkeypatch.setattr(sw, 'interface', lambda obj, iid: obj)
+    triangle = (0., 0., 0., .01, 0., 0., 0., .01, 0.)
+    face_reads = []
+
+    class Face:
+        def GetTessTriangles(self, _):
+            face_reads.append(1)
+            return triangle
+
+    class Body:
+        def GetFaces(self):
+            return (Face(), Face())
+
+    class Part:
+        def __init__(self, bodies):
+            self.bodies, self.whole = bodies, 0
+        def GetBodies2(self, kind, visible_only):
+            assert kind == -1 and visible_only is False      # every body, hidden ones too
+            return self.bodies
+        def GetTessTriangles(self, _):
+            self.whole += 1
+            return triangle
+
+    session = sw.Session.__new__(sw.Session)
+    session.constants = {'swAllBodies': -1}
+    single = Part((Body(),))
+    assert session.triangles(single.bodies[0], None, single).triangles == 1
+    assert single.whole == 1 and not face_reads
+    several = Part((Body(), Body()))
+    assert session.triangles(several.bodies[0], None, several).triangles == 2
+    assert several.whole == 0 and len(face_reads) == 2

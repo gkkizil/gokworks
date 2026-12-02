@@ -80,7 +80,36 @@ class Session(ReadSession):
             model = part = bodies = body = None
             matches = ()
 
-    def triangles(self, body, stop):
+    def part_triangles(self, model, stop):
+        """The whole part's display triangles in ONE call, when the part has exactly one body.
+
+        Counting every body (surface and hidden ones included), a single-body part's
+        triangles are exactly that body's; reading them face by face costs one COM
+        round trip per face (and per face release), ~2–3 s for a few hundred faces
+        against ~0,02 s here. None: several bodies or no usable data — use faces."""
+        part = None
+        try:
+            checkpoint(stop)
+            part = interface(model, PART_IID)
+            if len(values(call(part, 'GetBodies2', self.c('swAllBodies'), False))) != 1:
+                return None
+            triangles = call(part, 'GetTessTriangles', True)
+            if (triangles is None or len(triangles) == 0 or len(triangles) % 9
+                    or len(triangles) > MAX_TRIANGLES * 9):
+                return None
+            return triangles
+        except Exception as error:
+            from modules.cad_converter.models import Cancelled
+            if isinstance(error, Cancelled): raise
+            return None
+        finally:
+            model = part = None
+
+    def triangles(self, body, stop, model=None):
+        if model is not None:
+            whole = self.part_triangles(model, stop)
+            if whole is not None:
+                return make_mesh(whole, stop)
         faces = face = None
         coordinates = []
         try:
@@ -287,15 +316,34 @@ def flat_for_source(session, model, request, before, update, body_count, stop, *
     return flat, warnings
 
 
+def prewarm_flat_reader():
+    """Import ezdxf (~1 s) on a helper thread while the worker waits on SolidWorks.
+
+    The DXF/DWG page still opens without it; the first flat preview no longer
+    pays the import after the native export. COM calls release the GIL."""
+    import sys
+    import threading
+    if 'ezdxf' in sys.modules:
+        return
+    def load():
+        try:
+            import ezdxf  # noqa: F401
+            from . import flat  # noqa: F401
+        except Exception:
+            pass  # the reader reports a real import problem itself
+    threading.Thread(target=load, name='gokworks-ezdxf-prewarm', daemon=True).start()
+
+
 def capture(request, cache, stop=None, *, session_factory=Session, geometry_only=False, on_flat=None,
-            save_modified=False):
+            save_modified=False, on_mesh=None):
     """UI explicitly enables native autosave; legacy/API callers stay read-only."""
     if type(save_modified) is not bool:
         raise ValueError('save_modified bool olmalı.')
     for attempt in range(2):
         try:
             return _capture_once(request, cache, stop, session_factory=session_factory,
-                                 geometry_only=geometry_only, on_flat=on_flat, save_modified=save_modified)
+                                 geometry_only=geometry_only, on_flat=on_flat, save_modified=save_modified,
+                                 on_mesh=on_mesh)
         except _SavedSourceChanged as error:
             cache.clear()
             if attempt:
@@ -303,20 +351,57 @@ def capture(request, cache, stop=None, *, session_factory=Session, geometry_only
                                'SolidWorks’te yeniden oluşturup Yenile’ye basın.') from error
 
 
+def _early_mesh(session, model, request, configuration_name, cache, before, stop):
+    """Folded 3D read BEFORE the slow temporary flat export, for early display only.
+
+    Never rebuilds (the flat read owns that and its note): a pending rebuild
+    simply skips it. Returns (revision, mesh) when the update counter held
+    still during the read, so the final validated read may reuse the mesh."""
+    body = None
+    try:
+        with session.folded(model, configuration_name) as (configuration, _):
+            if session.rebuild_pending(model) is not False:
+                return None
+            body, _ = session.body(model, request.body_ref)
+            reference = session.persistent_ref(model, body)
+            update = optional(model, 'GetUpdateStamp')
+            if type(update) is not int:
+                return None
+            revision = (str(Path(request.source).resolve()), before, configuration, reference, update)
+            mesh = cache.get(revision) if optional(model, 'GetSaveFlag') is False else None
+            if mesh is None:
+                mesh = session.triangles(body, stop, model)
+            body = None
+            if optional(model, 'GetUpdateStamp') != update:
+                return None
+            return revision, mesh
+    except Exception as error:
+        from modules.cad_converter.models import Cancelled
+        if isinstance(error, (Cancelled, RestoreError)):
+            raise
+        return None  # the validated read after the flat reports any real problem
+    finally:
+        model = body = None
+
+
 def _capture_once(request, cache, stop=None, *, session_factory=Session, geometry_only=False, on_flat=None,
-                  save_modified=False):
+                  save_modified=False, on_mesh=None):
     """One native read; final payload is published only after state restoration.
 
     on_flat receives immutable, provisional geometry after flat-export/config
     restoration. It is for early display only; live validation, folded capture
     and session restoration must succeed before production review is allowed.
+    on_mesh likewise receives a provisional folded mesh before the flat export.
     """
     if Path(request.source).suffix.casefold() != '.sldprt':
         raise ValueError('Önizleme için bir SLDPRT kaynağı seçin.')
+    if not geometry_only:
+        prewarm_flat_reader()
     before = file_stamp(request.source)
     warnings = []
     started, timings = perf_counter(), []
     flat_cache_key = None
+    early = None
     with session_factory() as session:
         session.save_modified = save_modified
         model = body = None
@@ -336,6 +421,12 @@ def _capture_once(request, cache, stop=None, *, session_factory=Session, geometr
             # ShowConfiguration2 may itself advance SW's update counter.
             exported_configuration = request.configuration or session.active_configuration(model)
             flat = None
+            if on_mesh is not None and not geometry_only:
+                mesh_started = perf_counter()
+                early = _early_mesh(session, model, request, exported_configuration, cache, before, stop)
+                timings.append(('3D ön', perf_counter()-mesh_started))
+                if early is not None:
+                    on_mesh(early[1])
             if not geometry_only:
                 flat_started = perf_counter()
                 with session.configuration(model, exported_configuration):
@@ -419,9 +510,11 @@ def _capture_once(request, cache, stop=None, *, session_factory=Session, geometr
                     cache_mesh = update is not None and optional(model, 'GetSaveFlag') is False
                     mesh = cache.get(revision) if cache_mesh else None
                     cached = mesh is not None
+                    if mesh is None and early is not None and early[0] == revision:
+                        mesh = early[1]  # same document lifetime, counter and file: same geometry
                     mesh_started = perf_counter()
                     if mesh is None:
-                        mesh = session.triangles(body, stop)
+                        mesh = session.triangles(body, stop, model)
                     timings.append(('3D', perf_counter()-mesh_started))
                     metadata_started = perf_counter()
                     info = session.metadata(model, configuration, request, reference, selected=body)

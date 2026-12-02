@@ -199,10 +199,16 @@ class PreviewPanel(QWidget):
         self.scroll.ensureWidgetVisible(self.flat_section, 0, 8)
         self.flat_view.fit()
 
+    def show_pending_mesh(self, mesh):
+        """Provisional folded model, shown while the native flat export runs."""
+        self.mesh_view.set_mesh(mesh)
+        self.message.setText('3D model hazır. Açınım ve kaynak kontrolü tamamlanıyor…')
+
     def show_pending_flat(self, flat):
         self.flat_view.show_flat(flat)
         self.flat_label.setText('Açınım · kaynak kontrolü tamamlanıyor…')
-        self.message.setText('Açınım görüntüsü hazır. 3D ve kaynak kontrolü tamamlanıyor…')
+        self.message.setText('Açınım görüntüsü hazır. ' + ('Kaynak kontrolü tamamlanıyor…' if self.mesh_view.mesh is not None
+                                                          else '3D ve kaynak kontrolü tamamlanıyor…'))
 
     def show_payload(self, payload):
         from pathlib import Path
