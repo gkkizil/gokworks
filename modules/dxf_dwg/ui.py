@@ -23,6 +23,16 @@ def capture(request, cache, stop=None, **options):
     return read_preview(request, cache, stop, **options)
 
 
+def _accepts(function, name):
+    """Whether a (possibly injected) preview reader takes the keyword ``name``."""
+    import inspect
+    try:
+        parameters = inspect.signature(function).parameters
+    except (TypeError, ValueError):
+        return False
+    return name in parameters or any(p.kind is p.VAR_KEYWORD for p in parameters.values())
+
+
 class _PageEvents(QObject):
     """Explicit GUI-affine receiver, avoiding a shadowed inherited Qt slot.
 
@@ -742,6 +752,7 @@ class DxfDwgPage(ExportPage):
         if self.jobs.busy:
             return  # CAD export has priority; its finished signal resumes this request.
         request, generation, force = self.preview_pending, self.preview_generation, self.preview_force
+        show_mesh = self.preview.mesh_visible()
         self.preview_pending = None; self.preview_force = False
         self.preview_running = True
         self.preview.flat_label.setText('Açınım · okunuyor…')
@@ -754,7 +765,14 @@ class DxfDwgPage(ExportPage):
                         def flat_ready(flat):
                             sink.put(('dxf_preview_flat', (generation, flat)))
                             sink.flush()
-                        payload = capture(request, self.preview_cache, stop, on_flat=flat_ready, save_modified=True)
+                        def mesh_ready(mesh):
+                            sink.put(('dxf_preview_mesh', (generation, mesh)))
+                            sink.flush()
+                        options = dict(on_flat=flat_ready, save_modified=True)
+                        if show_mesh and _accepts(capture, 'on_mesh'):
+                            # The folded 3D comes before the slow native flat export.
+                            options['on_mesh'] = mesh_ready
+                        payload = capture(request, self.preview_cache, stop, **options)
                     else:
                         # Optional injected readers retain their staged contract.
                         if self._capture_geometry is not None:
@@ -826,11 +844,15 @@ class DxfDwgPage(ExportPage):
                 if self.preview_running and self.jobs.owner is self: self.jobs.cancel()
                 self.preview.clear(value[1])
                 self.set_status('SolidWorks oturum durumu geri alınamadı: ' + value[1], True)
-            elif kind in ('dxf_preview_flat', 'dxf_preview_geometry', 'dxf_preview', 'dxf_preview_error', 'dxf_preview_cancelled'):
+            elif kind in ('dxf_preview_flat', 'dxf_preview_mesh', 'dxf_preview_geometry', 'dxf_preview', 'dxf_preview_error', 'dxf_preview_cancelled'):
                 generation, result = value
                 if generation != self.preview_generation:
                     continue  # An older selection must never repaint the current part.
-                if kind == 'dxf_preview_flat':
+                if kind == 'dxf_preview_mesh':
+                    # Provisional 3D, like the provisional flat: never a review result.
+                    self.preview.show_pending_mesh(result)
+                    self.set_status('3D önizleme hazır · açınım okunuyor…')
+                elif kind == 'dxf_preview_flat':
                     # Provisional display only. Export review/cache require the
                     # final payload after live validation and full restoration.
                     self.preview.show_pending_flat(result)
