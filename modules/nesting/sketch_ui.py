@@ -2,14 +2,16 @@
 
 from math import ceil, floor, log10
 
-from PySide6.QtCore import QLineF, QRectF, Qt, Signal
+from PySide6.QtCore import QLineF, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QKeySequence, QPainter, QPainterPath, QPen, QShortcut
 from PySide6.QtWidgets import (
-    QCheckBox, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QGraphicsScene,
-    QGraphicsView, QHBoxLayout, QLineEdit, QSpinBox, QVBoxLayout,
+    QButtonGroup, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox,
+    QGraphicsScene, QGraphicsView, QGridLayout, QGroupBox, QHBoxLayout, QLineEdit,
+    QPushButton, QSizePolicy, QSpinBox, QToolButton, QVBoxLayout,
 )
 
 from gui_qt.components import button, label
+from gui_qt.icons import icon
 from gui_qt.theme import COLORS
 from .sketch import Arc, Circle, Line, arc_through, distance, drawn_part, fillet, rectangle
 
@@ -138,8 +140,7 @@ def millimetres(minimum, initial):
 
 
 class SketchDialog(QDialog):
-    TOOLS = (('Çizgi','line'),('3 nokta yay','arc'),('Daire','circle'),
-             ('Dikdörtgen','rectangle'),('Köşe radyüsü','fillet'))
+    TOOLS = (('Çizgi','line'),('Daire','circle'),('Yay (3 nokta)','arc'),('Dikdörtgen','rectangle'))
 
     def __init__(self, parent, project, sheet):
         super().__init__(parent)
@@ -149,6 +150,7 @@ class SketchDialog(QDialog):
         self.entities, self.past, self.future = [],[],[]
         self.pending = []
         self.line_steps = 0
+        self.active_tool = 'line'
         self.fitted = False
         panel = QVBoxLayout(self)
         details = QHBoxLayout(); panel.addLayout(details)
@@ -164,27 +166,14 @@ class SketchDialog(QDialog):
             widget.setAccessibleName(title)
             details.addWidget(label(title,wrap=False)); details.addWidget(widget,1 if widget is self.code else 0)
 
-        tools = QHBoxLayout(); panel.addLayout(tools)
-        self.tool = QComboBox(); self.tool.setAccessibleName('Çizim aracı')
-        for title,key in self.TOOLS:
-            self.tool.addItem(title,key)
-        tools.addWidget(self.tool)
-        self.radius = millimetres(.001,5.); self.radius.setAccessibleName('Radyüs (mm)')
-        tools.addWidget(label('R (mm)',wrap=False)); tools.addWidget(self.radius)
-        self.snap = QCheckBox('Uç yakala'); self.snap.setChecked(True); tools.addWidget(self.snap)
-        self.close_line = button('Konturu kapat',self.close_contour); tools.addWidget(self.close_line)
-        self.undo_button = button('Geri al',self.undo); tools.addWidget(self.undo_button)
-        self.redo_button = button('Yinele',self.redo); tools.addWidget(self.redo_button)
-        tools.addStretch()
-
         self.view = SketchView(parent.context.appearance,self)
+        panel.addLayout(self.build_toolbar())
         panel.addWidget(self.view,1)
         numeric = QHBoxLayout(); panel.addLayout(numeric)
         self.x = millimetres(-100000.,0.); self.y = millimetres(-100000.,0.)
         for title,field in (('X (mm)',self.x),('Y (mm)',self.y)):
             field.setAccessibleName(title); numeric.addWidget(label(title,wrap=False)); numeric.addWidget(field)
         numeric.addWidget(button('Noktayı işle',lambda:self.accept_point(self.x.value(),self.y.value())))
-        numeric.addWidget(button('Sığdır',self.view.fit))
         numeric.addStretch()
         self.cursor_position = label('',wrap=False); numeric.addWidget(self.cursor_position)
 
@@ -194,16 +183,86 @@ class SketchDialog(QDialog):
         buttons.button(QDialogButtonBox.Cancel).setText('Vazgeç')
         buttons.accepted.connect(self.save_part); buttons.rejected.connect(self.reject)
         panel.addWidget(buttons)
-        for control in self.findChildren(type(self.undo_button)):
+        for control in self.findChildren(QPushButton):
             control.setAutoDefault(False)
         self.view.pointClicked.connect(lambda x,y:self.accept_point(*self.snapped(x,y)))
         self.view.pointMoved.connect(self.hover)
-        self.tool.currentIndexChanged.connect(self.cancel_points)
         for name,action in ((QKeySequence.Undo,self.undo),(QKeySequence.Redo,self.redo)):
             shortcut = QShortcut(QKeySequence(name),self.view)
             shortcut.setContext(Qt.WidgetWithChildrenShortcut)
             shortcut.activated.connect(action)
         self.update_tools()
+
+    def build_toolbar(self):
+        toolbar = QHBoxLayout()
+        toolbar.setSpacing(8)
+
+        def section(title):
+            box = QGroupBox(title,self)
+            grid = QGridLayout(box)
+            grid.setContentsMargins(8,10,8,7)
+            grid.setSpacing(4)
+            toolbar.addWidget(box)
+            return grid
+
+        drawing = section('Çizim')
+        editing = section('Düzenleme')
+        viewing = section('Görünüm')
+        self.tool_buttons = {}
+        modes = QButtonGroup(self)
+
+        def command(title,image,callback=None,*,large=False):
+            control = QToolButton()
+            control.setProperty('ribbonCommand',True)
+            control.setText(title)
+            control.setAccessibleName(title)
+            control.setToolTip(title)
+            control.setIcon(icon('sketch_'+image,self.view.colors['accent']))
+            size = 30 if large else 19
+            control.setIconSize(QSize(size,size))
+            style = Qt.ToolButtonTextUnderIcon if large else Qt.ToolButtonTextBesideIcon
+            control.setToolButtonStyle(style)
+            control.setSizePolicy(QSizePolicy.Minimum,QSizePolicy.Fixed)
+            if callback:
+                control.clicked.connect(callback)
+            return control
+
+        def tool(title,key,*,large=False):
+            control = command(title,key,large=large)
+            control.setCheckable(True)
+            modes.addButton(control)
+            self.tool_buttons[key] = control
+            return control
+
+        for index,(title,key) in enumerate(self.TOOLS):
+            drawing.addWidget(tool(title,key,large=True),0,index,Qt.AlignTop)
+        editing.addWidget(tool('Köşe radyüsü','fillet'),0,0)
+        self.close_line = command('Konturu kapat','close',self.close_contour)
+        editing.addWidget(self.close_line,0,1)
+        self.undo_button = command('Geri al','undo',self.undo)
+        self.redo_button = command('Yinele','redo',self.redo)
+        editing.addWidget(self.undo_button,1,0)
+        editing.addWidget(self.redo_button,1,1)
+        self.radius = millimetres(.001,5.)
+        self.radius.setAccessibleName('Radyüs (mm)')
+        editing.addWidget(label('Radyüs (mm)',wrap=False),2,0)
+        editing.addWidget(self.radius,2,1)
+
+        self.snap = command('Uç yakala','snap')
+        self.snap.setCheckable(True)
+        self.snap.setChecked(True)
+        viewing.addWidget(self.snap,0,0)
+        viewing.addWidget(command('Sığdır','fit',self.view.fit),1,0)
+        toolbar.addStretch(1)
+        self.tool_buttons[self.active_tool].setChecked(True)
+        for key,control in self.tool_buttons.items():
+            control.toggled.connect(lambda checked,key=key:self.set_tool(key) if checked else None)
+        return toolbar
+
+    def set_tool(self,key):
+        self.active_tool = key
+        self.cancel_points()
+        self.view.setFocus()
 
     def showEvent(self,event):
         super().showEvent(event)
@@ -218,7 +277,7 @@ class SketchDialog(QDialog):
             super().keyPressEvent(event)
 
     def update_tools(self):
-        key = self.tool.currentData()
+        key = self.active_tool
         self.radius.setEnabled(key in ('circle','fillet'))
         self.close_line.setEnabled(key=='line' and self.line_steps>=2)
         self.undo_button.setEnabled(bool(self.past)); self.redo_button.setEnabled(bool(self.future))
@@ -231,7 +290,7 @@ class SketchDialog(QDialog):
 
     def snapped(self,x,y):
         point = (x,y)
-        if not self.snap.isChecked() and self.tool.currentData()!='fillet':
+        if not self.snap.isChecked() and self.active_tool!='fillet':
             return point
         ends = [endpoint for entity in self.entities if isinstance(entity,(Line,Arc))
                 for endpoint in (entity.start,entity.end)]
@@ -242,7 +301,7 @@ class SketchDialog(QDialog):
     def hover(self,x,y):
         self.cursor_position.setText(f'X {x:.2f} · Y {y:.2f} mm')
         point = self.snapped(x,y)
-        key = self.tool.currentData()
+        key = self.active_tool
         ghost = []
         if key=='circle':
             ghost = [Circle(point,self.radius.value())]
@@ -263,7 +322,7 @@ class SketchDialog(QDialog):
         self.update_tools()
 
     def accept_point(self,x,y):
-        key = self.tool.currentData()
+        key = self.active_tool
         point = (x,y)
         try:
             if key=='fillet':

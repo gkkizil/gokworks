@@ -5,7 +5,7 @@ from io import StringIO
 import ezdxf
 import pytest
 from PySide6.QtCore import QPointF, Qt
-from PySide6.QtWidgets import QDialog, QFileDialog
+from PySide6.QtWidgets import QDialog, QFileDialog, QPushButton, QToolButton
 from shapely.geometry import box
 
 from .test_nesting_gui import window  # noqa: F401
@@ -145,23 +145,40 @@ def test_sketch_menu_creates_a_part_without_losing_existing_placements(window,qt
 
     def draw(dialog):
         dialog.code.setText('Çizim parçası')
-        dialog.tool.setCurrentIndex(dialog.tool.findData('line'))
+        dialog.resize(820,560)
+        dialog.show()
+        qtbot.waitUntil(dialog.isVisible)
+        assert {control.text() for control in dialog.tool_buttons.values()}=={
+            'Çizgi','Daire','Yay (3 nokta)','Dikdörtgen','Köşe radyüsü'}
+        commands = dialog.findChildren(QToolButton)
+        assert len(commands)==10
+        icons = [control.icon().pixmap(control.iconSize()).toImage() for control in commands]
+        assert all(not image.isNull() for image in icons)
+        assert all(image != other for index,image in enumerate(icons) for other in icons[:index])
+        assert dialog.width()==820
+        for control in commands:
+            assert control.isVisible() and dialog.rect().contains(control.mapTo(dialog,control.rect().bottomRight()))
+        dialog.tool_buttons['line'].click()
         for x,y in ((0,0),(60,0),(60,35),(0,35)):
             dialog.x.setValue(x); dialog.y.setValue(y)
-            command = next(widget for widget in dialog.findChildren(type(dialog.undo_button))
+            command = next(widget for widget in dialog.findChildren(QPushButton)
                            if widget.text()=='Noktayı işle')
             command.click()
         dialog.close_line.click()
-        dialog.tool.setCurrentIndex(dialog.tool.findData('fillet'))
+        qtbot.mouseClick(dialog.tool_buttons['arc'],Qt.LeftButton)
+        dialog.accept_point(15.,15.)
+        assert dialog.active_tool=='arc' and dialog.pending
+        qtbot.mouseClick(dialog.tool_buttons['fillet'],Qt.LeftButton)
+        assert dialog.active_tool=='fillet' and not dialog.pending
         dialog.accept_point(0.,0.)
-        dialog.tool.setCurrentIndex(dialog.tool.findData('circle'))
+        qtbot.mouseClick(dialog.tool_buttons['circle'],Qt.LeftButton)
         dialog.accept_point(25.,15.)
         dialog.undo_button.click(); dialog.redo_button.click()
         dialog.save_part()
         return QDialog.Accepted if dialog.part is not None else QDialog.Rejected
 
     monkeypatch.setattr(SketchDialog,'exec',draw)
-    page.sketch_action.trigger()
+    qtbot.mouseClick(page.draw_part_button,Qt.LeftButton)
     assert page.project.parts[-1].code=='Çizim parçası'
     assert len(page.project.parts[-1].polygon.interiors)==1
     assert page.result.placements==[row] and page.result.unplaced==[page.project.parts[-1].id]

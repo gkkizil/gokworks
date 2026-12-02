@@ -13,7 +13,7 @@ import traceback
 
 from PySide6 import __version__ as pyside_version
 from PySide6.QtCore import qVersion, QLibraryInfo
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QToolButton
 
 
 def check(output):
@@ -343,12 +343,21 @@ def check(output):
         workbench = w.pages['nesting']
         sketch = SketchDialog(workbench,manual_project,manual_project.sheets[0])
         try:
-            sketch.tool.setCurrentIndex(sketch.tool.findData('rectangle'))
+            sketch.resize(820,560)
+            sketch.show()
+            app.processEvents()
+            assert sketch.width()==820
+            commands = sketch.findChildren(QToolButton)
+            assert len(commands)==10 and not workbench.draw_part_button.icon().isNull()
+            assert all(control.isVisible() and control.text() and not control.icon().isNull()
+                       and sketch.rect().contains(control.mapTo(sketch,control.rect().bottomRight()))
+                       for control in commands)
+            sketch.tool_buttons['rectangle'].click()
             sketch.accept_point(0.,0.)
             sketch.accept_point(80.,50.)
-            sketch.tool.setCurrentIndex(sketch.tool.findData('fillet'))
+            sketch.tool_buttons['fillet'].click()
             sketch.accept_point(0.,0.)
-            sketch.tool.setCurrentIndex(sketch.tool.findData('circle'))
+            sketch.tool_buttons['circle'].click()
             sketch.accept_point(30.,20.)
             sketch.save_part()
             assert sketch.part is not None, sketch.note.text()

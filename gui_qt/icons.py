@@ -135,6 +135,57 @@ def icon(name, color=ICON_NEUTRAL):
     elif name == 'inspector':
         painter.drawRect(5,7,38,34);painter.drawLine(29,7,29,41)
         painter.drawLine(34,16,39,16);painter.drawLine(34,23,39,23)
+    elif name == 'sketch':
+        painter.drawPolyline([QPointF(29,7), QPointF(8,7), QPointF(8,39), QPointF(39,39), QPointF(39,25)])
+        painter.drawPolygon([QPointF(18,30), QPointF(21,21), QPointF(37,5), QPointF(43,11),
+                             QPointF(27,27)])
+    elif name == 'sketch_line':
+        painter.drawLine(8,39,40,9)
+        for x,y in ((8,39),(40,9)):
+            painter.drawRect(x-2,y-2,4,4)
+    elif name == 'sketch_circle':
+        painter.drawEllipse(6,6,36,36)
+        painter.drawLine(20,24,28,24)
+        painter.drawLine(24,20,24,28)
+    elif name == 'sketch_arc':
+        painter.drawArc(6,7,36,42,0,180*16)
+        for x,y in ((6,28),(24,7),(42,28)):
+            painter.drawRect(x-2,y-2,4,4)
+    elif name == 'sketch_rectangle':
+        painter.drawRect(6,11,36,26)
+        painter.drawRect(4,9,4,4)
+        painter.drawRect(40,35,4,4)
+    elif name == 'sketch_fillet':
+        path = QPainterPath(QPointF(9,8))
+        path.lineTo(9,23)
+        path.arcTo(QRectF(9,9,28,28),180,90)
+        path.lineTo(41,37)
+        painter.drawPath(path)
+        painter.drawLine(11,34,20,25)
+    elif name == 'sketch_close':
+        painter.drawPolyline([QPointF(12,27), QPointF(24,8), QPointF(40,37), QPointF(7,37)])
+        painter.drawLine(7,37,12,27)
+        painter.drawLine(12,27,5,29)
+        painter.drawLine(12,27,14,34)
+    elif name in ('sketch_undo','sketch_redo'):
+        if name == 'sketch_redo':
+            painter.translate(48,0)
+            painter.scale(-1,1)
+        path = QPainterPath(QPointF(7,18))
+        path.lineTo(27,18)
+        path.cubicTo(46,18,46,37,27,37)
+        painter.drawPath(path)
+        painter.drawPolyline([QPointF(16,9), QPointF(7,18), QPointF(16,27)])
+    elif name == 'sketch_snap':
+        painter.drawRect(18,18,12,12)
+        painter.drawLine(24,5,24,13)
+        painter.drawLine(24,35,24,43)
+        painter.drawLine(5,24,13,24)
+        painter.drawLine(35,24,43,24)
+    elif name == 'sketch_fit':
+        painter.drawRect(16,16,16,16)
+        for x,y,dx,dy in ((6,6,1,1),(42,6,-1,1),(6,42,1,-1),(42,42,-1,-1)):
+            painter.drawPolyline([QPointF(x+8*dx,y),QPointF(x,y),QPointF(x,y+8*dy)])
     else:
         painter.drawLine(8, 37, 8, 12)
         painter.drawLine(8, 37, 39, 37)

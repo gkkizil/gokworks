@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (QWidget, QHBoxLayout, QVBoxLayout, QBoxLayout, QT
     QSizePolicy, QTreeView, QStatusBar, QTabWidget, QFrame)
 
 from gui_qt.components import BasePage, card, label, button, scroll, configure_view, show_details, ValueForm, ElidedLabel
+from gui_qt.icons import icon
 from gui_qt.models import TableModel, Column, FilterProxy
 from gui_qt.theme import COLORS
 from modules.nesting.ui_widgets import Editor, Values, NestingCanvas, NestingTableModel
@@ -102,6 +103,10 @@ class NestingPage(BasePage):
         self.settings_button = button('Sac ve ayarlar',self.show_settings,flat=True)
         self.controls.append(self.settings_button)
         spacer = QWidget(); spacer.setSizePolicy(QSizePolicy.Expanding,QSizePolicy.Preferred); commands.addWidget(spacer)
+        self.draw_part_button = button('Parça çiz',self.draw_part); commands.addWidget(self.draw_part_button)
+        self.draw_part_button.setIcon(icon('sketch',COLORS[self.context.appearance]['accent']))
+        self.draw_part_button.setToolTip('Çizgi, daire, yay, dikdörtgen ve köşe radyüsü ile parça oluştur')
+        self.controls.append(self.draw_part_button)
         self.stop_button = button('Durdur',self.jobs.cancel,destructive=True); self.stop_button.hide(); commands.addWidget(self.stop_button)
         self.stop_button.clicked.connect(self.cancel_folder_import)
         self.nest_button = button('Yerleştir',self.start_nest,primary=True); commands.addWidget(self.nest_button)
@@ -121,7 +126,6 @@ class NestingPage(BasePage):
         title_row.addWidget(eyebrow('Parçalar')); title_row.addStretch()
         self.import_button = button('DXF ekle', self.import_dialog); title_row.addWidget(self.import_button)
         self.import_button.setToolTip('DXF veya DWG dosyaları seç (Ctrl+I)')
-        from gui_qt.icons import icon
         self.import_folder_button=QToolButton();self.import_folder_button.setIcon(icon('folder',COLORS[self.context.appearance]['muted']))
         self.import_folder_button.setProperty('nestingIcon','folder')
         self.import_folder_button.setAccessibleName('Klasör ve alt klasörlerden DXF/DWG ekle')
@@ -298,7 +302,6 @@ class NestingPage(BasePage):
 
     def bind_commands(self):
         from PySide6.QtGui import QAction
-        from gui_qt.icons import icon
         def action(menu, text, callback, image='', shortcut=None):
             item = menu.addAction(text,callback)
             if image: item.setIcon(icon(image,COLORS[self.context.appearance]['muted']))
@@ -316,7 +319,7 @@ class NestingPage(BasePage):
         folder_action=action(files,'Klasör ve alt klasörlerden ekle…',self.import_folder_dialog,'folder')
         self.controls.append(folder_action)
         edit = self.command_menus['DÜZENLE']
-        self.sketch_action = action(edit,'Parça çiz…',self.draw_part)
+        self.sketch_action = action(edit,'Parça çiz…',self.draw_part,'sketch')
         self.controls.append(self.sketch_action)
         self.edit_action = action(edit,'Seçili parçayı düzenle…',self.edit_part)
         self.marking_action = action(edit,'Seçili parçalara markalama…',self.edit_marking)
@@ -1479,7 +1482,7 @@ class NestingPage(BasePage):
     def theme_changed(self):
         self.style_sheet_tabs()
         apply_design(self,self.context.appearance)
-        from gui_qt.icons import icon
+        self.draw_part_button.setIcon(icon('sketch',COLORS[self.context.appearance]['accent']))
         for menu in self.command_menus.values():
             for action in menu.actions():
                 name = action.property('nestingIcon')
