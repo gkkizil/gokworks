@@ -221,6 +221,24 @@ def test_large_certificate_retains_poses_and_rejects_an_unfinished_outline(monke
     assert worker._certificate_result() is None
 
 
+def test_part_in_part_pair_keeps_exact_identities_rotation_and_clearance():
+    from modules.nesting.opening_pairs import build_pairs, expand_pairs
+
+    host = Part.create('Frame',box(10,8,90,88).difference(box(30,28,70,68)),quantity=2)
+    insert = Part.create('Insert',box(3,4,21,21))
+    restricted = Part.create('Grain locked',box(0,0,35,28),grain_locked=True)
+    sheet = Sheet('s','Plate',160,140,stock=1)
+    order = project([host,insert,restricted],[sheet])
+    paired,templates = build_pairs(order.options,order.parts,lambda:None)
+    identifier, = templates
+    assert (templates[identifier].host_id,templates[identifier].insert_id)==(host.id,insert.id)
+    assert {part.id:part.quantity for part in paired}=={host.id:1,restricted.id:1,identifier:1}
+    rows,counts = expand_pairs([Placement(identifier,1,sheet.id,1,110,20,90)],templates,lambda:None)
+    assert counts=={host.id:1,insert.id:1}
+    assert all(row.angle==90 and row.sheet_number==1 for row in rows)
+    assert validate_result(order,result(order,rows),complete=False)
+
+
 def test_replacing_the_loaded_group_preserves_other_materials_and_rejects_invalid_geometry(tmp_path):
     part = Part.create('A',box(0,0,60,40),quantity=1)
     other = Part.create('B',box(0,0,10,10),material='AISI 304')
