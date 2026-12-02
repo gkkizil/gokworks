@@ -10,6 +10,7 @@ from itertools import repeat
 import json
 import logging
 import math
+import mmap
 import os
 from pathlib import Path
 import subprocess
@@ -36,6 +37,7 @@ REVISION = '51ea17c173b9fe9e4ba810ede538c7cc885d05f2'
 EXECUTABLE = 'packingsolver_irregular.exe'
 EXECUTABLE_SHA256 = 'a2b3813e4a86f2ece95760a6be680c0233ec1e8486e7941421fda4a6b7239d22'
 CERTIFICATE_LIMIT = 64 * 1024 * 1024
+CERTIFICATE_RAW_LIMIT = 512 * 1024 * 1024
 STOCK_PROBE_EXIT_GRACE = .9
 PARTITION_EXIT_GRACE = 2.
 PARTITION_START_SECONDS = 8.
@@ -346,6 +348,34 @@ def _placements(certificate, parts, stocks, origins, *, reflected_axis=None):
     return placements, copied
 
 
+def _read_certificate_bytes(stream):
+    size = os.fstat(stream.fileno()).st_size
+    if size<=CERTIFICATE_LIMIT:
+        return stream.read(CERTIFICATE_LIMIT+1)
+    if size>CERTIFICATE_RAW_LIMIT:
+        raise ValueError('PackingSolver certificate exceeds the size limit.')
+
+    # The pinned CLI writes an indented outline for every copy. Placement
+    # validation reconstructs those outlines from our original model.
+    with mmap.mmap(stream.fileno(),size,access=mmap.ACCESS_READ) as raw:
+        newline = b'\r\n' if raw[:3]==b'{\r\n' else b'\n'
+        opening = newline+b'                    "item_shapes": ['+newline
+        closing = newline+b'                    ]'
+        result = bytearray()
+        start = 0
+        while True:
+            marker = raw.find(opening,start)
+            keep = size if marker==-1 else marker+len(opening)
+            if len(result)+keep-start>CERTIFICATE_LIMIT:
+                raise ValueError('PackingSolver certificate exceeds the size limit.')
+            result.extend(raw[start:keep])
+            if marker==-1:
+                return result
+            start = raw.find(closing,keep)
+            if start==-1:
+                raise ValueError('PackingSolver certificate has an unfinished outline.')
+
+
 def _reap(process):
     if process.poll() is None:
         process.kill()
@@ -424,7 +454,7 @@ class _Search:
         try:
             def read():
                 with self.certificate.open('rb') as stream:
-                    return stream.read(CERTIFICATE_LIMIT+1)
+                    return _read_certificate_bytes(stream)
             data = filesystem_call(read)
             if len(data)>CERTIFICATE_LIMIT:
                 raise ValueError('PackingSolver certificate exceeds the size limit.')
