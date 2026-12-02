@@ -201,6 +201,26 @@ def test_certificate_cannot_expand_beyond_copy_or_sheet_stock(copies,expected):
         packing_solver._placements(certificate,[part],[[sheet]],[(0,0)])
 
 
+@pytest.mark.parametrize('newline',['\n','\r\n'])
+def test_large_certificate_retains_poses_and_rejects_an_unfinished_outline(monkeypatch,tmp_path,newline):
+    part = Part.create('A',box(0,0,20,20),quantity=2)
+    sheet = Sheet('s','Plate',100,80,stock=1)
+    order = project([part],[sheet])
+    detail = [dict(shape=[dict(type='LineSegment',xs=i,xe=i+1) for i in range(80)])]
+    items = [dict(pose(),item_shapes=detail),dict(pose(42,12),item_shapes=[])]
+    data = json.dumps(dict(bins=[dict(id=0,copies=1,items=items)]),indent=4,sort_keys=True)
+    certificate = tmp_path/'certificate.json'
+    certificate.write_bytes(data.replace('\n',newline).encode())
+    monkeypatch.setattr(packing_solver,'CERTIFICATE_LIMIT',1024)
+    worker = packing_solver._Search(order,[part],[[sheet]],[(0,0)],certificate,None)
+    rows,count = worker._certificate_result()
+    assert count[part.id]==2 and [row.x for row in rows]==[12,42]
+    assert validate_result(order,result(order,rows))
+    broken = data[:data.index('\n                    ],')]
+    certificate.write_bytes(broken.replace('\n',newline).encode())
+    assert worker._certificate_result() is None
+
+
 def test_replacing_the_loaded_group_preserves_other_materials_and_rejects_invalid_geometry(tmp_path):
     part = Part.create('A',box(0,0,60,40),quantity=1)
     other = Part.create('B',box(0,0,10,10),material='AISI 304')

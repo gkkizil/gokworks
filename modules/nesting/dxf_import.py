@@ -252,6 +252,13 @@ class OpenContour(ValueError):
 
 
 AUTO_JOIN_LIMIT = .05   # mm: largest end gap closed automatically (well below cutting tolerances)
+MIN_SHORT_EDGE_JOIN = 1e-9  # mm: resolving a short edge must leave distinct endpoints
+
+
+class _ShortCutEdge(ValueError):
+    def __init__(self, tolerance):
+        super().__init__('Sıfır uzunluklu veya kendi kendini kesen kontur bulundu.')
+        self.tolerance = tolerance
 
 
 def read_dxf(filename, *, join_tolerance=.001, drawing_layout=False, **options):
@@ -262,12 +269,19 @@ def read_dxf(filename, *, join_tolerance=.001, drawing_layout=False, **options):
     open end has exactly one partner within AUTO_JOIN_LIMIT and nothing
     branches, the file is read again with that join tolerance; the gap is
     already part of the collision clearance (endpoint_error).
+    Where snapping collapses a nonzero cut line, retry once with more precise
+    endpoint joining so the original boundary still has to close on its own.
     """
     if drawing_layout:
         from .drawing_import import read_drawing
         return read_drawing(filename, join_tolerance=join_tolerance, **options)
     try:
         return _read_dxf(filename, join_tolerance=join_tolerance, **options)
+    except _ShortCutEdge as error:
+        parts = _read_dxf(filename, join_tolerance=error.tolerance, **options)
+        for part in parts:
+            part.notes.insert(0, f'Kısa kesim çizgileri için uç toleransı {error.tolerance:g} mm olarak daraltıldı.')
+        return parts
     except OpenContour as error:
         if error.branching or error.gap is None or error.gap > AUTO_JOIN_LIMIT or error.gap <= join_tolerance:
             raise
@@ -336,6 +350,8 @@ def _read_dxf(filename, *, material='S235JR', thickness=2, quantity=1, unit=None
     mark_lines = []
     records = []; ends = Counter(); curved = False; endpoint_error = 0.; point_count = 0; plane = None
     endpoints = defaultdict(list)
+    shortest_cut_line = math.inf
+    short_cut_line_rejected = False
     def snap(point):
         nonlocal endpoint_error
         key = tuple(math.floor(c/join_tolerance) for c in point)
@@ -372,14 +388,27 @@ def _read_dxf(filename, *, material='S235JR', thickness=2, quantity=1, unit=None
                 raise ValueError(f'{layer}: sıfır uzunluklu markalama izi bulundu.')
             mark_lines.append(line)
             continue
+        raw_line_length = None
+        if entity.dxftype()=='LINE':
+            raw_line_length = math.dist(points[0],points[-1])
+            if raw_line_length:
+                shortest_cut_line = min(shortest_cut_line,raw_line_length)
         if not closed:
             points[0] = snap(points[0]); points[-1] = snap(points[-1])
             ends[points[0]] += 1; ends[points[-1]] += 1
         line = LineString(points)
+        if line.length<=join_tolerance and raw_line_length and raw_line_length>3*MIN_SHORT_EDGE_JOIN:
+            short_cut_line_rejected = True
+            continue
         if line.length <= join_tolerance or not line.is_simple:
             raise ValueError('Sıfır uzunluklu veya kendi kendini kesen kontur bulundu.')
         curved |= has_curves
         records.append((entity, line))
+    if short_cut_line_rejected:
+        precise_join = min(join_tolerance/2,shortest_cut_line/3)
+        if precise_join>=MIN_SHORT_EDGE_JOIN:
+            raise _ShortCutEdge(precise_join)
+        raise ValueError('Sıfır uzunluklu veya kendi kendini kesen kontur bulundu.')
     if not records:
         raise ValueError('Seçilen katmanlarda kesim konturu yok.')
     if any(v != 2 for v in ends.values()):

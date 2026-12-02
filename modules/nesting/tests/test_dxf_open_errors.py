@@ -68,6 +68,28 @@ def test_real_gap_is_refused_with_its_size_and_location(tmp_path):
     assert 'açık uç' in text and '1.0000 mm' in text and 'x=0.000' in text
 
 
+def test_closed_contour_preserves_short_cut_lines(tmp_path):
+    def short_edges(doc, msp):
+        msp.add_line((0, 6e-6), (0, 2e-6))
+        msp.add_line((0, 2e-6), (0, 0))
+
+    path = _gapped(tmp_path / 'short.dxf', 6e-6, short_edges)
+    original = path.read_bytes()
+    part, = read_dxf(path)
+    assert part.area == pytest.approx(5000)
+    assert 0 < part.join_tolerance < 2e-6
+    assert 'Kısa kesim çizgileri' in part.notes[0]
+    assert path.read_bytes() == original
+
+
+def test_short_cut_line_cannot_make_an_open_contour_valid(tmp_path):
+    def short_edge(doc, msp):
+        msp.add_line((0, 1.000002), (0, 1.))
+
+    with pytest.raises(ValueError,match='açık uç'):
+        read_dxf(_gapped(tmp_path / 'open.dxf', 1.000002, short_edge))
+
+
 def test_bend_line_touching_the_outline_names_its_layer_and_reads_once_excluded(tmp_path):
     def bend(doc, msp):
         doc.layers.add('BUKUM'); msp.add_line((40, 0), (40, 50), dxfattribs={'layer': 'BUKUM'})
