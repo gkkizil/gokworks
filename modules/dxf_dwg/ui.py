@@ -23,20 +23,6 @@ def capture(request, cache, stop=None, **options):
     return read_preview(request, cache, stop, **options)
 
 
-def _snapshot_store(settings):
-    """Preview snapshots on disk beside this settings file (local, not roaming, for the real one)."""
-    path = getattr(settings, 'path', None)
-    if path is None:
-        return None
-    import os
-    from shared.settings import SETTINGS_PATH
-    from .preview.store import SnapshotStore
-    path = Path(path)
-    base = (Path(os.environ['LOCALAPPDATA']) / 'GOKWORKS' if path == SETTINGS_PATH and os.environ.get('LOCALAPPDATA')
-            else path.parent)
-    return SnapshotStore(base / 'cache' / 'dxf-preview')
-
-
 def _accepts(function, name):
     """Whether a (possibly injected) preview reader takes the keyword ``name``."""
     import inspect
@@ -172,7 +158,7 @@ class DxfDwgPage(ExportPage):
         self.preview.meshVisibilityChanged.connect(lambda value: self.settings.set('dxf_dwg_show_3d', value))
         self.preview.refresh_button.setToolTip('Önizlemeyi yeniler; değiştirilmiş SolidWorks belgeleri sessizce otomatik kaydedilir.')
         self.preview_cache = MeshCache()
-        self.preview_snapshots = PreviewCache(store=_snapshot_store(self.settings))
+        self.preview_snapshots = PreviewCache()
         self.preview_snapshot_cached = False
         self.preview_snapshot_key = None
         self.preview_generation = 0

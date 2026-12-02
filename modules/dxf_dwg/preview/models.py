@@ -125,43 +125,31 @@ class PreviewCache:
     include Python point/metadata overhead, rather than just mesh byte arrays.
     Snapshots are visual history; production review still validates live CAD.
     """
-    def __init__(self, maximum=64 * 1024 * 1024, entries=64, store=None):
+    def __init__(self, maximum=64 * 1024 * 1024, entries=64):
         self.maximum, self.entries = maximum, entries
         self.items = OrderedDict()
         self.size = 0
-        self.store = store  # optional SnapshotStore: snapshots that outlive the session
 
     def get(self, key):
-        if key not in self.items:
-            payload = self.store.load(key) if self.store is not None else None
-            if payload is not None:
-                self._remember(key, payload)
-            return payload
+        if key not in self.items:return None
         self.items.move_to_end(key)
         return self.items[key][0]
 
     def put(self, key, payload):
-        if self._remember(key, payload) and self.store is not None:
-            self.store.save(key, payload)
-
-    def _remember(self, key, payload):
-        if not payload.flat or not payload.flat.strokes:return False
+        if not payload.flat or not payload.flat.strokes:return
         size = payload.mesh.size + 1024
         size += sum(512 + len(s.points)*192 + 4*(len(s.layer)+len(s.color)) for s in payload.flat.strokes)
         size += sum(256 + 4*(len(str(k))+len(str(v))) for k,v in payload.info)
         size += sum(128 + len(w)*4 for w in (*payload.warnings,*payload.flat.warnings))
         if key in self.items:self.size -= self.items.pop(key)[1]
-        if size>self.maximum:return False
+        if size>self.maximum:return
         self.items[key] = (payload,size);self.size += size
         while self.size>self.maximum or len(self.items)>self.entries:
             self.size -= self.items.popitem(last=False)[1][1]
-        return True
 
     def invalidate_source(self, source):
         for key in list(self.items):
             if key[0].source==source:self.size -= self.items.pop(key)[1]
-        if self.store is not None:
-            self.store.discard_source(source)
 
     def clear(self):
         self.items.clear();self.size = 0
