@@ -21,6 +21,9 @@ ATMOSPHERE_PA = 101325.
 DEFAULT_DENSITY = 870.
 DEFAULT_E = 210e9
 BUCKLING_SAFETY = 3.5
+# Mil çeliği akma sınırı (E355/St52) ve çekilmiş hidrolik borunun pürüzlülüğü: ön tasarım kabulleri.
+ROD_YIELD = 355e6
+PIPE_ROUGHNESS = 1.5e-6
 CYLINDER_EFFICIENCY = .95
 RELIEF_FACTOR = 1.1
 OVERLOAD = .10

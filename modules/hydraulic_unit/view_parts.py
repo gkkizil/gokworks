@@ -21,12 +21,13 @@ PLAIN_ISSUES = {
     'MOTOR_SMALL': ('Elle seçilen motorun gücü yetersiz.', 'Motor alanını boş bırakıp öneriyi kullanın veya daha güçlü motor seçin.'),
     'CYCLE_NOT_CLOSED': ('Silindir çevrim sonunda başlangıç yerine dönmüyor.', 'Hareketler adımında milin geri döneceği bir geri çekme ekleyin.'),
     'TANK_VOLUME': ('Tankın kullanılabilir yağ hacmi yetersiz.', 'Tank ölçülerini büyütün veya doluluk oranını kontrol edin.'),
+    'BUCKLING_LENGTH': ('Burkulma boyu silindirin açık boyundan kısa girilmiş.', 'Ayrıntılı ayarlarda burkulma boyunu açık silindirin pim arası boyu olarak girin.'),
 }
 SECTION_FOR_NODE = {'motor': 2, 'pump': 2, 'relief': 2, 'pipe': 3, 'tank': 4, 'cooler': 4, 'accumulator': 5}
 
 ISSUE_NODE = {'HOT_OIL': 'cooler', 'COOLER': 'cooler', 'BUCKLING': 'cylinder', 'VELOCITY': 'pipe', 'CAPACITY': 'pump',
               'RELIEF_LIMIT': 'relief', 'MOTOR_SMALL': 'motor', 'CYCLE_NOT_CLOSED': 'cylinder', 'TANK_VOLUME': 'tank',
-              'ACC_SERIES': 'accumulator'}
+              'ACC_SERIES': 'accumulator', 'BUCKLING_LENGTH': 'cylinder'}
 def text_number(value, digits=3):
     """Display only: rounded with a decimal comma. The exact SI value stays in ``_shown``."""
     text = f'{value:.{digits}f}'

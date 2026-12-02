@@ -3,9 +3,12 @@
 Sabit pompa: hız kısılırsa fazla debi emniyet valfinden geçer; beklemede
 tüm debi valfe gider. Değişken pompa: kompansatör veya sabit mil gücü sınırı.
 Yükün hareketi sürüklediği (overrunning), transient ve eşzamanlı fazlar yoktur.
+Basınç hattı tek bir çaptır (kullanıcı çapı veya en yüksek hat debisinin
+nominal çapı); her fazın kaybı bu çapla hesaplanır. Rejeneratif bağlantı
+valfte kabul edilir: silindir giriş hattından A1·v geçer, pompadan Ar·v.
 """
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from .models import Project
 from .cylinder import areas, required_pressure, effective_area, buckling
 from .pump_motor import pump_flow, required_displacement, select_motor, available_flow
@@ -35,6 +38,7 @@ class PhaseResult:
     line_pressure_drop: float
     start_position: float
     end_position: float
+    line_flow: float = 0.
 
 
 def calculate_cycle(project: Project) -> dict:
@@ -61,7 +65,7 @@ def calculate_cycle(project: Project) -> dict:
             raise InputError(field + '.cylinder_id', 'Fazın silindiri bulunamadı.')
         c = cylinders[f.cylinder_id]
         start = positions[c.id]
-        speed = 0.; q = 0.; qr = 0.; useful = 0.; pressure = 0.
+        speed = 0.; q = 0.; qr = 0.; useful = 0.; pressure = 0.; line = 0.
         if f.kind in ('hold','idle'):
             if f.speed is not None:
                 raise InputError(field + '.speed', 'Bekleme/boşta fazında yalnız süre girin.')
@@ -81,6 +85,9 @@ def calculate_cycle(project: Project) -> dict:
             area, opposite = effective_area(c, f.kind)
             q = area * speed
             qr = opposite * speed
+            # Regeneration in the valve: the annulus return joins the pump flow,
+            # so the cylinder's inlet line carries the full piston-side flow.
+            line = areas(c)[0] * speed if f.kind == 'regenerate' else q
             pressure = required_pressure(c, f.force, f.kind, f.back_pressure)
             useful = f.force * speed
             end = start + (-f.stroke if f.kind == 'retract' else f.stroke)
@@ -88,16 +95,25 @@ def calculate_cycle(project: Project) -> dict:
                 raise InputError(field + '.stroke', f'{f.name}: ardışık hareket silindirin fiziksel strok sınırını aşıyor.')
             positions[c.id] = min(c.stroke,max(0.,end))
         if f.kind in ('extend','regenerate','hold') and not buckling(c, f.force)['passed']:
-            issues.append(Issue('BUCKLING', f'{f.name}: Euler emniyeti 3.5 altında.', field, 'critical'))
-        # Yalnız tanımlı basınç hattı çevrim kaybına eklenir. Diğer hatların
-        # hesabı ayrı ön seçimdir; emiş basıncı/NPSH uygunluğu bundan çıkmaz.
-        cylinder_pressure = pressure
-        piping = pipe_result(project.pipe, q, project.oil)
-        if project.pipe.role == 'pressure' and q > 0:
-            if piping['pressure_drop'] is None:
-                raise InputError('pipe.diameter', 'Basınç hattı için nominal seri yetersiz; çap girin.')
-            pressure += piping['pressure_drop']
-        demands.append((f, duration, speed, q, qr, pressure, useful, cylinder_pressure, start, positions[c.id]))
+            issues.append(Issue('BUCKLING', f'{f.name}: burkulma emniyeti 3,5 altında.', field, 'critical'))
+        demands.append([f, duration, speed, q, qr, pressure, useful, pressure, start, positions[c.id], line])
+    for c in cylinders.values():
+        if c.effective_length < 2 * c.stroke:
+            issues.append(Issue('BUCKLING_LENGTH', f'{c.id}: burkulma boyu açık silindir boyundan kısa görünüyor '
+                                '(pim arası en az ≈ 2 × strok); burkulma kontrolü güvensiz tarafta kalabilir.',
+                                'cylinders', 'warning'))
+    # Yalnız tanımlı basınç hattı çevrim kaybına eklenir. Diğer hatların
+    # hesabı ayrı ön seçimdir; emiş basıncı/NPSH uygunluğu bundan çıkmaz.
+    # One physical line: size it once, then every phase sees that diameter.
+    max_line = max(d[10] for d in demands)
+    sizing = pipe_result(project.pipe, max_line, project.oil)
+    if project.pipe.role == 'pressure' and max_line > 0:
+        if sizing['diameter'] is None:
+            raise InputError('pipe.diameter', 'Basınç hattı için nominal seri yetersiz; çap girin.')
+        line_pipe = replace(project.pipe, diameter=sizing['diameter'])
+        for demand in demands:
+            if demand[10] > 0:
+                demand[5] += pipe_result(line_pipe, demand[10], project.oil)['pressure_drop']
     peak_pressure = max(d[5] for d in demands)
     number(project.relief_factor, 'relief_factor')
     if project.relief_factor < 1:
@@ -106,7 +122,7 @@ def calculate_cycle(project: Project) -> dict:
     relief = project.relief_pressure if project.relief_pressure is not None else setting_base * project.relief_factor
     number(relief, 'relief_pressure', zero=True)
     results = []
-    for index, (f, duration, speed, q, qr, pressure, useful, cylinder_pressure, start, end) in enumerate(demands):
+    for index, (f, duration, speed, q, qr, pressure, useful, cylinder_pressure, start, end, line) in enumerate(demands):
         if f.kind == 'idle':
             supplied_q, supplied_p = capacity, pump.idle_pressure
         elif pump.control == 'fixed':
@@ -128,7 +144,7 @@ def calculate_cycle(project: Project) -> dict:
         heat = max(0., power - useful)
         results.append(PhaseResult(f.name, f.cylinder_id, f.kind, duration, q, qr, pressure,
                                    supplied_p, supplied_q, power, useful, heat, speed, feasible,
-                                   available, cylinder_pressure, pressure - cylinder_pressure, start, end))
+                                   available, cylinder_pressure, pressure - cylinder_pressure, start, end, line))
     total = sum(r.duration for r in results)
     peak_power = max(r.shaft_power for r in results)
     rms = math.sqrt(sum(r.shaft_power**2 * r.duration for r in results) / total)
@@ -137,7 +153,7 @@ def calculate_cycle(project: Project) -> dict:
     if not repeatable:
         issues.append(Issue('CYCLE_NOT_CLOSED', 'Silindirler başlangıç konumuna dönmüyor; bu hareket dizisi doğrudan tekrarlanamaz.', 'phases'))
     return dict(phases=tuple(results), duration=total, repeatable_geometry=repeatable,
-                max_flow=max(r.flow for r in results),
+                max_flow=max(r.flow for r in results), max_line_flow=max_line,
                 max_pressure=peak_pressure, peak_power=peak_power, rms_power=rms,
                 loss_energy=loss_energy, average_loss=loss_energy / total, relief_pressure=relief,
                 motor=select_motor(peak_power, rms, project.overload),

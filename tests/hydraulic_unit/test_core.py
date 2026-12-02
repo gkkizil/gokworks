@@ -72,13 +72,29 @@ def test_outside_nominal_series_does_not_invent_a_product():
 
 
 @pytest.mark.parametrize('mount,k',[('fixed_free',2),('pinned_pinned',1),('fixed_pinned',.699),('fixed_fixed',.5)])
-def test_euler_matches_independent_column_equation(mount,k):
+def test_column_uses_euler_when_slender_and_tetmajer_when_short(mount,k):
     c = Cylinder(mounting=mount)
     r = buckling(c,50000)
-    expected = math.pi**3 * 210e9 * .036**4 / (64*(k*.8)**2)
+    slenderness = 4*k*.8/.036                       # λ = Lk/i, i = d/4
+    limit = math.pi*math.sqrt(210e9/(.8*355e6))     # ≈ 85.4
+    if slenderness > limit:
+        expected, method = math.pi**3 * 210e9 * .036**4 / (64*(k*.8)**2), 'euler'
+    else:
+        expected, method = math.pi*.036**2/4 * (335e6 - .62e6*slenderness), 'tetmajer'
+    assert (r['method'], r['slenderness']) == (method, pytest.approx(slenderness))
     assert r['critical_force'] == pytest.approx(expected)
     assert r['safety'] == pytest.approx(expected/50000)
     assert buckling(c,0)['safety'] is None
+
+
+def test_short_column_is_never_rated_above_euler_and_the_methods_meet_at_the_limit():
+    for length in (.05, .2, .4, .6, .76):
+        r = buckling(Cylinder(effective_length=length), 1)
+        euler = math.pi**3 * 210e9 * .036**4 / (64*length**2)
+        assert r['method'] == 'tetmajer' and r['critical_force'] < euler
+    limit = math.pi*math.sqrt(210e9/(.8*355e6))
+    at = lambda lam: buckling(Cylinder(effective_length=lam*.036/4), 1)['critical_force']
+    assert at(limit*(1-1e-9)) == pytest.approx(at(limit*(1+1e-9)), rel=.01)
 
 
 def test_pump_mechanical_power_identity_and_constant_power_curve():
@@ -121,7 +137,7 @@ def test_zero_flow_and_nominal_pipe_selection():
     assert r['velocity'] == pytest.approx(4*(22e-3/60)/(math.pi*.012**2))
 
 
-@pytest.mark.parametrize('re,regime',[(3000,'transition'),(10000,'turbulent'),(200000,'outside_blasius')])
+@pytest.mark.parametrize('re,regime',[(3000,'transition'),(10000,'turbulent'),(200000,'turbulent')])
 def test_flow_regime_boundaries(re,regime):
     q = re*46e-6/.02 * math.pi*.02**2/4
     assert pipe_result(Pipe(diameter=.02),q,Oil())['regime'] == regime
@@ -256,3 +272,17 @@ calculate_project(Project()); describe(); calculate(Project())
 assert not any(m in sys.modules for m in ('PySide6','pythoncom','OCP','tkinter'))
 '''
     subprocess.run([sys.executable,'-c',code],check=True,timeout=20)
+
+
+@pytest.mark.parametrize('re,roughness,moody',[(2e5,0.,.0156),(1e6,0.,.0116),(1e6,1e-3,.0199)])
+def test_colebrook_matches_moody_chart_beyond_blasius(re,roughness,moody):
+    from modules.hydraulic_unit.core.piping import colebrook
+    assert colebrook(re,roughness) == pytest.approx(moody,rel=.01)
+
+
+def test_high_reynolds_loss_uses_colebrook_not_blasius():
+    from modules.hydraulic_unit.core.piping import colebrook
+    q = 2e5*46e-6/.02 * math.pi*.02**2/4
+    r = pipe_result(Pipe(diameter=.02,zeta=()),q,Oil())
+    assert r['friction_factor'] == pytest.approx(colebrook(2e5,1.5e-6/.02))
+    assert r['friction_factor'] > .3164/2e5**.25

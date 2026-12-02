@@ -1,11 +1,15 @@
-"""Hidrostatik F=pA ve süreklilik Q=Av; Euler elastik kolon ön kontrolü.
+"""Hidrostatik F=pA ve süreklilik Q=Av; Euler/Tetmajer kolon ön kontrolü.
 
 ISO 3320 boyut serisi yaklaşımı görev tanımındaki nominal adaylarla sınırlıdır.
 Burkulma, silindir üreticisinin komple kolon/stabilite hesabının yerine geçmez.
+Silindir üreticilerinin (ör. Rexroth) yöntemi: narinlik λ = 4·Lk/d sınır
+narinliğin λg = π·√(E / (0,8·Re)) üstündeyse Euler, altındaysa Tetmajer
+σk = 335 − 0,62·λ [MPa] (mil çeliği E355/St52 kabulü). Kısa, kalın millerde
+Euler kritik kuvveti olduğundan büyük verir; Tetmajer bu bölgeyi sınırlar.
 """
 import math
 from .models import Cylinder, CylinderOperatingPoint
-from .catalogs import BORES_MM, RODS_MM, MOUNT_K, BUCKLING_SAFETY, select_up
+from .catalogs import BORES_MM, RODS_MM, MOUNT_K, BUCKLING_SAFETY, ROD_YIELD, select_up
 from .validation import number, efficiency, choice, InputError
 
 
@@ -66,9 +70,16 @@ def buckling(c: Cylinder, compression_force: float) -> dict:
     number(compression_force, 'compression_force', zero=True); choice(c.mounting, MOUNT_K, 'mounting')
     inertia = math.pi * c.rod**4 / 64
     length = MOUNT_K[c.mounting] * c.effective_length
-    critical = math.pi**2 * c.young_modulus * inertia / length**2
+    slenderness = 4 * length / c.rod                     # λ = Lk / i, i = d/4
+    limit = math.pi * math.sqrt(c.young_modulus / (.8 * ROD_YIELD))
+    if slenderness > limit:
+        method, critical = 'euler', math.pi**2 * c.young_modulus * inertia / length**2
+    else:
+        method = 'tetmajer'
+        critical = math.pi * c.rod**2 / 4 * max(0., 335e6 - .62e6 * slenderness)
     safety = critical / compression_force if compression_force else None
     return dict(critical_force=critical, safety=safety, effective_length=length,
+                slenderness=slenderness, slenderness_limit=limit, method=method,
                 passed=safety is None or safety >= BUCKLING_SAFETY)
 
 

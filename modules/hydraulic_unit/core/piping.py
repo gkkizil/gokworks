@@ -1,4 +1,4 @@
-"""Darcy–Weisbach/Blasius ve ASTM D341 Walther ön tasarım hesabı.
+"""Darcy–Weisbach (laminer 64/Re, Blasius, Re > 1e5 Colebrook–White) ve ASTM D341 Walther.
 
 Walther: log10(log10(ν[cSt]+0.7)) = A-B log10(T[K]). İki noktalı
 bağıntı burada ν>2 cSt için uygulanır; gerçek yağ ürün eğrisi gereklidir.
@@ -6,7 +6,7 @@ bağıntı burada ν>2 cSt için uygulanır; gerçek yağ ürün eğrisi gerekli
 import math
 from dataclasses import replace
 from .models import Oil, Pipe
-from .catalogs import PIPE_IDS_MM, OIL_EXAMPLES, SPEED_RANGES, select_up
+from .catalogs import PIPE_IDS_MM, OIL_EXAMPLES, SPEED_RANGES, PIPE_ROUGHNESS, select_up
 from .validation import number, finite, choice, InputError
 
 
@@ -55,6 +55,18 @@ def diameter_for_flow(flow: float, velocity: float) -> float:
     return math.sqrt(4 * flow / (math.pi * velocity))
 
 
+def colebrook(re: float, relative_roughness: float) -> float:
+    """Colebrook–White, sabit nokta yinelemesi: 1/√λ = −2 log10(ε/3,7d + 2,51/(Re√λ))."""
+    x = 1 / math.sqrt(.3164 / re**.25)           # Blasius as the starting point
+    for _ in range(50):
+        following = -2 * math.log10(relative_roughness / 3.7 + 2.51 * x / re)
+        if abs(following - x) <= 1e-12 * following:
+            x = following
+            break
+        x = following
+    return 1 / x**2
+
+
 def pipe_result(pipe: Pipe, flow: float, oil: Oil) -> dict:
     choice(pipe.role, ('suction','pressure','return'), 'pipe.role')
     for key in ('target_velocity','min_velocity','max_velocity'):
@@ -74,9 +86,11 @@ def pipe_result(pipe: Pipe, flow: float, oil: Oil) -> dict:
     number(diameter, 'pipe.diameter')
     velocity = 4 * flow / (math.pi * diameter**2)
     re = velocity * diameter / nu
-    regime = 'laminar' if re < 2300 else 'transition' if re < 4000 else 'turbulent' if re <= 1e5 else 'outside_blasius'
+    regime = 'laminar' if re < 2300 else 'transition' if re < 4000 else 'turbulent'
     laminar = (75 if pipe.hose_laminar else 64) / re if re else 0.
-    turbulent = .3164 / re**.25 if re else 0.
+    # Blasius holds for smooth pipes up to Re 1e5; beyond it underestimates
+    # the loss, so Colebrook–White with drawn-tube roughness takes over.
+    turbulent = (.3164 / re**.25 if re <= 1e5 else colebrook(re, PIPE_ROUGHNESS / diameter)) if re else 0.
     factor = laminar if re < 2300 else max(laminar, turbulent) if re < 4000 else turbulent
     loss = (factor * pipe.length / diameter + sum(pipe.zeta)) * oil.density * velocity**2 / 2
     finite(loss, 'pipe.pressure_drop')
