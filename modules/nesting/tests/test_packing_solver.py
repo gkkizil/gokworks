@@ -7,7 +7,7 @@ from types import SimpleNamespace
 
 import pytest
 from shapely import affinity
-from shapely.geometry import MultiPolygon, box
+from shapely.geometry import MultiPolygon, Polygon, box
 
 from modules.nesting import local_repair, packing_solver, solver
 from modules.nesting.geometry import placed
@@ -78,6 +78,68 @@ def test_certificate_maps_rotated_offset_geometry_and_reserves_each_physical_sto
     assert counts=={part.id:3} and validate_result(job,result(job,rows))
     assert [(row.sheet_id,row.sheet_number) for row in rows]==[('one',1),('two',1),('tail',1)]
     assert placed(part,rows[0]).bounds==pytest.approx((14,15,24,35))
+
+
+@pytest.mark.parametrize('axis',['x','y'])
+def test_reflected_stock_frame_recovers_the_original_handed_contour_and_angle(axis):
+    part = Part.create('Offset',Polygon([(5,7),(25,7),(25,13),(12,13),(12,22),(5,22)]))
+    sheet = Sheet('s','Stock',90,240,stock=1)
+    order = project([part],[sheet])
+    order.options.angles = [90]
+    request,stocks,origins = packing_solver._request(order,[part],[sheet],reflected_axis=axis)
+    assert request['item_types'][0]['allowed_rotations']==[dict(start=270,end=270)]
+    native = pose(sheet.width-43,55,270) if axis=='x' else pose(28,sheet.height-35,270)
+    certificate = dict(bins=[dict(id=0,copies=1,items=[native])])
+    placements,_ = packing_solver._placements(certificate,[part],stocks,origins,reflected_axis=axis)
+    row, = placements
+    assert (row.x,row.y,row.angle)==pytest.approx((50,30,90))
+    assert placed(part,row).bounds==pytest.approx((28,35,43,55))
+    assert validate_result(order,result(order,placements))
+
+
+@pytest.mark.parametrize('cpus,free_angles',[(4,False),(8,False),(8,True)])
+def test_long_single_stock_keeps_primary_budget_and_uses_spare_capacity(monkeypatch,tmp_path,cpus,free_angles):
+    order = project([Part.create('A',box(0,0,20,15))],[Sheet('s','Strip',600,120,stock=1)])
+    order.options.quality = 'Dengeli'
+    order.options.seconds = 10
+    if free_angles:
+        order.options.angles = None
+    use_reflected = cpus==8 and not free_angles
+    monkeypatch.setattr(packing_solver,'executable_path',lambda:tmp_path/'test.exe')
+    monkeypatch.setattr(packing_solver,'_logical_cpus_available',lambda:cpus)
+    monkeypatch.setattr(packing_solver,'REFLECTED_STOCK_DELAY',0.)
+    launches = {}
+    priorities = {}
+
+    class Exited:
+        returncode = 0
+        def poll(self): return self.returncode
+        def wait(self,timeout=None): return self.returncode
+
+    def start(command, *, cwd, **options):
+        name = command[command.index('--input')+1]
+        launches[name] = float(command[command.index('--time-limit')+1])
+        priorities[name] = options['creationflags']
+        item = pose(12,93) if name=='reflected-input.json' else pose(50,12)
+        certificate = cwd/command[command.index('--certificate')+1]
+        certificate.write_text(json.dumps(dict(bins=[dict(id=0,copies=1,items=[item])])),encoding='utf-8')
+        return Exited()
+
+    monkeypatch.setattr(packing_solver.subprocess,'Popen',start)
+    with packing_solver.search(order,time.monotonic()+10) as worker:
+        if use_reflected:
+            worker.future.result(timeout=3)
+            assert len(worker.completed_workers())==1
+        layout = worker.contender(result(order,[]),None)
+    assert layout and validate_result(order,layout)
+    assert launches['full-input.json']>6.5
+    if use_reflected:
+        assert launches['reflected-input.json']<=4.000001
+        assert priorities['reflected-input.json']==(
+            priorities['full-input.json']|getattr(packing_solver.subprocess,'BELOW_NORMAL_PRIORITY_CLASS',0))
+        assert layout.placements[0].x==12
+    else:
+        assert 'reflected-input.json' not in launches and layout.placements[0].x==50
 
 
 def test_fixed_stock_repack_preserves_rotated_origin_and_copy_identity():
