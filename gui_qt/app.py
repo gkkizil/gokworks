@@ -213,7 +213,7 @@ class MainWindow(QMainWindow):
         self.settings.set('sidebar_collapsed',self.sidebar_collapsed)
 
     def create_inspector(self):
-        self.inspectors = {}; self._syncing_dock = False
+        self.inspectors = {}; self.inspector_available = {}; self._syncing_dock = False
         self.inspector_requested = self.settings.get('inspector_visible',True) is not False
         self.property_dock = QDockWidget('Özellikler',self)
         self.property_dock.setObjectName('propertiesDock');self.property_dock.setMinimumWidth(248)
@@ -229,20 +229,26 @@ class MainWindow(QMainWindow):
         if self.sidebar_collapsed:self.set_sidebar_collapsed(False)
         self.browser.search.setFocus();self.browser.search.selectAll()
 
-    def register_inspector(self,mode,widget):
+    def register_inspector(self,mode,widget,*,available=None):
         self.inspectors[mode]=widget;self.inspector_stack.addWidget(widget)
+        if available is not None:self.inspector_available[mode]=available
         widget.setEnabled(not self.jobs.busy)
         self.jobs.busyChanged.connect(lambda busy:widget.setEnabled(not busy))
 
+    def current_inspector(self):
+        mode = getattr(self,'mode',None)
+        available = self.inspector_available.get(mode)
+        return self.inspectors.get(mode) if available is None or available() else None
+
     def inspector_visibility_changed(self,visible):
-        if not self._syncing_dock and not self.closing and self.isVisible() and getattr(self,'mode',None) in self.inspectors:
+        if not self._syncing_dock and not self.closing and self.isVisible() and self.current_inspector() is not None:
             self.inspector_requested=visible;self.settings.set('inspector_visible',visible)
 
     def update_inspector(self):
         if self._syncing_dock:return
         self._syncing_dock=True
         try:
-            widget=self.inspectors.get(getattr(self,'mode',None))
+            widget=self.current_inspector()
             if widget is not None:self.inspector_stack.setCurrentWidget(widget)
             show=widget is not None and self.inspector_requested and (self.width()>=1320 or self.property_dock.isFloating())
             was_visible=self.property_dock.isVisible()
@@ -260,7 +266,7 @@ class MainWindow(QMainWindow):
         return super().eventFilter(watched,event)
 
     def toggle_inspector(self):
-        if getattr(self,'mode',None) not in self.inspectors:return
+        if self.current_inspector() is None:return
         self.inspector_requested=not self.property_dock.isVisible()
         if self.inspector_requested and self.width()<1320:self.property_dock.setFloating(True)
         self.settings.set('inspector_visible',self.inspector_requested);self.update_inspector()

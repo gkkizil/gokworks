@@ -182,6 +182,9 @@ def icon(name, color=ICON_NEUTRAL):
         painter.drawLine(24,35,24,43)
         painter.drawLine(5,24,13,24)
         painter.drawLine(35,24,43,24)
+    elif name == 'sketch_ortho':
+        painter.drawPolyline([QPointF(10,7), QPointF(10,38), QPointF(41,38)])
+        painter.drawRect(10,27,11,11)
     elif name == 'sketch_fit':
         painter.drawRect(16,16,16,16)
         for x,y,dx,dy in ((6,6,1,1),(42,6,-1,1),(6,42,1,-1),(42,42,-1,-1)):

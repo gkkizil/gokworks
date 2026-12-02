@@ -1,19 +1,21 @@
 """Small 2D drawing surface for creating a part inside the nesting workspace."""
 
 from math import ceil, floor, log10
+from pathlib import Path
+import re
 
 from PySide6.QtCore import QLineF, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QKeySequence, QPainter, QPainterPath, QPen, QShortcut
 from PySide6.QtWidgets import (
-    QButtonGroup, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox,
+    QButtonGroup, QComboBox, QDialog, QDoubleSpinBox, QFileDialog,
     QGraphicsScene, QGraphicsView, QGridLayout, QGroupBox, QHBoxLayout, QLineEdit,
-    QPushButton, QSizePolicy, QSpinBox, QToolButton, QVBoxLayout,
+    QSizePolicy, QSpinBox, QToolButton, QVBoxLayout, QWidget,
 )
 
-from gui_qt.components import button, label
+from gui_qt.components import ElidedLabel, button, label
 from gui_qt.icons import icon
 from gui_qt.theme import COLORS
-from .sketch import Arc, Circle, Line, arc_through, distance, drawn_part, fillet, rectangle
+from .sketch import Arc, Circle, Line, arc_through, distance, drawn_part, fillet, rectangle, save_sketch_dxf
 
 
 def entity_path(entities):
@@ -35,8 +37,9 @@ def entity_path(entities):
 
 
 class SketchView(QGraphicsView):
-    pointClicked = Signal(float,float)
-    pointMoved = Signal(float,float)
+    pointClicked = Signal(float,float,bool)
+    pointMoved = Signal(float,float,bool)
+    shiftChanged = Signal(bool)
 
     def __init__(self, appearance, parent=None):
         super().__init__(parent)
@@ -55,6 +58,13 @@ class SketchView(QGraphicsView):
         self.pan_start = None
         self.outline = self.scene().addPath(QPainterPath(),self.pen('text'))
         self.preview = self.scene().addPath(QPainterPath(),self.pen('accent',Qt.DashLine))
+
+    def set_appearance(self, appearance):
+        self.colors = COLORS[appearance]
+        self.setBackgroundBrush(QColor(self.colors['canvas']))
+        self.outline.setPen(self.pen('text'))
+        self.preview.setPen(self.pen('accent',Qt.DashLine))
+        self.viewport().update()
 
     def pen(self, color, style=Qt.SolidLine):
         pen = QPen(QColor(self.colors[color]),1.5,style)
@@ -96,7 +106,7 @@ class SketchView(QGraphicsView):
         if event.button()==Qt.LeftButton:
             self.setFocus(Qt.MouseFocusReason)
             scene = self.mapToScene(point)
-            self.pointClicked.emit(scene.x(),-scene.y())
+            self.pointClicked.emit(scene.x(),-scene.y(),bool(event.modifiers() & Qt.ShiftModifier))
             event.accept()
         elif event.button()==Qt.MiddleButton:
             self.pan_start = point
@@ -114,7 +124,7 @@ class SketchView(QGraphicsView):
                 scrollbar.setValue(scrollbar.value()-offset)
         else:
             scene = self.mapToScene(point)
-            self.pointMoved.emit(scene.x(),-scene.y())
+            self.pointMoved.emit(scene.x(),-scene.y(),bool(event.modifiers() & Qt.ShiftModifier))
         event.accept()
 
     def mouseReleaseEvent(self,event):
@@ -129,6 +139,16 @@ class SketchView(QGraphicsView):
             self.scale(factor,factor)
         event.accept()
 
+    def keyPressEvent(self,event):
+        if event.key()==Qt.Key_Shift and not event.isAutoRepeat():
+            self.shiftChanged.emit(True)
+        super().keyPressEvent(event)
+
+    def keyReleaseEvent(self,event):
+        if event.key()==Qt.Key_Shift and not event.isAutoRepeat():
+            self.shiftChanged.emit(False)
+        super().keyReleaseEvent(event)
+
 
 def millimetres(minimum, initial):
     control = QDoubleSpinBox()
@@ -139,96 +159,153 @@ def millimetres(minimum, initial):
     return control
 
 
-class SketchDialog(QDialog):
-    TOOLS = (('Çizgi','line'),('Daire','circle'),('Yay (3 nokta)','arc'),('Dikdörtgen','rectangle'))
+class SketchPage(QWidget):
+    TOOLS = (('Çizgi','line'),('Daire','circle'),('Yay','arc'),('Dikdörtgen','rectangle'))
 
-    def __init__(self, parent, project, sheet):
-        super().__init__(parent)
-        self.setWindowTitle('Nesting · Parça çiz')
-        self.resize(880,630)
-        self.part = None
+    def __init__(self, nesting):
+        super().__init__(nesting)
+        self.nesting = nesting
+        self.setObjectName('nestingDrawing')
         self.entities, self.past, self.future = [],[],[]
         self.pending = []
         self.line_steps = 0
         self.active_tool = 'line'
         self.fitted = False
+        self.last_transfer = None
+        self.pointer = None
         panel = QVBoxLayout(self)
-        details = QHBoxLayout(); panel.addLayout(details)
+        panel.setContentsMargins(0,4,0,0)
+        panel.setSpacing(5)
+        details = QHBoxLayout()
+        panel.addLayout(details)
         self.code = QLineEdit('Çizilen parça')
         self.material = QComboBox()
-        for material in project.materials:
-            self.material.addItem(material.name,material.id)
-        if sheet:
-            self.material.setCurrentIndex(self.material.findData(sheet.material))
-        self.thickness = millimetres(.001,sheet.thickness if sheet else 2.)
+        self.material.setMinimumContentsLength(7)
+        self.material.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        self.material.setMaximumWidth(100)
+        self.thickness = millimetres(.001,2.)
+        self.thickness.setFixedWidth(100)
         self.quantity = QSpinBox(); self.quantity.setRange(1,10000)
-        for title,widget in (('Parça kodu',self.code),('Malzeme',self.material),('Kalınlık',self.thickness),('Adet',self.quantity)):
+        self.quantity.setFixedWidth(72)
+        for title,widget in (('Parça kodu',self.code),('Malzeme',self.material),('Kalınlık',self.thickness),
+                             ('Adet',self.quantity)):
             widget.setAccessibleName(title)
             details.addWidget(label(title,wrap=False)); details.addWidget(widget,1 if widget is self.code else 0)
+        self.code.setMinimumWidth(0)
+        self.thickness.setAccessibleName('Kalınlık (mm)')
+        self.thickness.setToolTip('Sac kalınlığı (mm)')
 
-        self.view = SketchView(parent.context.appearance,self)
+        self.view = SketchView(nesting.context.appearance,self)
         panel.addLayout(self.build_toolbar())
         panel.addWidget(self.view,1)
         numeric = QHBoxLayout(); panel.addLayout(numeric)
         self.x = millimetres(-100000.,0.); self.y = millimetres(-100000.,0.)
         for title,field in (('X (mm)',self.x),('Y (mm)',self.y)):
             field.setAccessibleName(title); numeric.addWidget(label(title,wrap=False)); numeric.addWidget(field)
-        numeric.addWidget(button('Noktayı işle',lambda:self.accept_point(self.x.value(),self.y.value())))
-        numeric.addStretch()
-        self.cursor_position = label('',wrap=False); numeric.addWidget(self.cursor_position)
+        add_point = button('Noktayı işle',lambda:self.accept_point(self.x.value(),self.y.value()))
+        add_point.setToolTip('Girilen X ve Y koordinatlarını aynen kullanır.')
+        numeric.addWidget(add_point)
+        self.cursor_position = ElidedLabel()
+        self.cursor_position.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        numeric.addWidget(self.cursor_position,1)
 
+        status_tools = QHBoxLayout()
+        self.ortho = self.command('Ortho (F8)','ortho')
+        self.ortho.setCheckable(True)
+        self.ortho.setToolTip('Çizgiyi yatay veya düşey çizer. Shift basılıyken geçici olarak tersine çevirir.')
+        self.ortho.toggled.connect(self.update_preview)
+        self.snap = self.command('Uç yakala','snap')
+        self.snap.setCheckable(True)
+        self.snap.setChecked(True)
+        self.snap.toggled.connect(self.update_preview)
+        for action in (self.ortho,self.snap,self.command('Sığdır','fit',self.view.fit)):
+            status_tools.addWidget(action)
+        status_tools.addStretch()
+        panel.addLayout(status_tools)
         self.note = label(''); panel.addWidget(self.note)
-        buttons = QDialogButtonBox(QDialogButtonBox.Save|QDialogButtonBox.Cancel)
-        buttons.button(QDialogButtonBox.Save).setText('Parçayı ekle')
-        buttons.button(QDialogButtonBox.Cancel).setText('Vazgeç')
-        buttons.accepted.connect(self.save_part); buttons.rejected.connect(self.reject)
-        panel.addWidget(buttons)
-        for control in self.findChildren(QPushButton):
-            control.setAutoDefault(False)
-        self.view.pointClicked.connect(lambda x,y:self.accept_point(*self.snapped(x,y)))
+        footer = QHBoxLayout()
+        self.clear_button = button('Temizle',self.clear)
+        self.clear_button.setToolTip('Çizimi temizler. Geri al ile tekrar getirebilirsiniz.')
+        footer.addWidget(self.clear_button)
+        footer.addStretch()
+        self.save_button = button('DXF kaydet…',self.save_dxf)
+        self.save_button.setToolTip('Çizimi DXF dosyasına kaydeder.')
+        footer.addWidget(self.save_button)
+        self.transfer_button = button('Nesting’e aktar',self.transfer,primary=True)
+        self.transfer_button.setToolTip('Kapalı konturu açık projeye ekler ve Yerleşim sekmesinde seçer.')
+        footer.addWidget(self.transfer_button)
+        panel.addLayout(footer)
+        self.view.pointClicked.connect(lambda x,y,shift:self.accept_point(*self.snapped(x,y,shift)))
         self.view.pointMoved.connect(self.hover)
+        self.view.shiftChanged.connect(self.shift_preview)
         for name,action in ((QKeySequence.Undo,self.undo),(QKeySequence.Redo,self.redo)):
             shortcut = QShortcut(QKeySequence(name),self.view)
             shortcut.setContext(Qt.WidgetWithChildrenShortcut)
             shortcut.activated.connect(action)
+        QShortcut(QKeySequence(Qt.Key_F8),self,activated=self.ortho.toggle,
+                  context=Qt.WidgetWithChildrenShortcut)
+        QShortcut(QKeySequence(Qt.Key_Escape),self.view,activated=self.cancel_points,
+                  context=Qt.WidgetWithChildrenShortcut)
+        nesting.jobs.busyChanged.connect(self.update_actions)
         self.update_tools()
+
+    def prepare(self, project, sheet):
+        selected = self.material.currentData()
+        materials = [(row.name,row.id) for row in project.materials]
+        if materials == [(self.material.itemText(i),self.material.itemData(i))
+                         for i in range(self.material.count())]:
+            return
+        self.material.clear()
+        for name,key in materials:
+            self.material.addItem(name,key)
+        index = self.material.findData(selected)
+        if index<0 and sheet is not None:
+            index = self.material.findData(sheet.material)
+            if selected is None:
+                self.thickness.setValue(sheet.thickness)
+        self.material.setCurrentIndex(max(0,index))
+
+    def command(self,title,image,callback=None,*,large=False):
+        control = QToolButton()
+        control.setProperty('ribbonCommand',True)
+        control.setProperty('sketchIcon','sketch_'+image)
+        control.setText(title)
+        control.setAccessibleName(title)
+        control.setToolTip(title)
+        control.setIcon(icon(control.property('sketchIcon'),self.view.colors['accent']))
+        size = 30 if large else 19
+        control.setIconSize(QSize(size,size))
+        style = Qt.ToolButtonTextUnderIcon if large else Qt.ToolButtonTextBesideIcon
+        control.setToolButtonStyle(style)
+        control.setSizePolicy(QSizePolicy.Minimum,QSizePolicy.Fixed)
+        if callback:
+            control.clicked.connect(callback)
+        return control
+
+    def theme_changed(self, appearance):
+        self.view.set_appearance(appearance)
+        for command in self.findChildren(QToolButton):
+            command.setIcon(icon(command.property('sketchIcon'),self.view.colors['accent']))
 
     def build_toolbar(self):
         toolbar = QHBoxLayout()
-        toolbar.setSpacing(8)
+        toolbar.setSpacing(5)
 
         def section(title):
             box = QGroupBox(title,self)
             grid = QGridLayout(box)
-            grid.setContentsMargins(8,10,8,7)
-            grid.setSpacing(4)
+            grid.setContentsMargins(5,6,5,4)
+            grid.setSpacing(2)
             toolbar.addWidget(box)
             return grid
 
         drawing = section('Çizim')
         editing = section('Düzenleme')
-        viewing = section('Görünüm')
         self.tool_buttons = {}
         modes = QButtonGroup(self)
 
-        def command(title,image,callback=None,*,large=False):
-            control = QToolButton()
-            control.setProperty('ribbonCommand',True)
-            control.setText(title)
-            control.setAccessibleName(title)
-            control.setToolTip(title)
-            control.setIcon(icon('sketch_'+image,self.view.colors['accent']))
-            size = 30 if large else 19
-            control.setIconSize(QSize(size,size))
-            style = Qt.ToolButtonTextUnderIcon if large else Qt.ToolButtonTextBesideIcon
-            control.setToolButtonStyle(style)
-            control.setSizePolicy(QSizePolicy.Minimum,QSizePolicy.Fixed)
-            if callback:
-                control.clicked.connect(callback)
-            return control
-
         def tool(title,key,*,large=False):
-            control = command(title,key,large=large)
+            control = self.command(title,key,large=large)
             control.setCheckable(True)
             modes.addButton(control)
             self.tool_buttons[key] = control
@@ -236,11 +313,12 @@ class SketchDialog(QDialog):
 
         for index,(title,key) in enumerate(self.TOOLS):
             drawing.addWidget(tool(title,key,large=True),0,index,Qt.AlignTop)
+        self.tool_buttons['arc'].setToolTip('Yay (3 nokta)')
         editing.addWidget(tool('Köşe radyüsü','fillet'),0,0)
-        self.close_line = command('Konturu kapat','close',self.close_contour)
+        self.close_line = self.command('Konturu kapat','close',self.close_contour)
         editing.addWidget(self.close_line,0,1)
-        self.undo_button = command('Geri al','undo',self.undo)
-        self.redo_button = command('Yinele','redo',self.redo)
+        self.undo_button = self.command('Geri al','undo',self.undo)
+        self.redo_button = self.command('Yinele','redo',self.redo)
         editing.addWidget(self.undo_button,1,0)
         editing.addWidget(self.redo_button,1,1)
         self.radius = millimetres(.001,5.)
@@ -248,11 +326,6 @@ class SketchDialog(QDialog):
         editing.addWidget(label('Radyüs (mm)',wrap=False),2,0)
         editing.addWidget(self.radius,2,1)
 
-        self.snap = command('Uç yakala','snap')
-        self.snap.setCheckable(True)
-        self.snap.setChecked(True)
-        viewing.addWidget(self.snap,0,0)
-        viewing.addWidget(command('Sığdır','fit',self.view.fit),1,0)
         toolbar.addStretch(1)
         self.tool_buttons[self.active_tool].setChecked(True)
         for key,control in self.tool_buttons.items():
@@ -270,17 +343,17 @@ class SketchDialog(QDialog):
             self.view.fit()
             self.fitted = True
 
-    def keyPressEvent(self,event):
-        if event.key()==Qt.Key_Escape and self.pending:
-            self.cancel_points(); event.accept()
-        else:
-            super().keyPressEvent(event)
+    def update_actions(self):
+        self.clear_button.setEnabled(bool(self.entities or self.pending))
+        self.save_button.setEnabled(bool(self.entities))
+        self.transfer_button.setEnabled(bool(self.entities) and not self.nesting.jobs.busy)
 
     def update_tools(self):
         key = self.active_tool
         self.radius.setEnabled(key in ('circle','fillet'))
         self.close_line.setEnabled(key=='line' and self.line_steps>=2)
         self.undo_button.setEnabled(bool(self.past)); self.redo_button.setEnabled(bool(self.future))
+        self.update_actions()
         hints = {'line':('Başlangıç noktasını seçin.','Bir sonraki noktayı seçin veya konturu kapatın.'),
                  'arc':('Yayın başlangıcını seçin.','Yayın üzerinden geçeceği noktayı seçin.','Yayın bitişini seçin.'),
                  'rectangle':('Dikdörtgenin ilk köşesini seçin.','Karşı köşeyi seçin.'),
@@ -288,19 +361,29 @@ class SketchDialog(QDialog):
                  'fillet':('Radyüsü girip iki çizginin ortak köşesini seçin.',)}
         self.note.setText(hints[key][min(len(self.pending),len(hints[key])-1)])
 
-    def snapped(self,x,y):
+    def snapped(self,x,y,shift=False):
         point = (x,y)
+        axis = None
+        if self.active_tool=='line' and self.pending and self.ortho.isChecked()!=shift:
+            start = self.pending[-1]
+            axis = 1 if abs(x-start[0])>=abs(y-start[1]) else 0
+            point = (x,start[1]) if axis==1 else (start[0],y)
         if not self.snap.isChecked() and self.active_tool!='fillet':
             return point
         ends = [endpoint for entity in self.entities if isinstance(entity,(Line,Arc))
                 for endpoint in (entity.start,entity.end)]
         ends.extend(self.pending)
+        if axis is not None:
+            ends = [end for end in ends if end[axis]==point[axis]]
         nearest = min(ends,key=lambda end:distance(end,point),default=None)
         return nearest if nearest is not None and distance(nearest,point)*self.view.transform().m11()<=9 else point
 
-    def hover(self,x,y):
-        self.cursor_position.setText(f'X {x:.2f} · Y {y:.2f} mm')
-        point = self.snapped(x,y)
+    def hover(self,x,y,shift=False):
+        self.pointer = x,y,shift
+        point = self.snapped(x,y,shift)
+        coordinates = f'X {point[0]:.2f} · Y {point[1]:.2f} mm'
+        self.cursor_position.setText(coordinates)
+        self.cursor_position.setToolTip(coordinates)
         key = self.active_tool
         ghost = []
         if key=='circle':
@@ -313,6 +396,14 @@ class SketchDialog(QDialog):
             except ValueError:
                 pass
         self.view.preview.setPath(entity_path(ghost))
+
+    def update_preview(self):
+        if self.pointer is not None:
+            self.hover(*self.pointer)
+
+    def shift_preview(self, shift):
+        if self.pointer is not None:
+            self.hover(*self.pointer[:2],shift)
 
     def commit(self, entities):
         self.past.append(self.entities)
@@ -378,15 +469,48 @@ class SketchDialog(QDialog):
     def redo(self):
         self.restore(self.future,self.past)
 
-    def save_part(self):
+    def clear(self):
+        if self.entities:
+            self.commit([])
+        self.cancel_points()
+
+    def save_dxf(self):
+        filename = re.sub(r'[<>:"/\\|?*\x00-\x1f]','_',self.code.text()).strip(' .') or 'Cizim'
+        dialog = QFileDialog(self,'Çizimi DXF olarak kaydet')
+        dialog.setAcceptMode(QFileDialog.AcceptSave)
+        dialog.setNameFilter('DXF (*.dxf)')
+        dialog.setDefaultSuffix('dxf')
+        dialog.selectFile(filename+'.dxf')
+        try:
+            if dialog.exec()!=QDialog.Accepted:
+                return
+            path = Path(dialog.selectedFiles()[0])
+            if path.suffix.casefold()!='.dxf':
+                raise ValueError('Çizim dosyasının uzantısı .dxf olmalı.')
+            save_sketch_dxf(self.entities,path,overwrite=path.exists())
+        except (ValueError,OSError) as error:
+            self.note.setText(str(error))
+        else:
+            self.note.setText(f'{path.name} kaydedildi. Çizim açık.')
+        finally:
+            dialog.deleteLater()
+
+    def transfer(self):
         try:
             name = self.code.text().strip()
             if not name:
                 raise ValueError('Parça kodunu girin.')
             if self.pending and not self.line_steps:
                 raise ValueError('Başlatılan çizim aracını tamamlayın veya Esc ile kapatın.')
-            self.part = drawn_part(self.entities,name,self.material.currentData(),self.thickness.value(),self.quantity.value())
+            recipe = (tuple(self.entities),name,self.material.currentData(),self.thickness.value(),self.quantity.value())
+            if self.last_transfer and self.last_transfer[0]==recipe:
+                part_id = self.last_transfer[1]
+                if any(part.id==part_id for part in self.nesting.project.parts):
+                    raise ValueError('Bu çizim açık projeye zaten aktarıldı. Yeni parça için çizimi veya parça kodunu değiştirin.')
+            part = drawn_part(*recipe)
+            self.nesting.add_drawn_part(part)
         except (ValueError,OSError) as error:
             self.note.setText(str(error))
             return
-        self.accept()
+        self.last_transfer = recipe,part.id
+        self.note.setText(f'{part.code} Nesting’e aktarıldı. Çizim DXF olarak kaydedilebilir.')

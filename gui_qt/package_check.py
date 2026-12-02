@@ -338,36 +338,44 @@ def check(output):
         assert w.pages['nesting'].sheet_tabs.tabText(0) == '1. plaka'
         assert w.pages['nesting'].canvas.key == (nesting_project.sheets[0].id,1)
         assert w.pages['nesting'].export_button.isEnabled()
-        from modules.nesting.sketch_ui import SketchDialog
-        manual_project = new_project()
         workbench = w.pages['nesting']
-        sketch = SketchDialog(workbench,manual_project,manual_project.sheets[0])
-        try:
-            sketch.resize(820,560)
-            sketch.show()
-            app.processEvents()
-            assert sketch.width()==820
-            commands = sketch.findChildren(QToolButton)
-            assert len(commands)==10 and not workbench.draw_part_button.icon().isNull()
-            assert all(control.isVisible() and control.text() and not control.icon().isNull()
-                       and sketch.rect().contains(control.mapTo(sketch,control.rect().bottomRight()))
-                       for control in commands)
-            sketch.tool_buttons['rectangle'].click()
-            sketch.accept_point(0.,0.)
-            sketch.accept_point(80.,50.)
-            sketch.tool_buttons['fillet'].click()
-            sketch.accept_point(0.,0.)
-            sketch.tool_buttons['circle'].click()
-            sketch.accept_point(30.,20.)
-            sketch.save_part()
-            assert sketch.part is not None, sketch.note.text()
-            manual_project.parts = [sketch.part]
-        finally:
-            sketch.deleteLater()
         workbench.invalidate()
-        workbench.project = manual_project
+        workbench.project = new_project()
         workbench.sync_forms()
         workbench.refresh()
+        w.navigate('nesting')
+        w.resize(820,560)
+        workbench.work_tabs.setCurrentIndex(1)
+        app.processEvents()
+        sketch = workbench.drawing_page
+        assert workbench.work_tabs.tabText(1)=='Çizim' and sketch.window() is w
+        assert sketch.isVisible() and not workbench.workspace.isVisible()
+        assert not w.property_dock.isVisible() and QApplication.activeModalWidget() is None
+        commands = sketch.findChildren(QToolButton)
+        assert len(commands)==11 and not workbench.work_tabs.tabIcon(1).isNull()
+        assert all(control.isVisible() and control.text() and not control.icon().isNull()
+                   and sketch.rect().contains(control.mapTo(sketch,control.rect().bottomRight()))
+                   for control in commands)
+        sketch.ortho.click()
+        sketch.accept_point(0.,0.)
+        sketch.view.pointClicked.emit(80.,9.,False)
+        assert sketch.entities[-1].end==(80.,0.)
+        sketch.clear_button.click()
+        sketch.tool_buttons['rectangle'].click()
+        sketch.accept_point(0.,0.)
+        sketch.accept_point(80.,50.)
+        sketch.tool_buttons['fillet'].click()
+        sketch.accept_point(0.,0.)
+        sketch.tool_buttons['circle'].click()
+        sketch.accept_point(30.,20.)
+        from modules.nesting.sketch import save_sketch_dxf
+        drawing_dxf = save_sketch_dxf(sketch.entities,Path(folder)/'Drawing.dxf')
+        assert len(ezdxf.readfile(drawing_dxf).modelspace().query('ARC CIRCLE'))==2
+        assert not workbench.project.parts
+        sketch.transfer_button.click()
+        assert workbench.work_tabs.currentWidget() is workbench.placement_page, sketch.note.text()
+        assert workbench.workspace.isVisible() and len(workbench.project.parts)==1
+        manual_project = workbench.project
         workbench.select_canvas_part(manual_project.parts[0].id)
         workbench.manual_button.click()
         workbench.manual.arm_copy()
@@ -533,7 +541,7 @@ def check(output):
                       'irregular remnant / DXF intake, void-aware stock, true area and boundary export',
                       'confirmed cut inventory / atomic stock consumption and recovered material for the next job',
                       'nesting shared parts-and-layout workspace / document plate tabs',
-                      'nesting manual placement / sketch fillet and circle / analytic DXF',
+                      'nesting manual placement / drawing tab / Ortho / analytic DXF and transfer',
                       'live press-brake tooling profiles and dimensions',
                       'press-brake workbench / native 2 mm holed L / 120 inside to 60 turn / three phases / operator PDF / no live COM',
                       'quick bolt torque / 51.96 Nm / 25.98 kN / clipboard',
