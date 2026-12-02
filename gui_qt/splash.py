@@ -172,9 +172,9 @@ STYLE = 'cizim'
 BOOT_STATUS = 'Açılıyor…'
 # Size on screen, in physical pixels, of both opening stages. The EXE image is shown pixel for
 # pixel (DPI-aware manifest), so it is drawn at this size; the Qt window takes the same physical
-# size whatever the display scaling, so nothing jumps when it replaces the image. 1.25 × the
-# design keeps it within PyInstaller's splash limit (760 × 480), where it would be resampled.
-BOOT_WIDTH, BOOT_HEIGHT = 750, 412
+# size whatever the display scaling, so nothing jumps when it replaces the image. 0.9 × the
+# design keeps it compact and well within PyInstaller's splash limit (760 × 480).
+BOOT_WIDTH, BOOT_HEIGHT = 540, 297
 
 
 def save_boot_image(path, style=STYLE):
