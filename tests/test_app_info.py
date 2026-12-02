@@ -42,3 +42,19 @@ def test_packaged_version_names_build_commit_application_code_and_build_number(t
     assert app_info.version_text()=='Derleme revizyonu aaaaaaaa · uygulama kodu eeeeeeee · derleme 43607242134'
     (tmp_path/'build/application-info.json').write_text(json.dumps(dict(schema=1,revision='a'*40,source_commit='a'*40,build=None)))
     assert app_info.version_text()=='Derleme revizyonu aaaaaaaa'
+
+
+def test_numbered_exe_shows_only_its_release_number_and_keeps_build_detail_aside(tmp_path,monkeypatch):
+    monkeypatch.setattr(app_info,'ROOT',tmp_path);monkeypatch.setattr(app_info.sys,'frozen',True,raising=False)
+    (tmp_path/'build').mkdir()
+    (tmp_path/'build/application-info.json').write_text(json.dumps(dict(schema=1,revision='a'*40,build='12',version='1.4')))
+    assert app_info.release_version()=='1.4'
+    assert app_info.version_text()=='Sürüm 1.4'
+    assert app_info.revision_text()=='Derleme revizyonu aaaaaaaa · derleme 12'
+    (tmp_path/'build/application-info.json').write_text(json.dumps(dict(schema=1,revision='a'*40,version=None)))
+    assert app_info.release_version() is None and app_info.version_text()=='Derleme revizyonu aaaaaaaa'
+
+
+def test_source_run_has_no_release_number(monkeypatch):
+    monkeypatch.setattr(app_info.sys,'frozen',False,raising=False)
+    assert app_info.release_version() is None

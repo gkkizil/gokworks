@@ -208,14 +208,13 @@ def save_boot_image(path, style=STYLE):
 
 
 def short_version():
-    """'Derleme revizyonu 1a2b3c4d · …' → 'sürüm 1a2b3c4d'; kaynak çalıştırmada boş kalabilir."""
-    import re
+    """Numaralı EXE'de 'Sürüm 1.4'; kaynaktan veya numarasız eski pakette boş kalır."""
     try:
-        from shared.app_info import version_text
-        match = re.search(r'\b([0-9a-f]{8})\b', version_text())
+        from shared.app_info import release_version
+        version = release_version()
     except Exception:
-        match = None
-    return f'sürüm {match.group(1)}' if match else ''
+        version = None
+    return f'Sürüm {version}' if version else ''
 
 
 def close_boot_splash():

@@ -20,11 +20,12 @@ def git(*args, data=None, env=None):
 
 def release_block(report):
     single = report.get('distribution') == 'onefile'
+    version = f' · Sürüm {report["version"]}' if report.get('version') else ''
     instructions = ('**GOKWORKS.exe** tek başına çalışır; yanında klasör gerekmez. ' if single else
                     'ZIP dosyasının tamamını çıkartıp **GOKWORKS/GOKWORKS.exe** dosyasını açın. '
                     '`_internal` klasörü EXE yanında kalmalıdır. ')
     return (f'{RELEASE_START}\n'
-            f'**Son başarılı Windows EXE:** [GOKWORKS{(".exe" if single else " paketini")} indir]({report["download_url"]})\n\n'
+            f'**Son başarılı Windows EXE{version}:** [GOKWORKS{(".exe" if single else " paketini")} indir]({report["download_url"]})\n\n'
             +instructions+'Windows 10/11 x64; Python kurulumu gerekmez.\n\n'+
             f'Uygulama kodu: `{report.get("source_commit", report["commit"])[:7]}` · '
             f'[Derleme kaydı]({report["run_url"]}) · '
@@ -113,6 +114,8 @@ def main():
               'run_url': f'https://github.com/{os.environ["GITHUB_REPOSITORY"]}/actions/runs/{os.environ["GITHUB_RUN_ID"]}',
               'download_url': os.environ.get('DIRECT_EXE_URL') or os.environ.get('ARTIFACT_URL', ''),
               'artifact_url': os.environ.get('ARTIFACT_URL', '')}
+    if os.environ.get('GOKWORKS_VERSION'):
+        report['version'] = os.environ['GOKWORKS_VERSION']
     report['setup_steps'] = {name: os.environ[key] for name,key in (
         ('checkout','CHECKOUT_OUTCOME'),('python','PYTHON_SETUP_OUTCOME'),('dependencies','DEPENDENCIES_OUTCOME')) if os.environ.get(key)}
     request_path = Path('packaging/windows-build-request.json')
