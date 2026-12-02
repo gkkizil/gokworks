@@ -594,14 +594,14 @@ def search(project, deadline, stop=None):
             raise InterruptedError()
 
     def launch(payload, name, parts, stocks, origins, cap, *, minimum=2.5, deadline_fraction=.75,
-               reflected_axis=None):
+               reflected_axis=None, low_priority=False):
         request = folder/f'{name}-input.json'
         certificate = folder/f'{name}-solution.json'
         request.write_text(json.dumps(payload,allow_nan=False),encoding='utf-8')
         checkpoint(minimum)
         seconds = min(cap,deadline_fraction*(deadline-time.monotonic()))
         creationflags = getattr(subprocess,'CREATE_NO_WINDOW',0)
-        if reflected_axis is not None:
+        if reflected_axis is not None or low_priority:
             creationflags |= getattr(subprocess,'BELOW_NORMAL_PRIORITY_CLASS',0)
         process = subprocess.Popen([str(executable),'--input',request.name,
             '--certificate',certificate.name,'--time-limit',f'{seconds:.6f}',
@@ -676,19 +676,57 @@ def search(project, deadline, stop=None):
         except (OSError,ValueError,GEOSException) as error:
             LOGGER.debug('PackingSolver reflected stock search could not continue: %s',error)
 
-    def run_partition(job, name, request, demand, stock, origins, allocated, until):
+    def run_partition(job, name, request, demand, stock, origins, allocated, until, *,
+                      low_priority=False, exit_grace=PARTITION_EXIT_GRACE):
         checkpoint(.8)
         if job.finished.is_set() or time.monotonic()>=until-.8:
             raise InterruptedError()
         duration = min(allocated,until-time.monotonic())
-        worker = launch(request,name,demand,stock,origins,duration,minimum=.8,deadline_fraction=1.)
+        worker = launch(request,name,demand,stock,origins,duration,minimum=.8,deadline_fraction=1.,
+                        low_priority=low_priority)
         try:
-            limit = min(until,time.monotonic()+duration+PARTITION_EXIT_GRACE)
+            limit = min(until,time.monotonic()+duration+exit_grace)
             if finish_stock_probe(worker,job.finished,limit) and (worker.process.returncode==0 or worker.stage_expired):
                 return worker._certificate_result(stopping=worker.stage_expired)
         finally:
             _reap(worker.process)
         return None
+
+    def run_opening_pairs(job,parts,sheets,until):
+        from .opening_pairs import build_pairs, expand_pairs
+
+        def check_job():
+            checkpoint(.8)
+            if job.finished.is_set():
+                raise InterruptedError()
+
+        def check_preparation():
+            check_job()
+            if until-time.monotonic()<.8:
+                raise InterruptedError()
+
+        try:
+            if job.finished.wait(1.):
+                return
+            paired,templates = build_pairs(project.options,parts,check_preparation)
+            if not templates:
+                return
+            request,stock,origins = _request(project,paired,sheets,check_preparation)
+            # Curved compound parts produce a larger native certificate.
+            # Leave time for writing it before applying the final validation.
+            exit_grace = 4.
+            allowance = min(16.,until-time.monotonic()-exit_grace)
+            if allowance<4.:
+                return
+            candidate = run_partition(job,'part-in-part',request,paired,stock,origins,allowance,until,
+                                      low_priority=True,exit_grace=exit_grace)
+            if candidate is not None:
+                rows,counts = expand_pairs(candidate[0],templates,check_job)
+                job.layouts.append(_NativeLayout(project,parts,rows,counts))
+        except InterruptedError:
+            pass
+        except (OSError,ValueError,GEOSException) as error:
+            LOGGER.debug('PackingSolver part-in-part search could not continue: %s',error)
 
     def split_stock(job, parts, sheets, allowance, prefix='partition', *, first_pass=False, previous=None):
         until = min(deadline,time.monotonic()+allowance)
@@ -1181,6 +1219,11 @@ def search(project, deadline, stop=None):
                                            and _logical_cpus_available()>=8)
                             cardinal = (_cardinal_request(payload,parts,checkpoint)
                                         if not paired and probe_cap>=1.5 and free_angles else None)
+                            opening_search = (not paired and not long_single and not free_angles and allowance>=10.
+                                              and len(stocks)==1 and payload['bin_types'][0]['type']=='rectangle'
+                                              and _logical_cpus_available()>=8
+                                              and any(shape.get('holes') for item in payload['item_types']
+                                                      for shape in item.get('shapes',(item,))))
                             if paired:
                                 job = _GroupPortfolio(None,Event(),[])
                                 partition_allowance = min(max(cap,22.5),.75*(deadline-time.monotonic()))
@@ -1200,6 +1243,11 @@ def search(project, deadline, stop=None):
                                     if launch_stock_probe('stock',parts,payload,stocks,origins,
                                                           allowance,checkpoint,portfolio_job,job) is not None:
                                         job = portfolio_job
+                                elif opening_search:
+                                    job = _GroupPortfolio(None,Event(),[job])
+                                    resources.callback(job.close)
+                                    until = min(deadline-1.,time.monotonic()+26.)
+                                    job.future = probe_executor.submit(run_opening_pairs,job,parts,sheets,until)
                                 else:
                                     resources.callback(_reap,job.process)
                             else:
