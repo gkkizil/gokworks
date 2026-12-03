@@ -182,3 +182,22 @@ Test ortamı: Windows, `../gokworks/.venv`, `QT_QPA_PLATFORM=offscreen`,
   41 geçti (iki lazer testi yeni "değerlendirilemedi" sonuçları için güncellendi).
 - Canlı SolidWorks doğrulaması: gerekmez; SOLIDWORKS açınım DXF'inin büküm
   katman adı bir örnekle kontrol edilmeli.
+
+## B1 · BOM özel özellikler, malzeme, üretim türü — bitti (canlı SolidWorks doğrulaması gerekli)
+- Dal / PR: `agent/claude`
+- Değişen dosyalar: yeni `modules/bom/attributes.py` (Get6 ile konfigürasyon,
+  yoksa dosya özelliği; `GetMaterialPropertyName2`; tür kararı ve kanıtı),
+  `exporter.py` (`collect(read_attributes=, property_names=)`, Part'a malzeme/
+  tür/kanıt/özellikler; Excel'de ek sütunlar, türe göre ayrı sayfalar, takım/
+  yedek ile Toplam adet), `ui.py` ("Malzeme, özel özellik ve üretim türünü
+  oku", "Özel özellik sütunları", Excel'de Takım adedi/Yedek).
+- Tür ve kanıt sırası: Toolbox parçası → make/buy özel özelliği (Tedarik,
+  Satınalma, Make/Buy… değeri satın/buy/standart içerirse) → sac metal gövdesi
+  (IsSheetMetal) → kaynaklı yapı (IsWeldment) → değilse talaşlı (varsayıldığı
+  kanıt sütununda yazar). Lightweight parçada "okunamadı" notu.
+- Testler: `modules/bom/tests/test_attributes.py` 6 (COM sahte nesneleriyle);
+  BOM takımı 67 geçti. Varsayılan okuma ve işçi çağrıları değişmedi.
+- Canlı SolidWorks doğrulaması gerekli: Toolbox cıvatası, sac parça, weldment
+  profil ve talaşlı parça içeren bir montajda tür/kanıt, özel özellik ve
+  malzeme sütunları kontrol edilmeli; `ToolboxPartType` ve `IsWeldment`
+  erişimleri canlı denenmedi.
