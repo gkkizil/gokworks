@@ -56,18 +56,27 @@ class StockLibrary:
         # ledger: callable returning a SheetLedger (T1), opened on first use; None = no mirror.
         self.settings=settings;self._ledger_factory=ledger;self._ledger=None;self.ledger_error=''
 
-    def ledger(self):
+    def ledger(self, *, baseline=_MISSING):
         if self._ledger is None and self._ledger_factory is not None:
-            self._ledger=self._ledger_factory()
-            try:self._ledger.migrate(self.read())
-            except ValueError:self._ledger.migrate(None)
+            ledger = self._ledger_factory()
+            try:
+                if baseline is _MISSING:
+                    try:
+                        baseline = self.read()
+                    except ValueError:
+                        baseline = None
+                ledger.migrate(baseline)
+            except BaseException:
+                ledger.close()
+                raise
+            self._ledger = ledger
         return self._ledger
 
-    def _mirror(self,action):
+    def _mirror(self,action, *, baseline=_MISSING):
         """Write the ledger after the settings commit; a failure is reported, never hidden."""
         self.ledger_error=''
         try:
-            ledger=self.ledger()
+            ledger=self.ledger(baseline=baseline)
             if ledger is not None:action(ledger)
         except Exception as error:
             self.ledger_error=f'Sac stok defterine yazılamadı: {error}'
@@ -75,6 +84,22 @@ class StockLibrary:
     def read(self):
         value=self.settings.current(KEY,_MISSING)
         return None if value is _MISSING else decode(value)
+
+    def stock_discrepancies(self):
+        """Physical stocks that disagree between the saved library and the ledger."""
+        ledger = self.ledger()
+        if ledger is None:
+            return []
+        saved = self.read()
+        settings = {s.id: (s.name, s.stock) for s in saved.sheets} if saved is not None else {}
+        recorded = {s['sheet_key']: (s['name'], s['stock']) for s in ledger.sheets(include_empty=True)}
+        differences = []
+        for key in settings.keys() | recorded.keys():
+            ledger_name, counted = recorded.get(key, ('', 0))
+            name, configured = settings.get(key, (ledger_name, 0))
+            if configured != counted:
+                differences.append((name, configured, counted))
+        return sorted(differences)
 
     def new_project(self):
         project=new_project();saved=self.read()
@@ -89,8 +114,8 @@ class StockLibrary:
     def _snapshot(self,project):
         value = self.settings.current(KEY,_MISSING)
         if value is _MISSING:
-            return Project(materials=deepcopy(project.materials),sheets=deepcopy(project.sheets)), []
-        return decode(value),value.get('cut_receipts',[])
+            return Project(materials=deepcopy(project.materials),sheets=deepcopy(project.sheets)), [], False
+        return decode(value),value.get('cut_receipts',[]),True
 
     def _payload(self,saved,keys):
         data = saved.to_data()
@@ -101,7 +126,8 @@ class StockLibrary:
         return value
 
     def remember(self,project,*,sheet=None,removed=None,material=None,previous=None):
-        saved,keys = self._snapshot(project)
+        saved,keys,has_saved = self._snapshot(project)
+        baseline = replace(saved, sheets=list(saved.sheets)) if self._ledger is None and has_saved else None
         if removed is not None:saved.sheets=[s for s in saved.sheets if s.id!=removed]
         if sheet is not None:
             for index,item in enumerate(saved.sheets):
@@ -124,7 +150,7 @@ class StockLibrary:
         self.settings.set(KEY,self._payload(saved,keys))
         if not self.settings.flush():
             raise OSError(self.settings.last_error or 'Ayar dosyası kaydedilemedi.')
-        self._mirror(lambda ledger:ledger.sync(saved.sheets))
+        self._mirror(lambda ledger:ledger.sync(saved.sheets), baseline=baseline)
 
     def has_cut(self,key,*,refresh=False):
         values = self.settings.current(KEY,{}) if refresh else self.settings.get(KEY,{})
@@ -137,7 +163,8 @@ class StockLibrary:
         """Debit occupied physical plates and add selected remnants in one write."""
         if plan.digest!=project.fingerprint():
             raise ValueError('Proje değişti. Kesim kaydını yeniden hazırlayın.')
-        saved,keys = self._snapshot(project)
+        saved,keys,_ = self._snapshot(project)
+        baseline = replace(saved, sheets=list(saved.sheets)) if self._ledger is None else None
         if plan.key in keys:
             raise ValueError('Bu yerleşim stoğa işlendi.')
         candidates = {sheet.id:sheet for sheet in plan.remnants}
@@ -158,8 +185,9 @@ class StockLibrary:
                     or current.thickness!=source.thickness or current.geometry_error!=source.geometry_error
                     or not current.polygon.equals(source.polygon)):
                 raise ValueError(f'{source.name} · güncel stok adedi veya sac konturu kesim kaydıyla uyuşmuyor.')
-            consumed.append((replace(current), quantity))
-            current.stock -= quantity
+            consumed.append((current, quantity))
+            library[sheet_id] = replace(current, stock=current.stock-quantity)
+        saved.sheets = list(library.values())
         added = [sheet for sheet in plan.remnants if sheet.id in selected]
         known_materials = {material.id for material in saved.materials}
         for material in sorted({sheet.material for sheet in added} - known_materials):
@@ -168,4 +196,4 @@ class StockLibrary:
         updated = self._payload(saved,[*keys,plan.key])
         if not self.settings.commit(KEY,updated):
             raise OSError(self.settings.last_error or 'Kesim stoğa işlenemedi.')
-        self._mirror(lambda ledger:ledger.record_cut(plan.key,consumed,added,project=project.name))
+        self._mirror(lambda ledger:ledger.record_cut(plan.key,consumed,added,project=project.name), baseline=baseline)

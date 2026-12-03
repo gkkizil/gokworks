@@ -5,6 +5,7 @@ from gui_qt.components import fit_columns
 from copy import deepcopy
 from dataclasses import asdict, replace
 from pathlib import Path
+from sqlite3 import Error as SqliteError
 
 from PySide6.QtCore import Qt, QTimer, QEvent, QItemSelectionModel, QSignalBlocker, QSize
 from PySide6.QtWidgets import (QWidget, QHBoxLayout, QVBoxLayout, QBoxLayout, QTabBar, QSplitter,
@@ -531,6 +532,7 @@ class NestingPage(BasePage):
         if not self.can_start(): return
         if hasattr(self,'inspector') and not self.inspector.apply_sheet(): return
         self.settings_error.setText(str(error)); self.settings_error.setVisible(bool(error))
+        self.refresh_stock_difference()
         if not self.settings_dialog.isVisible():
             bounds = self.screen().availableGeometry()
             self.settings_dialog.resize(min(1100,bounds.width()-40),min(740,bounds.height()-60))
@@ -733,6 +735,8 @@ class NestingPage(BasePage):
             return False
         self.stock_save_notice.setText('Sac stoğu otomatik kaydedildi; yeni projelerde de kullanılacak.')
         if self.stock_library.ledger_error: self.set_status(self.stock_library.ledger_error,True)
+        if self.settings_dialog.isVisible():
+            self.refresh_stock_difference()
         return True
 
     def project_snapshot(self):
@@ -795,12 +799,54 @@ class NestingPage(BasePage):
         layout.addLayout(row)
         self.stock_save_notice=label('Sac ekleme, düzenleme ve kaldırma işlemleri otomatik kaydedilir; stok yeni projelerde korunur.','muted')
         layout.addWidget(self.stock_save_notice)
+        self.stock_difference = label('', 'warning'); self.stock_difference.hide()
+        layout.addWidget(self.stock_difference)
         layout.addWidget(label('İlk plaka dolunca sıradakine geçilir. En fazla stok adedi kadar plaka kullanılır.', 'muted'))
         self.stock_hint = label('', 'muted'); layout.addWidget(self.stock_hint)
+        self.stock_movements_button = button('Hareketler…', self.show_stock_movements)
+        layout.addWidget(self.stock_movements_button)
         layout.addWidget(button('Malzeme kütüphanesi…',self.show_materials)); layout.addStretch()
         self.stock_layout.addWidget(panel,3)
         self.parameters = self.build_parameters(); self.stock_layout.addWidget(self.parameters,2)
         return scroll(widget)
+
+    def refresh_stock_difference(self):
+        message = detail = ''
+        try:
+            differences = self.stock_library.stock_discrepancies()
+        except (ValueError, OSError, RuntimeError, SqliteError) as error:
+            message = f'Sac stok defteri kontrol edilemedi. {error}'
+        else:
+            if differences:
+                lines = [f'{name} · ayarlarda {saved}, defterde {recorded}'
+                         for name, saved, recorded in differences]
+                message = 'Sac stok farkı: ' + ' · '.join(lines[:3])
+                if len(lines) > 3:
+                    message += f' · {len(lines)-3} sac daha'
+                detail = '\n'.join(lines)
+        self.stock_difference.setText(message)
+        self.stock_difference.setToolTip(detail)
+        self.stock_difference.setVisible(bool(message))
+        return message
+
+    def show_stock_movements(self):
+        if not self.can_start():
+            return
+        from .stock_movements_ui import StockMovementsDialog
+
+        warning = self.refresh_stock_difference()
+        try:
+            ledger = self.stock_library.ledger()
+            movements = ledger.movements() if ledger is not None else []
+        except (ValueError, OSError, RuntimeError, SqliteError) as error:
+            self.stock_difference.setText(f'Sac stok hareketleri okunamadı. {error}')
+            self.stock_difference.show()
+            return
+        dialog = StockMovementsDialog(self.settings_dialog, movements, warning)
+        try:
+            dialog.exec()
+        finally:
+            dialog.deleteLater()
 
     def show_materials(self):
         if not self.can_start(): return

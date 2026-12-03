@@ -76,6 +76,24 @@ Test ortamı: Windows, `../gokworks/.venv`, `QT_QPA_PLATFORM=offscreen`,
   iki PDF metin okuma testi boş sonuç verdi.
 - Canlı SolidWorks doğrulaması: gerekmez.
 
+## Codex A4 · Sac stok hareketleri ve şema yedeği — bitti
+- Dal / PR: `agent/codex`.
+- Değişen dosyalar: Nesting `stock_movements_ui.py`, `ui.py`, `sheet_ledger.py`,
+  `stock_library.py` ve stok testleri. Profil kesim `inventory/db.py`,
+  `inventory/repository.py` ve `reports.py`.
+- Davranış: stok penceresindeki Hareketler listesi, kesim çıkışı ve artık
+  girişini CSV/XLSX olarak verir. Ayarlardaki miktar defterle uyuşmuyorsa her
+  iki değer gösterilir. İlk kesimde defter, kesimden önceki stoktan başlatılır.
+  Ayarlar dosyası sac stoğunun kaynağı olmaya devam eder.
+- Her disk veritabanı şema yükseltmesinden önce SQLite yedekleme API'siyle
+  `profile_stock.v<eski>.bak.db` yazılır ve bütünlüğü denetlenir. Yedek
+  yayımlanamazsa şema değişmez. En fazla üç yedek tutulur. **Varsayılan,
+  kullanıcı onayı bekliyor.**
+- Testler: Nesting stok penceresi ve envanter 46 geçti. İlk kesim ve dışa
+  aktarımlar, adet farkı, WAL verisiyle açılabilen yedek, yedek sınırı ve
+  başarısız yedekte yükseltmenin durması doğrulandı.
+- Canlı SolidWorks doğrulaması: gerekmez.
+
 ## S1 · Takım ve yedek adedi — bitti
 - Dal / PR: `agent/claude`
 - Plan: ortak hesap `shared/order_quantity.py` (`OrderQuantity`):

@@ -48,7 +48,7 @@ class SheetLedger:
         return [dict(row) for row in rows]
 
     def movements(self):
-        return [m for m in self.inventory.ledger() if m.ref_kind == 'sheet']
+        return self.inventory.ledger(ref_kind='sheet')
 
     def _row(self, key):
         return self.db.execute('SELECT * FROM sheets WHERE sheet_key=?', (key,)).fetchone()

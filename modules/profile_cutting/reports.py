@@ -9,7 +9,7 @@ from decimal import Decimal
 from pathlib import Path
 
 from .inventory.models import IN_STOCK, RESERVED
-from shared.report_style import day, drop_empty, table
+from shared.report_style import day, drop_empty, local_time, table
 
 
 def _number(value):
@@ -98,6 +98,22 @@ def ledger(inventory, path, start=None, end=None):
     return _write(path, 'Hareket defteri', ['Tarih', 'Kullanıcı', 'Hareket', 'Proje / iş emri', 'Profil', 'Boy mm',
                                             'Miktar', 'Açıklama'], rows, formats={'Boy mm': 'length'})
 
+
+SHEET_LEDGER_COLUMNS = (('Tarih', 'time'), ('Kullanıcı', 'user'), ('Hareket', 'kind'),
+                        ('Proje / iş emri', 'project'), ('Miktar · adet', 'quantity'), ('Açıklama', 'description'))
+
+
+def sheet_ledger_rows(movements):
+    return [dict(time=local_time(m.time), user=m.user, kind=m.kind, project=m.project,
+                 quantity=_number(m.quantity), description=m.description) for m in movements]
+
+
+def export_sheet_ledger(path, rows):
+    """Export the sheet movements shown in Nesting using the stock report formats."""
+    headings = [title for title, _ in SHEET_LEDGER_COLUMNS]
+    return _write(path, 'Sac stok hareketleri', headings,
+                  [[row[key] for _, key in SHEET_LEDGER_COLUMNS] for row in rows],
+                  formats={'Miktar · adet': 'int'}, keep=headings)
 
 def purchase_needs(inventory, path, plan=None):
     """Bars to buy for the current plan plus profiles below their minimum stock."""

@@ -1,5 +1,7 @@
 """T1: sheet plates and remnants in the shared inventory database with a movement ledger."""
+from contextlib import closing
 from dataclasses import replace
+import sqlite3
 from types import SimpleNamespace
 
 import pytest
@@ -66,10 +68,43 @@ def test_stock_library_writes_through_and_reports_ledger_failures():
 
 def test_database_schema_two_upgrades_an_existing_version_one_file(tmp_path):
     path = tmp_path/'profile_stock.db'
-    import sqlite3
-    old = sqlite3.connect(path); old.isolation_level = None
-    database._run(old, database._SCHEMA_V1); old.execute('INSERT INTO schema_version(version) VALUES (1)'); old.close()
-    upgraded = Inventory(path)
-    assert database.version(upgraded.db) == 2
-    assert upgraded.db.execute("SELECT name FROM sqlite_master WHERE name='sheets'").fetchone()
-    upgraded.close()
+    with closing(sqlite3.connect(path, isolation_level=None)) as old:
+        old.execute('PRAGMA journal_mode = WAL')
+        database._run(old, database._SCHEMA_V1)
+        old.execute('INSERT INTO schema_version(version) VALUES (1)')
+        old.execute("INSERT INTO sequences VALUES ('from-wal', 12)")
+        assert path.with_name(path.name + '-wal').stat().st_size > 0
+        for index in (4, 5, 6):
+            (tmp_path/f'profile_stock.v{index}.bak.db').write_bytes(b'earlier backup')
+        unrelated = tmp_path/'other.v1.bak.db'
+        unrelated.write_bytes(b'not a profile stock backup')
+
+        upgraded = Inventory(path)
+        try:
+            assert database.version(upgraded.db) == 2
+            assert upgraded.db.execute("SELECT name FROM sqlite_master WHERE name='sheets'").fetchone()
+        finally:
+            upgraded.close()
+
+    backup = tmp_path/'profile_stock.v1.bak.db'
+    assert backup.is_file() and unrelated.is_file()
+    assert len(list(tmp_path.glob('profile_stock.v*.bak.db'))) == 3
+    with closing(sqlite3.connect(backup)) as frozen:
+        assert database.version(frozen) == 1
+        assert frozen.execute("SELECT value FROM sequences WHERE name = 'from-wal'").fetchone() == (12,)
+        assert frozen.execute("SELECT name FROM sqlite_master WHERE name='sheets'").fetchone() is None
+        assert frozen.execute('PRAGMA quick_check').fetchone() == ('ok',)
+
+
+def test_schema_upgrade_stops_if_backup_cannot_be_published(tmp_path):
+    path = tmp_path/'profile_stock.db'
+    with closing(sqlite3.connect(path, isolation_level=None)) as old:
+        database._run(old, database._SCHEMA_V1)
+        old.execute('INSERT INTO schema_version(version) VALUES (1)')
+    (tmp_path/'profile_stock.v1.bak.db').mkdir()
+
+    with pytest.raises(OSError, match='yedeklenemedi'):
+        Inventory(path)
+    with closing(sqlite3.connect(path)) as original:
+        assert database.version(original) == 1
+        assert original.execute("SELECT name FROM sqlite_master WHERE name='sheets'").fetchone() is None
