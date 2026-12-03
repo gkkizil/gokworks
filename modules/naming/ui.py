@@ -4,8 +4,8 @@ from gui_qt.components import empty_state, fit_columns
 from pathlib import Path, PureWindowsPath
 from collections import Counter
 from PySide6.QtCore import Qt, QTimer
-from PySide6.QtWidgets import (QHBoxLayout, QComboBox, QTreeView, QInputDialog, QLineEdit,
-                              QVBoxLayout, QWidget, QToolButton, QMenu, QHeaderView)
+from PySide6.QtWidgets import (QComboBox, QTreeView, QInputDialog, QLineEdit,
+                              QVBoxLayout, QWidget, QToolButton, QMenu)
 
 from modules.naming import CAD_TYPES
 from gui_qt import services

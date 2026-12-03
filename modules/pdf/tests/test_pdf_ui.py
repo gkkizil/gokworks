@@ -88,6 +88,21 @@ def test_summary_empty_copy_and_commands_fit_small_and_wide_windows(window,qtbot
         assert panel.empty_state.reset.isHidden()
 
 
+def test_wide_checkbox_fits_beside_the_visible_source_scrollbar(window, qtbot):
+    page = window.pages['pdf']
+    window.resize(820, 560)
+    qtbot.wait(30)
+    page.splitter.setSizes([220, page.splitter.width()-220-page.splitter.handleWidth()])
+    # Exercise the larger minimum provided by a wider font even on Windows.
+    overwrite = page.options_form.fields['overwrite']
+    overwrite.setMinimumWidth(195)
+    page.inventory.set_expanded(True)
+    area = page.source_scroll
+    qtbot.waitUntil(lambda: area.verticalScrollBar().maximum() > 0)
+    assert area.horizontalScrollBar().maximum() == 0
+    assert overwrite.width() >= overwrite.minimumWidth()
+
+
 def test_filter_empty_busy_and_partial_states_remain_distinct(window,qtbot):
     page=window.pages['pdf'];panel=page.results
     page.handle_events([('files',['A.SLDDRW']),('result',dict(source='A.SLDDRW',status='partial',detail='Kontrol gerekli'))])

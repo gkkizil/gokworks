@@ -4,13 +4,12 @@ import threading
 
 import pytest
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QTableWidgetItem,QMessageBox
+from PySide6.QtWidgets import QMessageBox
 from gui_qt.app import create_application,MainWindow
 from gui_qt.settings import SettingsStore
 from gui_qt.workers import JobManager
 from gui_qt.theme import COLORS
 from modules.shaft_generator.ui import ShaftPage
-from modules.shaft_generator.models import Groove
 
 
 def test_bore_controls_show_actual_empty_section_and_save_extended_schema(page,qtbot):

@@ -1,5 +1,5 @@
 from PySide6.QtGui import QDesktopServices
-from PySide6.QtWidgets import QDialog,QLabel,QPushButton
+from PySide6.QtWidgets import QDialog,QLabel,QPushButton,QTextBrowser
 
 from gui_qt.about import AboutDialog,ContactDialog
 from shared.app_info import AUTHOR,EMAIL,LINKEDIN_URL,GITHUB_URL,COPYRIGHT,DISCLAIMER
@@ -37,6 +37,24 @@ def test_contact_links_open_the_exact_email_and_linkedin_addresses(window,qtbot,
     dialog.email.linkActivated.emit('mailto:'+EMAIL);dialog.linkedin.linkActivated.emit(LINKEDIN_URL)
     about=AboutDialog(window);qtbot.addWidget(about);about.github.linkActivated.emit(GITHUB_URL)
     assert opened==['mailto:'+EMAIL,LINKEDIN_URL,GITHUB_URL]
+
+
+def test_about_opens_packaged_release_notes(qtbot, monkeypatch):
+    opened = []
+
+    def read_notes(dialog):
+        notes = dialog.findChild(QTextBrowser)
+        assert notes.isReadOnly()
+        opened.append((dialog.windowTitle(), notes.toPlainText()))
+        return QDialog.Accepted
+
+    monkeypatch.setattr(QDialog, 'exec', read_notes)
+    about = AboutDialog()
+    qtbot.addWidget(about)
+    about.release_notes_button.click()
+    [(title, content)] = opened
+    assert title == 'Bu sürümde yenilikler'
+    assert all(heading in content for heading in ('Yayımlanmadı', 'Sürüm 1.1', 'Sürüm 1.0'))
 
 
 def test_about_and_contact_do_not_load_engineering_modules(window,monkeypatch):

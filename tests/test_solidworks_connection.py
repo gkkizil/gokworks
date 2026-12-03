@@ -59,8 +59,8 @@ def test_version_and_process_selection_ignore_another_registered_release(monkeyp
     class Target(Active):
         def GetProcessID(self): return 1234
         def RevisionNumber(self): return f'{year-1992}.5.0'
-    module = fake_pythoncom(monkeypatch, {'SldWorks.Application'},
-                            rot=[('SolidWorks_PID_999',Active()),('SolidWorks_PID_1234',Target())])
+    fake_pythoncom(monkeypatch, {'SldWorks.Application'},
+                   rot=[('SolidWorks_PID_999',Active()),('SolidWorks_PID_1234',Target())])
     assert connection.connect_to_solidworks(raw=True,process_id=1234,year=year) == 'dispatch'
 
 

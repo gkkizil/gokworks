@@ -196,7 +196,7 @@ class Session(ReadSession):
             # Sheet-metal Cut Lists can carry body-specific material/bend data.
             # Only use a folder that actually contains this persistent body.
             if body_reference:
-                folder = members = member = feature = None
+                feature = None
                 try:
                     def matches(feature, kind):
                         if feature is None or kind != 'CutListFolder':
@@ -222,7 +222,7 @@ class Session(ReadSession):
                 except Exception:
                     pass
                 finally:
-                    folder = members = member = feature = None
+                    feature = None
             def field(names):
                 return next((properties[n.casefold()] for n in names if n.casefold() in properties), 'Okunamadı')
             if body_reference and selected is None:

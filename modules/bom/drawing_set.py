@@ -8,13 +8,14 @@ position with its page or "PDF yok". Merging uses pypdf (BSD-3-Clause); the
 result is written to a temporary file and moved over the target when complete.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from html import escape
 import os
 from pathlib import Path, PureWindowsPath
 from tempfile import mkstemp
 
+from modules.pdf.assembly import match_drawings
 from shared.settings import _publish
 
 
@@ -26,6 +27,7 @@ class Item:
     configuration: str
     pdf: str | None          # None = no drawing PDF found
     pages: int = 0
+    stale: bool = False
 
 
 def _index(folder):
@@ -36,6 +38,17 @@ def _index(folder):
             continue
         found.setdefault(path.stem.casefold(), path)
     return found
+
+
+def _older_than_drawing(pdf, drawing):
+    try:
+        if drawing is None:
+            name = pdf.with_suffix('.slddrw').name.casefold()
+            drawing = next((path for path in pdf.parent.iterdir()
+                            if path.name.casefold() == name and path.is_file()), None)
+        return drawing is not None and pdf.stat().st_mtime_ns < drawing.stat().st_mtime_ns
+    except OSError:
+        return False
 
 
 def plan(result, folder):
@@ -54,7 +67,12 @@ def plan(result, folder):
         seen.add(key)
         pdf = pdfs.get(key)
         items.append(Item(node.number, node.name, node.kind, node.configuration, str(pdf) if pdf else None))
-    return items
+    models = [path for path in (result.assembly, *(node.path for node in result.tree))
+              if path and Path(path).is_absolute() and Path(path).stem.casefold() in pdfs]
+    drawings, _ = match_drawings(result.assembly, models) if models else ((), ())
+    by_stem = {Path(path).stem.casefold(): Path(path) for path in drawings}
+    return [replace(item, stale=_older_than_drawing(Path(item.pdf), by_stem.get(item.name.casefold())))
+            if item.pdf else item for item in items]
 
 
 def _cover(path, result, items, now):
@@ -66,7 +84,8 @@ def _cover(path, result, items, now):
     writer.setPageMargins(QMarginsF(15, 15, 15, 15), QPageLayout.Millimeter)
     writer.setTitle('Teknik resim seti'); writer.setCreator('GOKWORKS')
     rows = ''.join(f'<tr><td>{escape(i.position)}</td><td>{escape(i.name)}</td><td>{escape(i.kind)}</td>'
-                   f'<td>{escape(i.configuration)}</td><td>{i.pages if i.pdf else "PDF yok"}</td></tr>' for i in items)
+                   f'<td>{escape(i.configuration)}</td><td>{i.pages if i.pdf else "PDF yok"}'
+                   f'{" · PDF eski" if i.stale else ""}</td></tr>' for i in items)
     missing = sum(i.pdf is None for i in items)
     html = (f'<h1>Teknik resim seti</h1><p><b>{escape(PureWindowsPath(result.assembly).name)}</b> · '
             f'{escape(result.configuration)}<br>{now:%d.%m.%Y %H:%M} · {len(items)} konum · '
@@ -100,7 +119,7 @@ def build(result, folder, destination, *, stop=None, now=None):
         if item.pdf:
             reader = PdfReader(item.pdf)
             readers.append((index, reader))
-            items[index] = Item(item.position, item.name, item.kind, item.configuration, item.pdf, len(reader.pages))
+            items[index] = replace(item, pages=len(reader.pages))
     if not readers:
         raise ValueError('Klasörde bu montajın hiçbir teknik resim PDF’i bulunamadı; önce PDF aktarımını yapın.')
     now = now or datetime.now()

@@ -35,7 +35,7 @@ def make_page(qtbot, tmp_path):
     for page in pages:
         if page.jobs.busy:
             page.jobs.cancel()
-            qtbot.waitUntil(lambda: not page.jobs.busy, timeout=8000)
+            qtbot.waitUntil(lambda: not page.jobs.busy, timeout=8000)  # noqa: B023
         page.settings.flush()
 
 

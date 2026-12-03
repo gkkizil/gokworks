@@ -1,4 +1,3 @@
-import pytest
 from modules.profile_cutting.geometry import Face,verify
 
 

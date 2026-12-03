@@ -5,7 +5,7 @@ from PySide6.QtWidgets import QWidget, QFrame, QHBoxLayout, QVBoxLayout
 from gui_qt.export import ExportPage
 from gui_qt.components import Disclosure, label
 from gui_qt.icons import icon
-from gui_qt.theme import COLORS
+from gui_qt.theme import COLORS, SPACING
 from .presentation import PdfResultsPanel
 
 
@@ -116,7 +116,9 @@ class PdfPage(ExportPage):
             item = layout.takeAt(0); widget = item.widget()
             if widget is not None and widget not in retained:
                 widget.hide(); widget.deleteLater()
-        layout.setContentsMargins(0,0,6,0); layout.setSpacing(10)
+        # The scroll area already reserves its scrollbar width. Keep outer
+        # padding out of the minimum width of its independently padded blocks.
+        layout.setContentsMargins(0,0,0,0); layout.setSpacing(10)
         self.source_block = self._source_block('Kaynak çizimler',self.form)
         self.assembly_info = label('', 'muted'); self.assembly_info.setObjectName('pdfAssemblySource')
         self.assembly_info.hide(); self.source_block.layout().addWidget(self.assembly_info)
@@ -124,10 +126,10 @@ class PdfPage(ExportPage):
         layout.addWidget(self.source_block); layout.addWidget(self.output_block)
         self.options_form.fields['recursive'].setText('Alt klasörleri dahil et')
         self.options_form.fields['overwrite'].setText('Mevcut PDF’lerin üzerine yaz')
-        self.options.setContentsMargins(10,0,10,0)
+        self.options.setContentsMargins(SPACING['xs'],0,SPACING['xs'],0)
         layout.addWidget(self.options)
         self.inventory = Disclosure('Bulunan teknik resimler',self.source_files,expanded=False)
-        self.inventory.setContentsMargins(10,0,10,0)
+        self.inventory.setContentsMargins(SPACING['xs'],0,SPACING['xs'],0)
         self.source_files.view.setMinimumHeight(140)
         layout.addWidget(self.inventory)
         layout.addStretch(1)

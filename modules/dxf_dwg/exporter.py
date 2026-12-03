@@ -11,6 +11,7 @@ from contextlib import contextmanager, nullcontext
 
 import importlib
 import importlib.util
+from shared.files import publish_atomic
 
 
 class _LazyEzdxf:
@@ -397,15 +398,7 @@ def _validate_output(path):
 
 
 def _publish(temporary, destination, overwrite):
-    if overwrite:
-        os.replace(temporary, destination)
-    elif os.name == "nt":
-        os.rename(temporary, destination)
-    else:
-        os.link(temporary, destination)
-        # Publishing is complete once the destination link exists. Temporary
-        # cleanup belongs to the caller and must not turn a saved file into a
-        # failed export if unlinking is refused.
+    publish_atomic(temporary, destination, overwrite=overwrite)
 
 
 def _pending_targets(targets, overwrite):
@@ -868,7 +861,7 @@ def export_parts(source_folder, output_folder, include_subfolders, overwrite_exi
             targets, metadata, outputs = [], {}, []
             active_part = part
             events.put(("current", part))
-            def build_targets(model, configuration):
+            def build_targets(model, configuration, *, metadata=metadata, part=part):
                 quantity = quantities.get(_part_key(part, configuration), 0)
                 if not quantity:
                     raise ValueError(f"Parçanın '{configuration}' konfigürasyonu aktif montajda bulunamadı. Montajdaki konfigürasyonu parçada etkinleştirin.")
@@ -1016,15 +1009,17 @@ def export_selection(items, source, output, formats, events, stop=None, *, overw
         for result in done:
             if result['status'] != 'success': continue
             try:
-                transfer.append(dict(path=relative(result['path'], output), source=str(item['source']),
+                entry = dict(path=relative(result['path'], output), source=str(item['source']),
                     configuration=str(item.get('configuration','')), body=str(item.get('body_name','')),
                     code=str(item.get('code') or ''), material=str(item.get('material') or ''),
                     catalog_material=str(map_name(item.get('material') or '', material_map) or ''),
                     format=Path(result['path']).suffix.lower().lstrip('.'), thickness_mm=item['thickness_mm'],
                     quantity=item.get('order_quantity', item['quantity']), assembly_quantity=item['quantity'],
                     bend_count=item.get('bend_count') if type(item.get('bend_count')) is int else None,
-                    order=order.to_data() if order is not None and not order.is_default else None,
-                    sha256=sha256(result['path'])))
+                    sha256=sha256(result['path']))
+                if order is not None and not order.is_default:
+                    entry['order'] = order.to_data()
+                transfer.append(entry)
             except (OSError, ValueError, KeyError) as error:
                 summary['warnings'].append(f'Aktarım listesine eklenemedi: {result["path"]} ({error})')
     def save_pending(session, model=None):
@@ -1060,13 +1055,13 @@ def export_selection(items, source, output, formats, events, stop=None, *, overw
                 validated = False
                 finished = []          # (item, status, detail, outputs, metadata) awaiting the part's save
                 published = set()
-                def downgrade(error):
+                def downgrade(error, *, finished=finished):
                     # Outputs already written stay; the bodies are reported partial with the reason.
                     for entry in finished:
                         wrote = any(r['status'] == 'success' for r in entry[3])
                         entry[1] = 'partial' if wrote else 'error'
                         entry[2] = '; '.join(filter(None, (entry[2], str(error))))
-                def publish(entry):
+                def publish(entry, *, published=published):
                     item, status, detail, done, data = entry
                     published.add(item['sheet_id'])
                     listed(item, done)

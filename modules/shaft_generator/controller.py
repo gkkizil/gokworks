@@ -1,7 +1,6 @@
 """Immutable job snapshots; invalid geometry cannot reach the CAD bridge."""
 
 from .geometry import operation_plan
-from .models import Project
 
 
 def request(project, *, output_path='', verify_edit=False):

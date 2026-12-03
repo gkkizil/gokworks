@@ -26,7 +26,7 @@ def test_export_writes_the_list_with_hash_quantity_and_material(case, tmp_path, 
     entry = next(e for e in data['files'] if e['path'].startswith('ORHAN-01'))
     assert entry['path'] == 'ORHAN-01 - 1 mm - 3 adet.dxf'           # 1 · 2 + 1 = 3
     assert entry['quantity'] == 3 and entry['assembly_quantity'] == 1 and entry['thickness_mm'] == 1
-    assert entry['order'] == OrderQuantity(2, 0, 1).to_data()          # H1: Nesting knows what was applied
+    assert entry['order'] == {'sets': 2, 'spare_percent': 0, 'spare_fixed': 1}
     assert entry['material'] == material and entry['catalog_material'] == '1.4301 (AISI 304)'
     assert entry['configuration'] == 'Default' and entry['sha256'] == transfer_list.sha256(out/entry['path'])
     # A second export of one body keeps the other entries.
@@ -49,10 +49,12 @@ def test_list_validation_and_hash_lookup(tmp_path):
                                    dict(base, path='b.dxf', sha256='0'*64),
                                    dict(base, path='gone.dxf', sha256='1'*64)])
     assert set(transfer_list.read(tmp_path)) == {'a.dxf', 'b.dxf'}           # missing files dropped
+    assert 'order' not in transfer_list.read(tmp_path)['a.dxf']
     found, warnings = transfer_list.lookup(tmp_path, [tmp_path/'a.dxf', tmp_path/'b.dxf'])
     assert list(found) == [str(tmp_path/'a.dxf')] and 'SHA-256 tutmuyor' in warnings[0]
     for bad in (dict(base, path='../x.dxf', sha256='0'*64), dict(base, path='a.dxf', sha256='x'),
-                dict(base, path='a.dxf', sha256='0'*64, quantity=0)):
+                dict(base, path='a.dxf', sha256='0'*64, quantity=0),
+                dict(base, path='a.dxf', sha256='0'*64, order={'sets': 2})):
         with pytest.raises(ValueError):
             transfer_list.write(tmp_path, [bad])
 

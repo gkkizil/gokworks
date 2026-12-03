@@ -142,7 +142,6 @@ def accounting(root, folder):
 def dxf(root, folder):
     import ezdxf
     from modules.nesting.dxf_import import read_dxf
-    from dataclasses import asdict
     source=folder/'large.dxf';doc=ezdxf.new();doc.units=4
     for i in range(150):
         x=(i%15)*40;y=(i//15)*30

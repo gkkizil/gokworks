@@ -10,9 +10,17 @@ from modules.nesting.models import (Project, Material, Part, Sheet, Options, Ope
 from modules.nesting.validation import validate_result
 from shared.order_quantity import OrderQuantity
 
-# Version 2 adds sets/spares (Project.order, Part.base_quantity). A project not
-# using them is still written as version 1, readable by older GOKWORKS builds.
-VERSIONS = (1, 2)
+# Version 2 adds sets/spares, 3 adds explicit production totals from mixed lists,
+# and 4 adds piercing durations. Older features keep their original format.
+VERSIONS = (1, 2, 3, 4)
+
+
+def _project_version(project, imports):
+    if any('piercing_seconds' in row for row in project.operations.price_table):
+        return 4
+    if any(p.quantity_is_total for p in project.parts) or any(e.get('quantity_is_total') for e in imports):
+        return 3
+    return 2 if project.uses_extended_schema() else 1
 
 
 def save_project(project, path, result=None, *, overwrite=False, stop=None, imports=None):
@@ -23,12 +31,13 @@ def save_project(project, path, result=None, *, overwrite=False, stop=None, impo
     result_data = asdict(result) if result else None
     if result_data is not None and result.production_id is None:
         result_data.pop('production_id')
-    payload = dict(format='GOKWORKS-NESTING', version=2 if project.uses_extended_schema() else 1, unit='mm',
+    imports = validate_imports(imports) if imports is not None else None
+    payload = dict(format='GOKWORKS-NESTING', version=_project_version(project, imports or ()), unit='mm',
                    project=project.to_data(),
                    result=result_data,
                    accounting=calculate(project, result, complete=False, stop=stop) if result else None)
     if imports is not None:
-        payload['import_sources'] = validate_imports(imports)
+        payload['import_sources'] = imports
     return atomic_write(path, lambda tmp: tmp.write_text(json.dumps(payload, ensure_ascii=False, allow_nan=False),
                                                         encoding='utf-8'), overwrite=overwrite, stop=stop)
 
@@ -46,7 +55,8 @@ def validate_imports(entries):
         ids.add(entry['id'])
         if (not isinstance(entry.get('part_ids',[]),list)
                 or not all(isinstance(k,str) and k for k in entry.get('part_ids',[]))
-                or not isinstance(entry.get('part_code',''),str)):
+                or not isinstance(entry.get('part_code',''),str)
+                or type(entry.get('quantity_is_total', False)) is not bool):
             raise ValueError('DXF parça bağlantısı geçersiz.')
         for key in ('contour_review','contour_approval'):
             if key not in entry: continue
@@ -112,15 +122,15 @@ def load_project(path, *, with_imports=False):
         project = Project(raw['name'], [Material(**m) for m in raw['materials']], parts,
                           [Sheet(**s) for s in raw['sheets']], Options(**options), operations(raw['operations']),
                           OrderQuantity.from_data(raw.get('order')))
-        if data['version'] == 1 and project.uses_extended_schema():
-            raise ValueError('Sürüm 1 nesting projesinde takım/yedek kaydı olamaz.')
+        imports = validate_imports(data.get('import_sources',[]))
+        if data['version'] < _project_version(project, imports):
+            raise ValueError('Nesting proje sürümü bu adet, takım/yedek veya fiyat tablosu kayıtlarını desteklemiyor.')
         project.validate(require_work=False)
         result = None
         if data.get('result'):
             r = dict(data['result']); r['placements'] = [Placement(**p) for p in r['placements']]
             result = Result(**r)
             validate_result(project, result, complete=False)
-        imports = validate_imports(data.get('import_sources',[]))
         if with_imports: return project, result, imports
         return project, result
     except (KeyError, TypeError, StopIteration, AttributeError) as error:

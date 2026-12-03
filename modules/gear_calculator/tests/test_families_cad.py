@@ -1,9 +1,8 @@
 from dataclasses import replace
-from math import pi
 import pytest
 from modules.gear_calculator.families.models import MechanismSpecification
 from modules.gear_calculator.families.geometry import sections,section_polygon
-from modules.gear_calculator.families.cad import solid,placed
+from modules.gear_calculator.families.cad import solid
 from modules.gear_calculator.families.export import export_cad
 from modules.gear_calculator.cad import shape_stats
 from modules.gear_calculator import service

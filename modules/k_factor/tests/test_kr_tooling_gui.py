@@ -44,7 +44,7 @@ def test_selected_tool_families_change_profiles_without_changing_calculations(wi
     for punch, die in product(PUNCH_TYPES, DIE_TYPES):
         page.helper.set_value('punch_type', punch)
         page.helper.set_value('die_type', die)
-        qtbot.waitUntil(lambda: text(page, 'punch_type') == punch and text(page, 'die_type') == die)
+        qtbot.waitUntil(lambda: text(page, 'punch_type') == punch and text(page, 'die_type') == die)  # noqa: B023
         assert page.helper_result == initial
         profiles[punch, die] = (contour(page, 'punch_profile'), contour(page, 'die_profile'))
     assert profiles[PUNCH_TYPES[0], DIE_TYPES[0]][0] != profiles[PUNCH_TYPES[1], DIE_TYPES[0]][0]

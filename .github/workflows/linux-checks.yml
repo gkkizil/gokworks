@@ -1,0 +1,50 @@
+name: Linux checks
+
+on:
+  push:
+    branches: [main, agent/codex, agent/claude]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  lint-and-tests:
+    name: Ruff and SolidWorks-independent tests
+    runs-on: ubuntu-latest
+    env:
+      QT_QPA_PLATFORM: offscreen
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+          cache: pip
+      - name: Install Qt and pinned Rust
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libegl1 libgl1 libxkbcommon0
+          rustup toolchain install 1.90.0 --profile minimal
+          echo 'RUSTUP_TOOLCHAIN=1.90.0' >> "$GITHUB_ENV"
+      - name: Install test dependencies
+        run: python -m pip install -r requirements-dev.txt ruff==0.17.6 pytest-xdist==3.8.0
+      - name: Ruff
+        run: ruff check .
+      - name: Test portable modules
+        run: >-
+          python -m pytest -ra -n 4 --timeout=180
+          shared core tests/unfolding
+          tests/test_audit_settings.py tests/test_error_report.py
+          tests/test_material_catalog.py tests/test_material_mapping.py
+          tests/test_order_quantity.py tests/test_qa_atomic_reports.py tests/test_shared_numbers.py
+          tests/test_workshop_bend_table.py
+          modules/dfm_analyzer modules/weight modules/bolt modules/bolt_torque
+          modules/iso_fits modules/tolerance_stack modules/k_factor modules/profile_cutting modules/weld
+          modules/bearing_life
+      - name: Test narrow PDF source panels
+        run: >-
+          python -m pytest -ra --timeout=180
+          modules/pdf/tests/test_pdf_ui.py::test_summary_empty_copy_and_commands_fit_small_and_wide_windows
+          modules/pdf/tests/test_pdf_ui.py::test_wide_checkbox_fits_beside_the_visible_source_scrollbar
+          'tests/test_compact_workspaces_gui.py::test_transfer_columns_keep_sources_left_results_right_and_commands_visible[pdf]'

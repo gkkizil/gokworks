@@ -11,7 +11,7 @@ from shapely import affinity
 from shapely.errors import GEOSException
 from shapely.geometry import MultiLineString, shape as geometry_from_data
 
-from .geometry import polygons
+from .geometry import placed, polygons
 from .models import Marking, number
 
 
@@ -158,6 +158,41 @@ def _automatic_centers(material, width, height):
                 yield x0+(x1-x0)*tx, y0+(y1-y0)*ty
 
 
+def _fit_strokes(material, glyphs, angle, center=None):
+    strokes = affinity.rotate(glyphs, angle, origin=(0, 0))
+    envelope = affinity.rotate(glyphs.envelope, angle, origin=(0, 0))
+    x0, y0, x1, y1 = envelope.bounds
+    center_x, center_y = (x0+x1)/2, (y0+y1)/2
+    centers = (center,) if center is not None else _automatic_centers(material, x1-x0, y1-y0)
+    for x, y in centers:
+        dx, dy = x-center_x, y-center_y
+        if material.covers(affinity.translate(envelope, dx, dy)):
+            return affinity.translate(strokes, dx, dy)
+    return None
+
+
+def label_strokes(project, part, placement, lines, occupied=None):
+    """Fit identification strokes inside material, away from cuts and existing marks."""
+    height = 2.5
+    clearance = 1.0
+    setback = part.geometry_error + project.options.kerf/2 + clearance
+    material = placed(part, placement).buffer(-setback, join_style=2)
+    if occupied is not None:
+        material = material.difference(occupied.buffer(clearance))
+    if material.is_empty:
+        return None
+    glyphs = MultiLineString([
+        line
+        for index, text in enumerate(lines)
+        for line in affinity.translate(_text_strokes(text, height), yoff=-index*height*1.65).geoms
+    ])
+    for angle in (placement.angle, placement.angle+90):
+        fitted = _fit_strokes(material, glyphs, angle)
+        if fitted is not None:
+            return fitted
+    return None
+
+
 def part_mark(project, part, instance, *, cache=None):
     """Return physical marking strokes in the same local coordinates as the part."""
     settings = part.marking
@@ -195,24 +230,17 @@ def part_mark(project, part, instance, *, cache=None):
     if not material.is_empty:
         height = number(settings.height,'Markalama harf yüksekliği',positive=True)
         glyphs = _text_strokes(text,height)
-        strokes = affinity.rotate(glyphs,settings.angle,origin=(0,0))
-        envelope = affinity.rotate(glyphs.envelope,settings.angle,origin=(0,0))
-        x0,y0,x1,y1 = envelope.bounds
-        center_x,center_y = (x0+x1)/2,(y0+y1)/2
-        if settings.x is None:
-            centers = _automatic_centers(material,x1-x0,y1-y0)
-        else:
+        center = None
+        if settings.x is not None:
             left,bottom,*_ = shape.bounds
-            centers = [(left+number(settings.x,'Markalama X'),bottom+number(settings.y,'Markalama Y'))]
-        for x,y in centers:
-            dx,dy = x-center_x,y-center_y
-            if material.covers(affinity.translate(envelope,dx,dy)):
-                generated = affinity.translate(strokes,dx,dy)
-                mark = (Mark(text,generated) if source is None else
-                        Mark('DXF izleri · '+text,MultiLineString([*source.geoms,*generated.geoms])))
-                if cache is not None:
-                    cache[key] = mark
-                return mark
+            center = (left+number(settings.x,'Markalama X'),bottom+number(settings.y,'Markalama Y'))
+        generated = _fit_strokes(material,glyphs,settings.angle,center)
+        if generated is not None:
+            mark = (Mark(text,generated) if source is None else
+                    Mark('DXF izleri · '+text,MultiLineString([*source.geoms,*generated.geoms])))
+            if cache is not None:
+                cache[key] = mark
+            return mark
     raise ValueError(f'{part.code} · {instance}: markalama seçilen ölçü ve konumla parça içine sığmıyor.')
 
 

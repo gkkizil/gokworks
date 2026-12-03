@@ -8,7 +8,6 @@ Numeric API values are metres/radians, never inferred from rounded display text.
 import base64
 from dataclasses import replace
 from decimal import Decimal
-from pathlib import Path
 import math
 import re
 

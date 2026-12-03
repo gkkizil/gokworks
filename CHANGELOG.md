@@ -2,9 +2,10 @@
 
 Her EXE sıradaki **Sürüm 1.x** numarasını alır; sürüm ve derlendiği commit
 uygulamada **Hakkında** ekranında görünür. Notlar commit mesajlarından derlenip
-elle kısaltılır. "Canlı SolidWorks doğrulaması gerekli" yazan maddeler yalnız
+elle kısaltılır. **Hakkında → Bu sürümde yenilikler** notları çevrimdışı açar.
+"Canlı SolidWorks doğrulaması gerekli" yazan maddeler yalnız
 sahte COM nesneleriyle test edildi; deneme listesi
-[docs/CANLI-SOLIDWORKS-DENEMELERI.md](docs/CANLI-SOLIDWORKS-DENEMELERI.md).
+[Aralık 2026 canlı kabul senaryoları](docs/live-checks-2026-12.md).
 
 ## Yayımlanmadı (bir sonraki EXE)
 
@@ -19,24 +20,31 @@ Kaynak: `7793f30` sonrası `main`.
   birleştirme önerisi.
 - Fiyat tablosu **CSV’den al… / CSV’ye ver…** ile atölyeler arasında paylaşılır.
 - Aynı klasöre yeniden DXF/DWG aktarımında değişen, yeni ve aynı kalan dosyalar günlüğe yazılır.
+- Nesting parça etiketleri DXF markalama katmanı veya isteğe bağlı QR kodlu
+  3 × 8 A4 PDF olarak alınabilir.
+- Nesting DXF çıktısında isteğe bağlı giriş çizgisi ve mikro bağlantı önerileri.
 - Büküm sayısı aktarım listesine yazılır; Nesting'de **büküm** ve **abkant
   kurulum** fiyatı (canlı SolidWorks doğrulaması gerekli).
-- Nesting levha ve artık stoku profil kesimle aynı stok veritabanında; kesim
-  onayı defter hareketi olarak işlenir.
+- Kesim onayı levha ve artık stok hareketlerini deftere kaydeder. Hareketler
+  CSV ve Excel'e aktarılır. Profil stok veritabanı şema yükseltmeden önce yedeklenir.
 
 **Abkant ve büküm**
 - Atölye büküm tablosu: K faktörü aracı yazar; K hesabı, Abkant ve Sac açınımı okur.
-- Abkant **Sıra öner**: takım değişimi ve çevirmeye göre adaylar, en iyi üçü
-  çarpışma kontrolünden geçer.
+- Abkant **Sıra öner**, sekiz ve üzeri bükümde iyileşen sıranın komşularını
+  yeniden tarar. En iyi üç aday çarpışma kontrolüne alınır.
 
 **Profil kesim, BOM, adlandırma**
 - Profil kesimde gönye eşleştirme: aynı açılı uçlar tek kesimi paylaşır,
   çevrilen parça işaretlenir (canlı doğrulama gerekli).
-- BOM sırasıyla **Resim seti PDF'i** ve içindekiler kapağı (pypdf 7.2.0, BSD-3).
+- BOM sırasıyla **Resim seti PDF'i** ve içindekiler kapağı. Teknik resimden
+  eski kalan PDF'ler kapakta işaretlenir.
 - İsimlendirmede **Parça no şablonu** ve yeni pakete `Parça No` özelliği
   (canlı doğrulama gerekli).
 
 **Diğer**
+- Köşe kaynağı için yönsel ve basitleştirilmiş ön boyutlandırma.
+- Rulmanlarda ISO 281 temel nominal ömür, devirden saate dönüşüm ve a1 katsayısı.
+- Cıvata hesabında isteğe bağlı montaj ön yükü, oturma kaybı ve sıkma momenti.
 - Nesting çizim sekmesinde `?` komutu bütün komutları ve kısayolları listeler.
 - Hidrolik ünitede faz basıncı, pompa/yağ dengesi ve sayısal taşma düzeltmeleri.
 - Kullanıcı sayıları için tek kural (`shared/numbers.py`; ağırlık aracı kullanıyor).
@@ -64,3 +72,6 @@ Kaynak: `7793f30`.
 ## Sürüm 1.0 · 2 Aralık 2026
 
 Kaynak: `c3349ac`. Sürüm 1.x numaralandırmasının ilk EXE'si.
+
+- SolidWorks PDF, DXF/DWG ve 3D aktarımı ile ürün ağacı ve Excel raporu.
+- Sac yerleşimi, profil kesim, sac açınımı ve mühendislik hesapları.

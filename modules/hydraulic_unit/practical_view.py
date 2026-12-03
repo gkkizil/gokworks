@@ -3,7 +3,7 @@ from dataclasses import replace
 import math
 
 from PySide6.QtCore import Qt, QPoint, QRectF, QSize, QTimer
-from PySide6.QtGui import QColor, QFont, QPainter, QPen
+from PySide6.QtGui import QColor, QFont, QPainter
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QFrame, QGridLayout, QHBoxLayout, QLineEdit, QSizePolicy,
                                QVBoxLayout, QWidget)
 

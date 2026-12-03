@@ -1,12 +1,16 @@
 """S2: Nesting import prefers the DXF/DWG transfer list over the file name."""
+import json
 from pathlib import Path
 
 import ezdxf
+import pytest
 
 from modules.nesting.import_ui import ImportDialog
 from modules.nesting.materials import new_project
+from modules.nesting.storage import load_project, save_project
 from modules.nesting.transfer_import import listed_values
 from shared import transfer_list
+from shared.order_quantity import OrderQuantity
 from .test_nesting_gui import window  # noqa: F401
 
 
@@ -68,3 +72,87 @@ def test_dxf_page_sends_the_last_export_to_the_nesting_import(window, tmp_path, 
     assert braket['quantity'] == 9 and braket['thickness'] == 1.5 and braket['material'] == 'AISI 304'
     assert seen['options'][str(changed)]['quantity'] == 3            # from the file name
     assert 'aktarım listesinden' in seen['detail'] and 'SHA-256 tutmuyor' in seen['detail']
+
+
+def transfer_entry(path, base, order, *, old_total=None):
+    total = order.total(base) if order is not None else old_total
+    entry = dict(path=path.name, thickness_mm=2, assembly_quantity=base,
+                 quantity=total, sha256=transfer_list.sha256(path))
+    if order is not None:
+        entry['order'] = order.to_data()
+    return entry
+
+
+def accept_transfer(monkeypatch):
+    seen = {}
+
+    def accept(dialog):
+        seen['quantities'] = [draft.options(dialog.preview_model.defaults)['quantity']
+                              for draft in dialog.drafts]
+        seen['detail'] = ' '.join(w.text() for w in dialog.findChildren(type(dialog.summary)))
+        dialog.submit()
+        return dialog.result()
+
+    monkeypatch.setattr(ImportDialog, 'exec', accept)
+    return seen
+
+
+def test_matching_order_imports_base_and_reapplying_order_does_not_multiply_it(
+        window, qtbot, tmp_path, monkeypatch):
+    path = drawing(tmp_path/'BRAKET - 2 mm - 27 adet.dxf')
+    order = OrderQuantity(2, 10)
+    transfer_list.write(tmp_path, [transfer_entry(path, 12, order)])
+    seen = accept_transfer(monkeypatch)
+
+    page = window.pages['nesting']
+    page.configure_import([path])
+    qtbot.waitUntil(lambda: not window.jobs.busy, timeout=10000)
+
+    assert seen['quantities'] == [12]
+    assert page.project.order == order
+    assert [(p.ordered_from, p.quantity) for p in page.project.parts] == [(12, 27)]
+    page.project.apply_order(order)
+    assert [p.quantity for p in page.project.parts] == [27]
+    assert '2 takım' in page.order_button.text()
+
+
+@pytest.mark.parametrize('other_order', [OrderQuantity(4), None])
+def test_mixed_order_keeps_production_totals_and_current_project_order(
+        window, qtbot, tmp_path, monkeypatch, other_order):
+    first = drawing(tmp_path/'BRAKET - 2 mm - 27 adet.dxf')
+    other = drawing(tmp_path/'KAPAK - 2 mm - 20 adet.dxf')
+    transfer_list.write(tmp_path, [transfer_entry(first, 12, OrderQuantity(2, 10)),
+                                   transfer_entry(other, 5, other_order, old_total=20)])
+    seen = accept_transfer(monkeypatch)
+
+    page = window.pages['nesting']
+    order = OrderQuantity(3)
+    page.project.apply_order(order)
+    page.configure_import([first, other])
+    qtbot.waitUntil(lambda: not window.jobs.busy, timeout=10000)
+
+    assert seen['quantities'] == [27, 20] and 'listedeki toplam adetler kullanılır' in seen['detail']
+    assert page.project.order == order
+    assert [p.quantity for p in page.project.parts] == [27, 20]
+    assert all(p.quantity_is_total for p in page.project.parts)
+    stored = tmp_path/'mixed.goknest.json'
+    save_project(page.project, stored, imports=page.imports)
+    assert json.loads(stored.read_text(encoding='utf-8'))['version'] == 3
+    loaded, _, imports = load_project(stored, with_imports=True)
+    assert all(entry['quantity_is_total'] for entry in imports)
+    loaded.apply_order(OrderQuantity(5))
+    assert [p.quantity for p in loaded.parts] == [27, 20]
+
+
+def test_transfer_limit_uses_production_quantities(window, qtbot, tmp_path, monkeypatch):
+    files = [drawing(tmp_path/f'P{index} - 2 mm - 6000 adet.dxf') for index in range(2)]
+    order = OrderQuantity(2)
+    transfer_list.write(tmp_path, [transfer_entry(path, 3000, order) for path in files])
+    accept_transfer(monkeypatch)
+    page = window.pages['nesting']
+    page.configure_import(files)
+    qtbot.waitUntil(lambda: not window.jobs.busy, timeout=10000)
+
+    assert [p.quantity for p in page.project.parts] == [6000]
+    assert [entry['status'] for entry in page.imports] == ['success', 'error']
+    assert '10000' in page.imports[1]['detail']

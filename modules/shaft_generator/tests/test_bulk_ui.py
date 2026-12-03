@@ -6,7 +6,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QFileDialog
 
 from modules.shaft_generator.tests.test_ui import page  # noqa: F401
-from modules.shaft_generator.models import Groove,Chamfer,Fillet,Stage,Project
+from modules.shaft_generator.models import Groove,Fillet,Stage,Project
 from modules.shaft_generator import storage,controller
 
 

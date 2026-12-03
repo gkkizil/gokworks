@@ -1,7 +1,6 @@
 """Fail closed on wrong protocol, broken records and wrong binary/text type."""
 
 from dataclasses import replace
-from pathlib import Path
 import struct
 
 import pytest

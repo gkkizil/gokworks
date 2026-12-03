@@ -69,6 +69,40 @@ def test_each_thickness_uses_its_own_row_and_speed_gives_plate_time():
     assert sum(money(x['piercing_cost']) for x in totals['parts']) == money(totals['piercing_cost'])
 
 
+def test_piercing_time_uses_the_number_of_contours_and_keeps_costs(tmp_path):
+    p, r = project()
+    rows = table((2, 4, .5, 6), (10, 20, 3, 1.5))
+    p.operations.price_table = rows
+    baseline = calculate(p, stamp(p, r))
+    p.operations.price_table = validate_price_table([
+        dict(rows[0], piercing_seconds='1,5'), dict(rows[1], piercing_seconds=3),
+    ])
+    r = stamp(p, r)
+    totals = calculate(p, r)
+    # Thin: 12 s travel + 4 × 1.5 s. Thick: 24 s travel + 2 × 3 s.
+    assert [sheet['cut_minutes'] for sheet in totals['sheets']] == pytest.approx([18/60, 30/60])
+    assert totals['cut_minutes'] == pytest.approx(48/60)
+    for key in ('cut_cost', 'piercing_cost', 'total'):
+        assert totals[key] == baseline[key]
+    assert 'İvmelenme ve boş hareket dahil değil' in dict(summary_rows(p, r, totals))['Süre tahmini']
+    html = report_html(p, r, totals)
+    assert 'Delme sn' in html and 'İvmelenme ve boş hareket dahil değil' in html
+    output = save_project(p, tmp_path/'timed.goknest.json', r)
+    assert json.loads(output.read_text(encoding='utf-8'))['version'] == 4
+    restored, result = load_project(output)
+    assert restored.fingerprint() == p.fingerprint()
+    assert calculate(restored, result)['cut_minutes'] == totals['cut_minutes']
+
+
+def test_missing_speed_keeps_plate_time_unknown_even_when_piercing_time_is_set():
+    p, r = project()
+    speed, no_speed = table((2, 4, .5, 6), (10, 20, 3, None))
+    p.operations.price_table = validate_price_table([speed, dict(no_speed, piercing_seconds=2)])
+    totals = calculate(p, stamp(p, r))
+    assert totals['sheets'][0]['cut_minutes'] == pytest.approx(1.2/6)
+    assert totals['sheets'][1]['cut_minutes'] is None and totals['cut_minutes'] is None
+
+
 def test_thickness_without_a_row_falls_back_and_the_report_says_so():
     p, r = project()
     p.operations = replace(p.operations, price_table=table((2, 4, .5, None)))
@@ -89,6 +123,10 @@ def test_table_validation_and_the_editor_parser():
     rows = parse_rows([['S235JR', '1,5', '3,25', '0,4', ''], ['', '', '', '', ''], ['AISI 304', '2', '6', '1', '4']])
     assert rows == [dict(material='S235JR', thickness=1.5, cut_price_m=3.25, piercing_price=.4, speed_m_min=None),
                     dict(material='AISI 304', thickness=2., cut_price_m=6., piercing_price=1., speed_m_min=4.)]
+    assert parse_rows([['S235JR', '2', '6', '1', '4', '1,25']])[0]['pierce_seconds'] == 1.25
+    assert parse_rows([['S235JR', '2', '6', '1', '4', '0']])[0]['pierce_seconds'] == 0
+    with pytest.raises(ValueError, match='Delme süresi'):
+        parse_rows([['S235JR', '2', '6', '1', '4', '-1']])
 
 
 def test_table_is_saved_as_version_two_and_old_hashes_stay(tmp_path):
@@ -114,11 +152,13 @@ def test_page_dialog_stores_the_table_and_keeps_it_when_single_prices_change(win
     def accept(dialog):
         dialog.add_suggested()
         assert dialog.cell(0, 0) == 'S235JR' and dialog.cell(0, 1) == '2'
-        dialog.table.item(0, 2).setText('4,5'); dialog.submit()
+        dialog.table.item(0, 2).setText('4,5')
+        dialog.table.item(0, 5).setText('1,5')
+        dialog.submit()
         return dialog.result()
     monkeypatch.setattr(PriceTableDialog, 'exec', accept)
     p.edit_price_table()
-    assert p.project.operations.price_table == table((2, 4.5, 0, None))
+    assert p.project.operations.price_table == [dict(table((2, 4.5, 0, None))[0], pierce_seconds=1.5)]
     assert '1 satır' in p.price_table_button.text()
     p.cost_form.set_value('cut_price_m', '7'); p.read_parameters()
     assert p.project.operations.cut_price_m == 7 and len(p.project.operations.price_table) == 1
@@ -147,7 +187,10 @@ def test_reports_carry_the_price_columns(tmp_path, qapp):   # the Excel sheet pi
     from openpyxl import load_workbook
     from modules.nesting.report import export_excel
     p, r = project()
-    p.operations = replace(p.operations, setup=10, vat_percent=20); r = stamp(p, r)
+    [row] = table((2, 4, .5, 6))
+    p.operations = replace(p.operations, setup=10, vat_percent=20,
+                           price_table=[dict(row, piercing_seconds=1.5)])
+    r = stamp(p, r)
     totals = calculate(p, r)
     html = report_html(p, r, totals)
     assert 'Birim fiyat TL' in html and 'Hazırlık ve sabit gider payı TL' in html
@@ -155,6 +198,9 @@ def test_reports_carry_the_price_columns(tmp_path, qapp):   # the Excel sheet pi
     book = load_workbook(path, read_only=True)
     try:
         rows = list(book['Parça özeti'].iter_rows(values_only=True))
+        [prices_header, *prices] = list(book['Kesim fiyatları'].iter_rows(values_only=True))
+        assert prices[0][prices_header.index('Delme süresi sn')] == 1.5
+        assert 'İvmelenme ve boş hareket dahil değil' in dict(book['Özet'].values)['Süre tahmini']
     finally:
         book.close()
     header = list(rows[0])

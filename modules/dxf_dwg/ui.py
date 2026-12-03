@@ -4,7 +4,7 @@ from pathlib import Path
 from shared.files import write_csv_atomic
 
 from PySide6.QtCore import Qt, QTimer, QEvent, Slot, QFileSystemWatcher, QObject, QSignalBlocker
-from PySide6.QtWidgets import QSplitter, QFileDialog, QHeaderView, QHBoxLayout, QCheckBox, QGridLayout, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QSplitter, QFileDialog, QHBoxLayout, QCheckBox, QGridLayout, QVBoxLayout, QWidget
 from gui_qt.export import ExportPage, AdaptiveRow
 from gui_qt.components import label, button, ValueForm, Disclosure, fit_columns, scroll, section_header
 from modules.cad_converter.models import Cancelled

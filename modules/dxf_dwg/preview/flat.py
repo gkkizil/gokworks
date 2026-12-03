@@ -45,7 +45,7 @@ def read_flat(path, description='DXF çıktısı', stop=None):
                     raise ValueError('Açınım BLOCK tekrar sınırı aşıldı.')
                 skipped = []
                 for insert in entity.multi_insert() if entity.mcount > 1 else (entity,):
-                    visit(insert.virtual_entities(skipped_entity_callback=lambda *a: skipped.append(True)), layer_name, depth + 1)
+                    visit(insert.virtual_entities(skipped_entity_callback=lambda *a: skipped.append(True)), layer_name, depth + 1)  # noqa: B023
                 if skipped:
                     unsupported.add('dönüştürülemeyen BLOCK öğesi')
                 continue

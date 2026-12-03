@@ -49,11 +49,11 @@ def build_reducing_breech(m,n,material,options,token):
     if X<=r*math.cos(angle):raise ValueError('İki kolun üst ağızları ayırıcı düzlemi geçiyor/çakışıyor.')
     out=[];error=0.;edge_error=0.
     for side in (-1,1):
-        def at(t,top):
+        def at(t,top, *, side=side):
             theta=math.tau*t;x=R*math.cos(theta);y=R*math.sin(theta)
             if not top:return x,y,0.
             return side*X+r*math.cos(theta)*math.cos(angle),p['Y']+r*math.sin(theta),H-side*r*math.cos(theta)*math.sin(angle)
-        def bounds(t):
+        def bounds(t, *, side=side):
             a,b=at(t,False),at(t,True);u=0.
             if side*a[0]<0:
                 u=-a[0]/(b[0]-a[0])
@@ -101,7 +101,7 @@ def build_three_breech(m,n,material,options,token):
             normal=sub(mul(branch.axis,weight),mul(other.axis,math.hypot(1.,other.slope)))
             planes.append((normal,R*(other.slope-branch.slope)))
         joint_planes.append(planes)
-        def sample(t):
+        def sample(t, *, branch=branch, planes=planes):
             start,direction=branch.ray(t);q=sub(start,origin);limits=[]
             for normal,constant in planes:
                 denominator=dot(normal,direction)

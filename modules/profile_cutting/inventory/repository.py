@@ -139,13 +139,15 @@ def insert_movement(db, **values):
                       [values[c] for c in columns]).lastrowid
 
 
-def movements(db, operation=None, start=None, end=None, kinds=None, profile_id=None, text=None, limit=None):
+def movements(db, operation=None, start=None, end=None, kinds=None, profile_id=None, text=None, limit=None,
+              *, ref_kind=None):
     sql, params = 'SELECT * FROM movements WHERE 1=1', []
     if operation: sql += ' AND operation=?'; params.append(operation)
     if start: sql += ' AND time>=?'; params.append(start)
     if end: sql += ' AND time<=?'; params.append(end)
     if kinds: sql += f' AND kind IN ({",".join("?"*len(kinds))})'; params += list(kinds)
     if profile_id is not None: sql += ' AND profile_id=?'; params.append(profile_id)
+    if ref_kind is not None: sql += ' AND ref_kind=?'; params.append(ref_kind)
     if text: sql += ' AND (project LIKE ? OR description LIKE ?)'; params += [f'%{text}%']*2
     sql += ' ORDER BY id DESC' + (f' LIMIT {int(limit)}' if limit else '')
     return [Movement.from_row(r) for r in db.execute(sql, params)]

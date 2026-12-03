@@ -88,7 +88,25 @@ Malzeme değerlerinin dayanağı ISO 898-1:2013 kaba diş deney yükü gerilmesi
 
 Referans erişimleri: [ISO 898-1](https://www.iso.org/obp/ui/#iso:std:iso:898:-1:ed-5:v1:en), [ISO 261](https://www.iso.org/obp/ui/#iso:std:iso:261:ed-2:v1:en), [ISO 724](https://www.iso.org/obp/ui/#iso:std:iso:724:ed-2:v1:en). Standartların tam metni depoya dahil değildir. Önceki revizyonda dış teknik tablo erişimi reddedilmişti. 14 Ekim GitHub incelemesinde BAT, ranf_thread_fast ve bolt-analysis kaynakları okunarak hesap varsayımları karşılaştırıldı; bu karşılaştırma tam bir VDI/ECSS/NASA bağlantı analizi veya standart doğrulaması değildir. [İncelenen sürümler ve uygulanan iyileştirmeler](../modules/bolt/README.md).
 
-## Kapsam
+## Ön yük ve sıkma momenti
+
+İsteğe bağlı bölüm, seçilen çap, sınıf ve diş adımıyla tek tam gövdeli
+cıvatanın montaj ön yükünü tahmin eder. Akma yüzdesi montajdaki eşdeğer
+çekme ve burulma gerilmesine uygulanır. Diş ve baş altı sürtünmesini ayrı
+girin. DKm boşsa, desteklenen çaplarda Bossard'ın standart baş ve orta
+boşluk deliği ölçüleri kullanılır.
+
+Sıkma momenti `Ma = Fm × (0,16P + 0,58d2 μG + DKm μK/2)` bağıntısından
+hesaplanır. Sıkma faktörü aralığı, beklenen en düşük montaj ön yüklerinin
+aralığını verir. Oturma miktarı ve toplam esneklik biliniyorsa tahmini kayıp
+çıkarılır. **Hızlı tork** karşılaştırması aynı ön yükü kullanır ve seçilen
+K ile bulunan momenti gösterir.
+
+Sonuç ve CSV ön boyutlandırma kapsamını belirtir. Tam VDI 2230 bağlantı
+rijitliği, işletme yükü ve yorulma kontrolleri kapsam dışıdır.
+[Bossard referans değerleri](https://media.bossard.com/-/media/bossard-group/website/documents/technical-resources/en/f_047_en.pdf)
+
+## Statik hesabın kapsamı
 
 Bu ekran **cıvata gövdesinin statik ön kontrolünü** yapar. Tam yük taşıma kapasitesine sahip, ilgili sınıfa uygun karbon/alaşımlı çelik cıvata ve oda sıcaklığı kabul edilir. Paslanmaz A2/A4, listede bulunmayan özel diş adımları, azaltılmış baş/gövde ve özel bağlantı elemanları kapsam dışıdır.
 

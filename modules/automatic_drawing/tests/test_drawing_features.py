@@ -13,7 +13,7 @@ from modules.automatic_drawing.part_features import apply_wizard_data, cylinder_
 from modules.automatic_drawing.rules import derived_views, plan_views
 from modules.automatic_drawing.validation import same_dimensions, validate_annotation_obstacles, validate_views
 
-from .test_native_boundary import RawDispatch, case
+from .test_native_boundary import RawDispatch, case as case
 
 
 def model(**evidence):

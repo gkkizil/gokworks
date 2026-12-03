@@ -8,7 +8,6 @@ from PySide6.QtGui import QPdfWriter, QPainter, QPageSize, QPageLayout, QFont, Q
 
 from .patterns import patterns, source_resolver
 from .widgets import mm, bar_length, group_name
-from .fmt import tr
 
 def _writer(path, landscape=True):
     writer = QPdfWriter(str(path))

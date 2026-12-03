@@ -1,5 +1,7 @@
 """P1: drawing PDFs merged in BOM order behind a cover page (pypdf)."""
-from pathlib import Path
+
+from dataclasses import replace
+import os
 
 import pytest
 from pypdf import PdfReader, PdfWriter
@@ -48,6 +50,29 @@ def test_build_writes_cover_then_drawings_with_bookmarks(qapp, tmp_path):
     cover = ' '.join(reader.pages[0].extract_text().split())          # extraction uses tabs between words
     assert 'Teknik resim seti' in cover and 'PDF yok' in cover and 'Cıvata' in cover
     assert not list(tmp_path.glob('.gokworks-*'))
+
+
+def test_cover_only_marks_pdfs_older_than_the_matching_drawing(qapp, tmp_path):
+    source = tmp_path/'model'
+    source.mkdir()
+    folder = tmp_path/'pdf'
+    assembly_pdf = pdf(folder/'Ana.pdf')
+    profile_pdf = pdf(folder/'Profil.pdf')
+    pdf(folder/'Kapak.pdf')  # The model has no corresponding drawing.
+    assembly_drawing = source/'ANA.SLDDRW'
+    profile_drawing = folder/'Profil.slddrw'  # Drawing placed next to its PDF.
+    for drawing in (assembly_drawing, profile_drawing):
+        drawing.touch()
+        os.utime(drawing, (200, 200))
+    os.utime(assembly_pdf, (100, 100))
+    os.utime(profile_pdf, (200, 200))
+    model = replace(result(), assembly=str(source/'Ana.SLDASM'))
+    target = tmp_path/'set.pdf'
+
+    items, _ = build(model, folder, target)
+    assert [item.name for item in items if item.stale] == ['Ana']
+    cover = ' '.join(PdfReader(target).pages[0].extract_text().split())
+    assert cover.count('PDF eski') == 1
 
 
 def test_nothing_to_merge_and_bad_target_keep_the_old_file(qapp, tmp_path):

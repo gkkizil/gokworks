@@ -6,7 +6,7 @@ from copy import deepcopy
 from PySide6.QtCore import QAbstractTableModel, QModelIndex, Qt, Signal
 from PySide6.QtGui import QStandardItem, QStandardItemModel
 from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QDialog, QDialogButtonBox,
-    QHBoxLayout, QHeaderView, QLineEdit, QSplitter, QTableView, QVBoxLayout, QWidget)
+    QHBoxLayout, QLineEdit, QSplitter, QTableView, QVBoxLayout, QWidget)
 
 from gui_qt.components import button, configure_view, label
 from .import_plan import ImportDraft, normalize_options

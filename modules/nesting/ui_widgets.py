@@ -11,7 +11,7 @@ from gui_qt.models import TableModel
 from gui_qt.theme import COLORS
 from modules.nesting.geometry import placed
 from modules.nesting.marking import part_mark, placement_mark
-from modules.nesting.render import painter_path, marking_path, PALETTE
+from modules.nesting.render import painter_path, marking_path
 from gui_qt.theme import CATEGORY_COLORS
 
 

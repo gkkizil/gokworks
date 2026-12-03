@@ -1,8 +1,5 @@
-import csv
 import unittest
 from decimal import Decimal
-from math import atan2, cos, degrees, hypot, radians
-from unittest.mock import patch
 
 
 from modules.geometric_tolerances.catalog import (
@@ -13,8 +10,6 @@ from modules.geometric_tolerances.catalog import (
     MEASUREMENT_INPUTS,
 )
 from modules.geometric_tolerances.rules import DATUM_CHOICES, fmt, fmt_mm, specify
-from shared.theme import INPUT
-from shared.settings import load_settings, save_settings
 
 
 class GeometricRulesTests(unittest.TestCase):

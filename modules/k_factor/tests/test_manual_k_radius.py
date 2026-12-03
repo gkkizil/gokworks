@@ -1,6 +1,5 @@
 """Kalınlık eşleştirerek kullanıcı K/R değerlerini aynen atama."""
 
-import csv
 import unittest
 from copy import deepcopy
 from queue import Queue
@@ -8,16 +7,13 @@ from unittest.mock import patch
 
 from support.fixtures import KApplyTestCase
 from support.solidworks import (
-    FakeAssembly,
     FakeComponent,
     FakeMultiPartApp,
     SheetPart,
-    solidworks_session,
 )
 
 from modules.k_factor import apply as ap
 from modules.k_factor.rules import ManualAssignment, ThicknessMismatch, calculate
-from shared.settings import load_settings
 
 
 class ManualRulesTests(unittest.TestCase):

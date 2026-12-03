@@ -226,7 +226,7 @@ def export_one_drawing(app, drawing, destination, overwrite, *, checkpoint=None,
     model = None
     previous_name = None
     activated_here = False
-    data = extension = active = activated = drawing_api = previous = None
+    active = activated = drawing_api = previous = None
     notes = []
     mark = checkpoint or (lambda *args, **kwargs: None)
     try:
@@ -324,12 +324,12 @@ def export_one_drawing(app, drawing, destination, overwrite, *, checkpoint=None,
                 title = read_com_value(model, "GetTitle")
                 # Drop child interfaces while the document and COM apartment
                 # still exist. No wrapper should outlive our CloseDoc call.
-                data = extension = active = activated = drawing_api = model = None
+                active = activated = drawing_api = model = None
                 mark('close_document')
                 app.CloseDoc(title)
             except Exception as error:
                 notes.append(f"Çizim kapatılamadı: {error}")
-        data = extension = active = activated = drawing_api = model = previous = None
+        active = activated = drawing_api = model = previous = None
         if previous_name and (opened_here or activated_here):
             try:
                 mark('restore_document')

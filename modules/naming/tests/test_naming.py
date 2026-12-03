@@ -205,7 +205,7 @@ class NamingTests(unittest.TestCase):
     def test_destination_validation_rejects_sources_files_and_missing_parent(self):
         snapshot = naming.scan(self.app)
         for destination in ('', self.folder, self.app.paths[0], self.folder/'missing'/'new'):
-            with self.subTest(destination=destination), self.assertRaises(ValueError):
+            with self.subTest(destination=str(destination)), self.assertRaises(ValueError):
                 naming.validate_destination(destination, snapshot)
         self.assertEqual(naming.validate_destination(self.destination, snapshot), self.destination)
 

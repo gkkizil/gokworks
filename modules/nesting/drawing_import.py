@@ -21,6 +21,8 @@ from shapely.strtree import STRtree
 
 from .dxf_import import (ANNOTATIONS, SUPPORTED, MissingUnits, check_cancel,
                          flatten_entity, open_dxf, plane_height, read_dxf)
+from .labels import LAYER as LABEL_LAYER
+from .cut_advice import LAYERS as ADVICE_LAYERS
 from .marking import layer_names
 from .models import integer, number
 
@@ -66,7 +68,7 @@ def _entities(entities, excluded, stop, depth=0, inherited=None, _budget=None):
                 raise ValueError('DXF BLOCK tekrar sınırı aşıldı (1000).')
             for insert in entity.multi_insert() if entity.mcount > 1 else [entity]:
                 skipped = []
-                virtual = insert.virtual_entities(skipped_entity_callback=lambda e, reason: skipped.append(reason))
+                virtual = insert.virtual_entities(skipped_entity_callback=lambda e, reason: skipped.append(reason))  # noqa: B023
                 if _view_heading(insert):
                     virtual = [e for e in virtual if e.dxftype()!='LINE']
                 yield from _entities(chain(virtual, insert.attribs), excluded, stop, depth+1, layer, budget)
@@ -173,6 +175,10 @@ def read_drawing(filename, *, material='S235JR', thickness=2, quantity=1, unit=N
     excluded = set(excluded_layers or [])
     excluded.update(layer.dxf.name for layer in doc.layers if layer.is_off() or layer.is_frozen())
     active_marks = layer_names(marking_layers)
+    if 'GOKWORKS_NEST' in doc.appids:
+        excluded.update(ADVICE_LAYERS)
+        if LABEL_LAYER.casefold() not in active_marks:
+            excluded.add(LABEL_LAYER)
     records, labels, straight = [], [], []
     marks = []
     plane = None

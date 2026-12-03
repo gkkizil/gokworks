@@ -4,7 +4,7 @@ from math import cos,sin,tan,radians,pi,hypot
 import pytest
 from modules.gear_calculator.families import MechanismSpecification,CATALOG,calculate
 from modules.gear_calculator.families.calculation import cylindrical
-from modules.gear_calculator.families.geometry import sections,section_polygon,poses,verify,cycloid_point,sample
+from modules.gear_calculator.families.geometry import sections,section_polygon,poses,verify,cycloid_point
 from modules.gear_calculator.serialization import to_dict,from_dict
 
 

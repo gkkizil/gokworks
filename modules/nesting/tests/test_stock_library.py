@@ -1,11 +1,12 @@
 from copy import deepcopy
-from dataclasses import asdict
+from dataclasses import asdict, replace
 
 import pytest
 
 from modules.nesting.stock_library import StockLibrary,KEY
 from modules.nesting.materials import new_project
 from modules.nesting.models import Material,Sheet
+from modules.nesting.remnants import CutStock
 
 
 class Settings:
@@ -75,3 +76,24 @@ def test_intentionally_empty_stock_does_not_restore_the_factory_sheet():
     library.remember(project,sheet=project.sheets[0]);deleted=project.sheets.pop().id
     library.remember(project,removed=deleted)
     assert library.new_project().sheets==[] and library.new_project().materials
+
+
+def test_cut_confirmation_allows_the_same_catalog_grade_after_project_merge(monkeypatch):
+    settings = Settings()
+    monkeypatch.setattr(settings, 'commit', lambda key, value: settings.set(key, value) or True, raising=False)
+    library = StockLibrary(settings)
+    project = new_project()
+    custom = Material('custom-304', '304', 7900)
+    project.materials.append(custom)
+    source = replace(project.sheets[0], material=custom.id, stock=2)
+    library.remember(project, sheet=source)
+
+    project.sheets = [replace(source, material='AISI 304')]
+    project.materials.remove(custom)
+    remnant = Sheet('remainder', 'Artık', 200, 150, 2, 'AISI 304', 1)
+    plan = CutStock('e'*32, project.fingerprint(), ((source.id, 1),), (remnant,))
+    library.confirm_cut(project, plan, {remnant.id})
+
+    saved = library.read()
+    assert saved.sheet(source.id).material == custom.id and saved.sheet(source.id).stock == 1
+    assert saved.sheet(remnant.id).material == 'AISI 304'

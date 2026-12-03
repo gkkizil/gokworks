@@ -16,9 +16,9 @@ from modules.nesting.accounting import mass, calculate, money
 from modules.nesting.dxf_import import read_dxf, MissingUnits
 from modules.nesting.dxf_export import export_dxf
 from modules.nesting.engine import nest
-from modules.nesting.geometry import placed, footprint, minkowski
+from modules.nesting.geometry import placed, minkowski
 from modules.nesting.materials import new_project
-from modules.nesting.models import Part, Sheet, Material, Placement, number
+from modules.nesting.models import Part, Material, number
 from modules.nesting.storage import save_project, load_project
 from modules.nesting.validation import validate_result
 from modules.nesting.batch_import import import_batch

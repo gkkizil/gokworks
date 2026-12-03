@@ -1,5 +1,4 @@
 """S3: one catalog used by Nesting, K factor and profile stock; user SOLIDWORKS name mapping."""
-from PySide6.QtWidgets import QDialog
 import pytest
 
 from gui_qt.material_map import MaterialMapDialog, rows_to_mapping, load

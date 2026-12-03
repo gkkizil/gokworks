@@ -1,0 +1,1 @@
+"""Fillet weld preliminary sizing."""

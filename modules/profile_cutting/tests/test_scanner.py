@@ -1,5 +1,3 @@
-from copy import deepcopy
-from dataclasses import replace
 from queue import Queue
 from threading import Event
 
@@ -8,7 +6,6 @@ import pytest
 from modules.profile_cutting.scanner import scan, Options
 from modules.profile_cutting.models import Project, Demand, transfer
 from modules.profile_cutting.optimizer import optimize, validate_plan
-from modules.cad_converter.api import RestoreError
 from .fakes import Model, Folder, Body, component, factory
 
 

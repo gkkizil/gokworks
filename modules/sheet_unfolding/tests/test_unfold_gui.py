@@ -506,7 +506,7 @@ def test_dxf_has_no_spline_and_bend_lines_can_be_left_out(page, qtbot, tmp_path,
         target = tmp_path / f'parca-{bends}.dxf'
         monkeypatch.setattr(QFileDialog, 'getSaveFileName', lambda *a, target=target: (str(target), ''))
         page.export_buttons['dxf'].setEnabled(True); page.export_current('dxf')
-        qtbot.waitUntil(lambda: target.exists() and not page.jobs.busy, timeout=20000)
+        qtbot.waitUntil(lambda: target.exists() and not page.jobs.busy, timeout=20000)  # noqa: B023
         model = ezdxf.readfile(target).modelspace()
         assert not model.query('SPLINE')
         cut = [e for e in model.query('LWPOLYLINE') if e.dxf.layer == 'CUT_OUTER']

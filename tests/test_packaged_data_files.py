@@ -5,6 +5,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 REQUIRED = (
+    'CHANGELOG.md',
     'modules/weight/data/sections.json',
     'modules/iso_fits/tables.json',
     'modules/dfm_analyzer/profiles/geometry_basic.json',

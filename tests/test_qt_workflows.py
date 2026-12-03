@@ -16,19 +16,18 @@ from time import perf_counter
 from unittest.mock import patch
 
 import pytest
-from PySide6.QtCore import Qt, QThread, QTimer, QModelIndex, QCoreApplication, QEvent
+from PySide6.QtCore import Qt, QThread, QTimer, QCoreApplication, QEvent
 from PySide6.QtTest import QAbstractItemModelTester
-from PySide6.QtWidgets import QApplication, QFileDialog, QMessageBox, QWidget
+from PySide6.QtWidgets import QApplication, QFileDialog, QMessageBox
 
 from gui_qt.app import MainWindow, MODULES, create_application
 from gui_qt.models import Column, TableModel, TreeModel, FilterProxy
 from gui_qt.settings import SettingsStore
 from gui_qt.components import PathPicker
-from modules.bom.exporter import Part, Node, Result, export_excel
+from modules.bom.exporter import Part, Node, Result
 from modules.naming.exporter import Snapshot, Document, path_key
 from modules.bolt import rules as bolt
 from modules.weight import rules as weight
-from modules.iso_fits import rules as iso
 from modules.geometric_tolerances.catalog import CATALOG
 from solidworks import diagnostics
 
@@ -40,7 +39,7 @@ def window(qtbot, tmp_path):
         diagnostics.enable('native-test', path=Path(os.environ['GOKWORKS_NATIVE_TEST_LOG']))
         install()
     diagnostics.record('native_test_window_construct_begin')
-    app = create_application([])
+    _app = create_application([])
     w = MainWindow(tmp_path / 'settings.json')
     w.resize(1360, 900)
     qtbot.addWidget(w)
@@ -910,7 +909,7 @@ def test_models_are_valid_and_large_data_creates_no_row_widgets(qapp):
     columns = (Column('Name','name'),Column('Mass','mass'))
     table = TableModel(columns)
     tree = TreeModel(columns)
-    testers = [QAbstractItemModelTester(model, QAbstractItemModelTester.FailureReportingMode.Warning) for model in (table,tree)]
+    _testers = [QAbstractItemModelTester(model, QAbstractItemModelTester.FailureReportingMode.Warning) for model in (table,tree)]
     # Earlier Qt tests may still have deferred native widget deletion pending.
     # Check creation by identity; asynchronous cleanup may reduce the total.
     before = set(QApplication.allWidgets())

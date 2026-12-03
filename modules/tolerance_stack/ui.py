@@ -13,7 +13,7 @@ from modules.tolerance_stack.calculator import calculate,Cancelled,check_cancel
 from modules.tolerance_stack.chain import validate,ChainIssue
 from modules.tolerance_stack import storage,solidworks_reader,drawing_writer,report
 from modules.tolerance_stack.diagram import draw_chain,draw_contributions,draw_histogram
-from gui_qt.components import empty_state, BasePage,ValueForm,PathPicker,card,label,button,scroll,separator,configure_view,show_details
+from gui_qt.components import empty_state, BasePage,ValueForm,PathPicker,label,button,scroll,separator,configure_view,show_details
 from gui_qt.models import Column,TableModel,FilterProxy
 from modules.tolerance_stack.ui_dialogs import MemorySettings,DimensionDialog,TermDialog,IsoPairDialog,KINDS,KIND_TITLES,DIST
 from modules.tolerance_stack.ui_widgets import Disclosure,StackDiagram,compact,short_name

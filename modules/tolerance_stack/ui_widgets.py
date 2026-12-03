@@ -1,8 +1,8 @@
 """Small native widgets shared by the tolerance workspace and its editors."""
 
-from PySide6.QtCore import Qt,QTimer
+from PySide6.QtCore import QTimer
 from gui_qt.diagrams import EngineeringDiagram
-from gui_qt.components import Disclosure
+from gui_qt.components import Disclosure as Disclosure
 
 
 class StackDiagram(EngineeringDiagram):

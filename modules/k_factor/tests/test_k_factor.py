@@ -10,13 +10,10 @@ from unittest.mock import patch
 
 from support.fixtures import KApplyTestCase
 from support.solidworks import (
-    FakeApp,
-    FakeAssembly,
     FakeComponent,
     FakeFeature,
     FakeMultiPartApp,
     SheetPart,
-    solidworks_session,
 )
 
 from modules.k_factor import apply as ap
@@ -30,7 +27,6 @@ from modules.k_factor.rules import (
     number,
     recommended_k,
 )
-from shared.settings import load_settings
 
 
 class CalculationTests(unittest.TestCase):
@@ -199,7 +195,7 @@ class ApplyTests(KApplyTestCase):
                                 ('EdgeFlange', 'UseDefaultBendAllowance')):
             with self.subTest(kind=kind, attribute=attribute):
                 child=FakeFeature('Bend',kind)
-                child.GetDefinition=lambda:SimpleNamespace(**{attribute:False})
+                child.GetDefinition=lambda *, attribute=attribute:SimpleNamespace(**{attribute:False})
                 self.model.feature.child=child
                 self.assertEqual(self.process()[0],'error')
                 self.assertEqual(self.model.feature.modify_count,0)
@@ -349,7 +345,7 @@ class ApplyTests(KApplyTestCase):
         self.app.existing=False
         for warning_code in (128,128|2):
             with self.subTest(warning_code=warning_code):
-                def open_part(path,kind,options,configuration,errors,warnings):
+                def open_part(path,kind,options,configuration,errors,warnings, *, warning_code=warning_code):
                     warnings.value=warning_code
                     return self.model
                 self.app.OpenDoc6=open_part

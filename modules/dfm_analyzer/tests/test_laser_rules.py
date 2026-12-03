@@ -3,7 +3,6 @@
 import copy
 import json
 
-import ezdxf
 import pytest
 
 from modules.dfm_analyzer.controller import analyze

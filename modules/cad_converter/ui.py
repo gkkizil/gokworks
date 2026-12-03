@@ -6,7 +6,7 @@ from pathlib import Path
 from PySide6.QtCore import Qt, Slot
 from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QGridLayout,
     QCheckBox, QFileDialog, QTableView, QAbstractItemView, QListWidget, QListWidgetItem,
-    QProgressBar, QComboBox, QHeaderView)
+    QProgressBar, QComboBox)
 
 from gui_qt.components import (BasePage, ValueForm, ResultsPanel, TransferWorkspace,
     Disclosure, button, label, separator, configure_view, open_folder)
@@ -14,7 +14,7 @@ from gui_qt.export import StatusDelegate, AdaptiveRow, source_section
 from gui_qt.theme import COLORS, SPACING
 from gui_qt.models import TableModel, Column, FilterProxy, LABELS
 from .formats import FORMATS
-from .models import Source, Options, Cancelled
+from .models import Options, Cancelled
 from .scanner import scan
 from .exporter import convert, inspect_configurations
 from .report import write_report

@@ -370,7 +370,7 @@ def test_all_bend_joint_curves_match_in_world_coordinates(sid):
     r=calculate(sid);planes=r.quality_metrics['joint_planes']
     assert len(r.parts)==len(planes)+1
     for i,(normal,c) in enumerate(planes):
-        def interface(part):return [p.assembled for p in part.mappings if abs(sum(a*b for a,b in zip(normal,p.assembled))-c)<1e-6]
+        def interface(part, *, c=c, normal=normal):return [p.assembled for p in part.mappings if abs(sum(a*b for a,b in zip(normal,p.assembled))-c)<1e-6]
         _assert_shared_curve(interface(r.parts[i]),interface(r.parts[i+1]))
 
 

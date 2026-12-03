@@ -28,7 +28,7 @@ def main():
             if args.pdf:
                 from PySide6.QtGui import QGuiApplication
                 from .report.plots import cycle_images
-                app = QGuiApplication.instance() or QGuiApplication([])
+                _app = QGuiApplication.instance() or QGuiApplication([])
                 export_pdf(project,result,args.pdf,images=cycle_images(project,result))
         return 0
     except (ValueError, TypeError, OSError, RuntimeError, ArithmeticError) as error:

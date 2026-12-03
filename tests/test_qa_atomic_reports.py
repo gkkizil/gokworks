@@ -5,7 +5,7 @@ import os
 import pytest
 
 from shared import files
-from shared.files import write_csv_atomic, write_text_atomic
+from shared.files import atomic_write, write_csv_atomic, write_text_atomic
 
 
 def test_csv_is_excel_friendly_and_complete(tmp_path):
@@ -34,6 +34,23 @@ def test_unencodable_text_fails_before_touching_disk(tmp_path):
     with pytest.raises(UnicodeEncodeError):
         write_text_atomic(target, 'ğ', encoding='ascii')
     assert target.read_text(encoding='utf-8') == 'eski' and os.listdir(tmp_path) == ['r.txt']
+
+
+@pytest.mark.parametrize('existing', [False, True])
+def test_file_writer_failure_does_not_publish_partial_output(tmp_path, existing):
+    target = tmp_path / 'project.json'
+    if existing:
+        target.write_bytes(b'old project')
+
+    def fail(temporary):
+        temporary.write_bytes(b'partial project')
+        raise OSError('disk full')
+
+    with pytest.raises(OSError, match='disk full'):
+        atomic_write(target, fail, overwrite=existing)
+    assert set(tmp_path.iterdir()) == ({target} if existing else set())
+    if existing:
+        assert target.read_bytes() == b'old project'
 
 
 def test_calculation_page_report_uses_the_atomic_writer(qtbot, tmp_path, monkeypatch):

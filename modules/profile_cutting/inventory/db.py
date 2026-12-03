@@ -1,8 +1,13 @@
 """SQLite schema, connection settings and versioned migrations."""
 import sqlite3
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
+from pathlib import Path
+import re
+
+from shared.files import atomic_write
 
 SCHEMA_VERSION = 2
+MAX_SCHEMA_BACKUPS = 3  # Varsayılan, kullanıcı onayı bekliyor.
 
 _SCHEMA_V1 = """
 CREATE TABLE IF NOT EXISTS schema_version (version INTEGER NOT NULL);
@@ -112,12 +117,16 @@ MIGRATIONS = {1: _SCHEMA_V1, 2: _SCHEMA_V2}   # version -> script that brings ve
 
 def connect(path):
     connection = sqlite3.connect(str(path), timeout=10, isolation_level=None)
-    connection.row_factory = sqlite3.Row
-    connection.execute('PRAGMA foreign_keys = ON')
-    if str(path) != ':memory:':
-        connection.execute('PRAGMA journal_mode = WAL')
-    connection.execute('PRAGMA synchronous = NORMAL')
-    migrate(connection)
+    try:
+        connection.row_factory = sqlite3.Row
+        connection.execute('PRAGMA foreign_keys = ON')
+        if str(path) != ':memory:':
+            connection.execute('PRAGMA journal_mode = WAL')
+        connection.execute('PRAGMA synchronous = NORMAL')
+        migrate(connection)
+    except BaseException:
+        connection.close()
+        raise
     return connection
 
 
@@ -130,16 +139,46 @@ def version(connection):
 
 
 def migrate(connection):
-    current = version(connection)
-    if current > SCHEMA_VERSION:
-        raise RuntimeError(f'Stok veritabanı daha yeni bir GOKWORKS sürümüne ait (şema {current}). '
-                           'Uygulamayı güncelleyin.')
     with transaction(connection):
+        current = version(connection)
+        if current > SCHEMA_VERSION:
+            raise RuntimeError(f'Stok veritabanı daha yeni bir GOKWORKS sürümüne ait (şema {current}). '
+                               'Uygulamayı güncelleyin.')
+        if current == SCHEMA_VERSION:
+            return
+        main_path = next(row[2] for row in connection.execute('PRAGMA database_list') if row[1] == 'main')
+        if main_path and (current or connection.execute(
+                "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").fetchone()):
+            _backup_schema(Path(main_path), current)
         for target in range(current+1, SCHEMA_VERSION+1):
             _run(connection, MIGRATIONS[target])
-        if current != SCHEMA_VERSION:
-            connection.execute('DELETE FROM schema_version')
-            connection.execute('INSERT INTO schema_version(version) VALUES (?)', (SCHEMA_VERSION,))
+        connection.execute('DELETE FROM schema_version')
+        connection.execute('INSERT INTO schema_version(version) VALUES (?)', (SCHEMA_VERSION,))
+
+
+def _backup_schema(path, current):
+    backup = path.with_name(f'{path.stem}.v{current}.bak{path.suffix}')
+
+    def write(temporary):
+        # A separate reader sees the committed database (including its WAL) while
+        # the migration connection holds the write lock against another upgrader.
+        with closing(sqlite3.connect(path.as_uri() + '?mode=ro', uri=True, timeout=10)) as source:
+            with closing(sqlite3.connect(temporary, timeout=10)) as target:
+                source.backup(target)
+                target.execute('PRAGMA journal_mode = DELETE')
+                if target.execute('PRAGMA quick_check').fetchone() != ('ok',):
+                    raise ValueError('Stok veritabanı yedeğinin bütünlük kontrolü başarısız.')
+
+    try:
+        atomic_write(backup, write, overwrite=True)
+        pattern = re.compile(re.escape(path.stem) + r'\.v\d+\.bak' + re.escape(path.suffix))
+        older = [item for item in path.parent.iterdir()
+                 if item != backup and pattern.fullmatch(item.name) and item.is_file()]
+        older.sort(key=lambda item: (item.stat().st_mtime_ns, item.name), reverse=True)
+        for expired in older[MAX_SCHEMA_BACKUPS-1:]:
+            expired.unlink(missing_ok=True)
+    except (OSError, sqlite3.Error, ValueError) as error:
+        raise OSError(f'Şema yükseltmesinden önce stok veritabanı yedeklenemedi: {error}') from error
 
 
 def _run(connection, script):

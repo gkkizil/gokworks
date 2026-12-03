@@ -1,6 +1,5 @@
 """Small structural CAD fixtures and an in-memory COM boundary, NOT CAD kernels."""
 
-from contextlib import contextmanager
 import json
 from pathlib import Path
 import struct
