@@ -60,7 +60,9 @@ def right(value):
 
 COMMON_SECTIONS = ('40x40x2', '40x40x3', '30x30x2', '50x50x3', '60x60x3', '80x80x4', '40x20x2', '60x40x3',
                    '80x40x3', '100x50x3', 'Ø42,4x2', 'Ø48,3x3', 'Ø60,3x3')
-COMMON_MATERIALS = ('S235JR', 'S355J2', 'St37', 'AISI 304', '6063-T5')
+from shared.materials import GRADES
+# Catalog main names first (S3), then common profile grades not in the sheet catalog.
+COMMON_MATERIALS = (*(grade.name for grade in GRADES), 'S355J2', '6063-T5')
 BAR, PIECE = 'Tam boy çubuk', 'Artık parça'
 GUIDE_STEPS = (('Stoğa ekle', 'Gelen çubukları ve elinizdeki artıkları yukarıdaki satırdan girin.'),
                ('Kesim planı', 'Önce artıklar, sonra stoktaki çubuklar kullanılır; eksikler “satın al” olarak yazılır.'),

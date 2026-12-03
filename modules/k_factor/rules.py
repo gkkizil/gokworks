@@ -101,6 +101,13 @@ def ba_from_outside_dimensions(thickness, radius, outside_a, outside_b,
     return ba
 
 
+def material_for(name, mapping=None):
+    """K-factor material family for a catalog/SOLIDWORKS material name (S3), or None."""
+    from shared.materials import family
+    key = family(name, mapping)
+    return material_by_key(key) if key else None
+
+
 def material_by_key(key):
     for material in MATERIALS:
         if key == material.key:

@@ -23,6 +23,7 @@ class Grade:
     rm_max: float           # MPa
     source: str
     note: str = ''
+    family: str = 'steel'   # k_factor families: steel, stainless, aluminium
 
     @property
     def names(self):
@@ -39,13 +40,13 @@ GRADES = (
           'Çelik taban; çinko kaplama yoğunluğa ayrıca eklenmez.'),
     Grade('1.4301 (AISI 304)', ('1.4301', 'AISI 304', '304', 'X5CrNi18-10'), 7916, 520, 750,
           'EN 10088-2 (sıcak hadde levha 520–720; soğuk hadde 540–750)',
-          'Yoğunluk ağırlık modülünden; Nesting kataloğu aynı değeri kullanır.'),
+          'Yoğunluk ağırlık modülünden; Nesting kataloğu aynı değeri kullanır.', 'stainless'),
     Grade('1.4401 (AISI 316)', ('1.4401', 'AISI 316', '316', 'X5CrNiMo17-12-2'), 8000, 520, 680,
-          'EN 10088-2 (sıcak hadde levha 520–670; soğuk hadde 530–680)'),
+          'EN 10088-2 (sıcak hadde levha 520–670; soğuk hadde 530–680)', family='stainless'),
     Grade('EN AW-5754', ('5754', 'AlMg3', 'EN AW-5754 H111'), 2700, 190, 240, 'EN 485-2, O/H111',
-          'Nesting kataloğundaki eski değer 2660 kg/m³ (Hydro); ağırlık modülünün 2700 kg/m³ değeri esas alındı.'),
+          'Nesting kataloğundaki eski değer 2660 kg/m³ (Hydro); ağırlık modülünün 2700 kg/m³ değeri esas alındı.', 'aluminium'),
     Grade('EN AW-5083', ('5083', 'AlMg4,5Mn'), 2660, 275, 350, 'EN 485-2, O/H111',
-          'Ağırlık modülünde ayrı kayıt yok; Hydro yoğunluğu kullanıldı.'),
+          'Ağırlık modülünde ayrı kayıt yok; Hydro yoğunluğu kullanıldı.', 'aluminium'),
 )
 
 
@@ -84,3 +85,34 @@ def same_material(first, second):
     if a is not None or b is not None:
         return a is b
     return _key(first) == _key(second)
+
+
+# SolidWorks (or supplier) material names → catalog names, edited by the user and
+# kept in the application settings under this key.
+MAP_KEY = 'material_map'
+
+
+def clean_mapping(value):
+    """Settings value → {source name: catalog/project name}; invalid entries are dropped."""
+    if not isinstance(value, dict):
+        return {}
+    return {str(k).strip(): str(v).strip() for k, v in value.items()
+            if isinstance(k, str) and isinstance(v, str) and k.strip() and v.strip()}
+
+
+def map_name(name, mapping=None):
+    """User mapping first (case-insensitive), then the catalog main name, else the text itself."""
+    if name is None:
+        return name
+    mapping = clean_mapping(mapping or {})
+    wanted = _key(name)
+    for source, target in mapping.items():
+        if _key(source) == wanted:
+            return canonical(target)
+    return canonical(str(name).strip())
+
+
+def family(name, mapping=None):
+    """k_factor material family for a name, or None when unknown."""
+    grade = find(map_name(name, mapping))
+    return grade.family if grade else None
