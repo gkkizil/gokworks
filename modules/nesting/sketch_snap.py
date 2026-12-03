@@ -102,7 +102,7 @@ def _circle_intersections(first, second):
     return ((x-height*uy,y+height*ux),(x+height*uy,y-height*ux))
 
 
-def _intersections(first, second):
+def intersections(first, second):
     if isinstance(first,Line) and isinstance(second,Line):
         return _segment_intersection(first,second)
     if isinstance(first,Line):
@@ -212,7 +212,7 @@ def snap_point(cursor, entities, modes, tolerance, *, reference=None, axis=None,
     ] if modes.intersection({'intersection','nearest'}) else []
     if 'intersection' in modes:
         for (first,_),(second,_) in combinations(nearby,2):
-            _push(points,'intersection',_intersections(first,second))
+            _push(points,'intersection',intersections(first,second))
 
     def best(candidates):
         eligible = (candidate for candidate in candidates

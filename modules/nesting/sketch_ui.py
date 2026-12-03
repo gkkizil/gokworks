@@ -1,10 +1,10 @@
 """Small 2D drawing surface for creating a part inside the nesting workspace."""
 
-from math import ceil, floor, log10
+from math import atan2, ceil, degrees, floor, isfinite
 from pathlib import Path
 import re
 
-from PySide6.QtCore import QLineF, QPoint, QRect, QRectF, QSize, Qt, Signal
+from PySide6.QtCore import QLineF, QPoint, QPointF, QRect, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QActionGroup, QColor, QKeySequence, QPainter, QPainterPath, QPainterPathStroker, QPen, QShortcut
 from PySide6.QtWidgets import (
     QButtonGroup, QComboBox, QDialog, QDoubleSpinBox, QFileDialog, QFrame,
@@ -15,9 +15,16 @@ from PySide6.QtWidgets import (
 from gui_qt.components import ElidedLabel, button, label
 from gui_qt.icons import icon
 from gui_qt.theme import COLORS
-from .sketch import Circle, Line, arc_through, distance, drawn_part, fillet, rectangle, save_sketch_dxf
+from .sketch import Arc, Circle, Line, distance, distance_to_entity, drawn_part, fillet, save_sketch_dxf
+from .sketch_construction import METHODS, circle_with_radius, construction, coordinate, fillet_pair, position, scalar, tangent_circle
+from .sketch_rulers import CoordinateRuler, RULER_HEIGHT, RULER_WIDTH, draw_coordinates, measurement, ruler_spacing
 from .sketch_selection import SketchSelection
 from .sketch_snap import DEFAULT_SNAPS, SNAP_MODES, snap_point
+
+
+def checked_menu_text(action, title):
+    # Windows menus use the same space for an icon and a native check.
+    return f"{'☑' if action.isChecked() else '☐'}  {title}"
 
 
 def entity_path(entities):
@@ -42,6 +49,7 @@ class SketchView(QGraphicsView):
     pointClicked = Signal(float,float,bool)
     pointMoved = Signal(float,float,bool)
     shiftChanged = Signal(bool)
+    commandTyped = Signal(str)
     selectionPressed = Signal(QPoint,object)
     selectionMoved = Signal(QPoint,object)
     selectionReleased = Signal(QPoint,object)
@@ -57,6 +65,10 @@ class SketchView(QGraphicsView):
         self.setTransformationAnchor(QGraphicsView.AnchorUnderMouse)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.setViewportMargins(RULER_WIDTH,RULER_HEIGHT,0,0)
+        self.ruler_x = CoordinateRuler(self,True)
+        self.ruler_y = CoordinateRuler(self,False)
+        self.readout = None
         self.setMouseTracking(True)
         self.setAccessibleName('Parça çizim alanı')
         self.selecting = True
@@ -70,6 +82,7 @@ class SketchView(QGraphicsView):
         self.outline = self.scene().addPath(QPainterPath(),self.pen('text'))
         self.selected = self.scene().addPath(QPainterPath(),self.pen('accent',width=2.7))
         self.preview = self.scene().addPath(QPainterPath(),self.pen('accent',Qt.DashLine))
+        self.guide = self.scene().addPath(QPainterPath(),self.pen('muted',Qt.DashLine,width=1.))
 
     def set_appearance(self, appearance):
         self.colors = COLORS[appearance]
@@ -77,7 +90,39 @@ class SketchView(QGraphicsView):
         self.outline.setPen(self.pen('text'))
         self.selected.setPen(self.pen('accent',width=2.7))
         self.preview.setPen(self.pen('accent',Qt.DashLine))
+        self.guide.setPen(self.pen('muted',Qt.DashLine,width=1.))
+        self.refresh_rulers()
         self.viewport().update()
+
+    def refresh_rulers(self):
+        if not hasattr(self,'ruler_x'):
+            return
+        viewport = self.viewport().geometry()
+        self.ruler_x.setGeometry(0,0,viewport.right()+1,viewport.top())
+        self.ruler_y.setGeometry(0,viewport.top(),viewport.left(),viewport.height())
+        self.ruler_x.update()
+        self.ruler_y.update()
+
+    def resizeEvent(self,event):
+        super().resizeEvent(event)
+        self.refresh_rulers()
+
+    def scrollContentsBy(self, dx, dy):
+        super().scrollContentsBy(dx,dy)
+        self.refresh_rulers()
+
+    def paintEvent(self,event):
+        super().paintEvent(event)
+        draw_coordinates(self)
+
+    def leaveEvent(self,event):
+        self.set_readout(None)
+        super().leaveEvent(event)
+
+    def set_readout(self, data):
+        if self.readout!=data:
+            self.readout = data
+            self.viewport().update()
 
     def pen(self, color, style=Qt.SolidLine, *, width=1.5):
         pen = QPen(QColor(self.colors[color]),width,style)
@@ -92,11 +137,16 @@ class SketchView(QGraphicsView):
             padding = max(1.,max(bounds.width(),bounds.height())*.12)
             bounds = bounds.adjusted(-padding,-padding,padding,padding)
         self.fitInView(bounds,Qt.KeepAspectRatio)
+        self.refresh_rulers()
 
     def set_entities(self, entities):
         self.current_path = entity_path(entities)
         self.outline.setPath(self.current_path)
-        self.preview.setPath(QPainterPath())
+        self.show_creation_preview((),())
+
+    def show_creation_preview(self, entities, guide):
+        self.preview.setPath(entity_path(entities))
+        self.guide.setPath(entity_path(guide))
 
     def set_selecting(self, enabled):
         self.selecting = enabled
@@ -179,15 +229,14 @@ class SketchView(QGraphicsView):
         scale = self.transform().m11()
         if scale<=0.:
             return
-        grid = 10**floor(log10(50/scale))
-        if grid*scale<18:
-            grid *= 5
+        grid = ruler_spacing(scale)/5
         painter.setPen(self.pen('grid'))
         lines = [QLineF(i*grid,rect.top(),i*grid,rect.bottom()) for i in range(floor(rect.left()/grid),ceil(rect.right()/grid)+1)]
         lines.extend(QLineF(rect.left(),i*grid,rect.right(),i*grid) for i in range(floor(rect.top()/grid),ceil(rect.bottom()/grid)+1))
         painter.drawLines(lines)
-        painter.setPen(self.pen('muted'))
+        painter.setPen(self.pen('success',width=1.))
         painter.drawLine(QLineF(0,rect.top(),0,rect.bottom()))
+        painter.setPen(self.pen('danger',width=1.))
         painter.drawLine(QLineF(rect.left(),0,rect.right(),0))
 
     def mousePressEvent(self,event):
@@ -238,11 +287,17 @@ class SketchView(QGraphicsView):
         factor = 1.2 if event.angleDelta().y()>0 else 1/1.2
         if .002<self.transform().m11()*factor<1000:
             self.scale(factor,factor)
+            self.refresh_rulers()
         event.accept()
 
     def keyPressEvent(self,event):
         if event.key()==Qt.Key_Shift and not event.isAutoRepeat():
             self.shiftChanged.emit(True)
+        if (event.text().isprintable() and event.text().strip()
+                and not event.modifiers() & (Qt.ControlModifier|Qt.AltModifier|Qt.MetaModifier)):
+            self.commandTyped.emit(event.text())
+            event.accept()
+            return
         super().keyPressEvent(event)
 
     def keyReleaseEvent(self,event):
@@ -262,6 +317,15 @@ def millimetres(minimum, initial):
 
 class SketchPage(QWidget):
     TOOLS = (('Seç','select'),('Çizgi','line'),('Daire','circle'),('Yay','arc'),('Dikdörtgen','rectangle'))
+    COMMANDS = {
+        'l':('line',None),'line':('line',None),'çizgi':('line',None),
+        'c':('circle','center_point'),'circle':('circle','center_point'),'daire':('circle','center_point'),
+        '2p':('circle','diameter_points'),'3p':('circle','through_points'),'ttr':('circle','tangent'),
+        'a':('arc','through_points'),'arc':('arc','through_points'),'yay':('arc','through_points'),
+        'rec':('rectangle','corners'),'rectang':('rectangle','corners'),'dikdörtgen':('rectangle','corners'),
+        'f':('fillet','two_lines'),'fillet':('fillet','two_lines'),'radyüs':('fillet','two_lines'),
+        'select':('select',None),'seç':('select',None),
+    }
 
     def __init__(self, nesting):
         super().__init__(nesting)
@@ -269,6 +333,11 @@ class SketchPage(QWidget):
         self.setObjectName('nestingDrawing')
         self.entities, self.past, self.future = [],[],[]
         self.pending = []
+        self.last_point = (0.,0.)
+        self.first_target = None
+        self.method_ids = {tool:next(iter(methods)) for tool,methods in METHODS.items()}
+        self.diameter_override = None
+        self.dynamic_input = nesting.settings.get('nesting_sketch_dynamic_input',True) is not False
         self.line_steps = 0
         self.active_tool = 'select'
         self.fitted = False
@@ -310,7 +379,21 @@ class SketchPage(QWidget):
         self.coordinate_button = button('',self.apply_coordinates)
         numeric.addWidget(self.coordinate_button)
         numeric.addStretch()
-        self.note = label(''); panel.addWidget(self.note)
+        prompt = QHBoxLayout()
+        self.note = label('')
+        policy = self.note.sizePolicy()
+        policy.setHorizontalPolicy(QSizePolicy.Ignored)
+        self.note.setSizePolicy(policy)
+        prompt.addWidget(self.note,2)
+        self.command_input = QLineEdit()
+        self.command_input.setMinimumWidth(148)
+        self.command_input.setMaximumWidth(238)
+        self.command_input.setAccessibleName('Komut satırı')
+        self.command_input.setPlaceholderText('Komut veya X,Y')
+        self.command_input.setToolTip('LINE, CIRCLE, ARC, RECTANG, FILLET · X,Y · @X,Y · @mesafe<açı · F12 imleç ölçüleri')
+        self.command_input.returnPressed.connect(self.submit_command)
+        prompt.addWidget(self.command_input,1)
+        panel.addLayout(prompt)
         footer = QHBoxLayout()
         self.clear_button = button('Temizle',self.clear)
         self.clear_button.setToolTip('Çizimi temizler. Geri al ile tekrar getirebilirsiniz.')
@@ -327,6 +410,11 @@ class SketchPage(QWidget):
         self.view.pointClicked.connect(lambda x,y,shift:self.accept_point(*self.snapped(x,y,shift)))
         self.view.pointMoved.connect(self.hover)
         self.view.shiftChanged.connect(self.shift_preview)
+        self.view.commandTyped.connect(self.focus_command)
+        for enter_key in (Qt.Key_Return,Qt.Key_Enter):
+            QShortcut(QKeySequence(enter_key),self.radius,activated=self.apply_size_field,
+                      context=Qt.WidgetWithChildrenShortcut)
+        self.radius.valueChanged.connect(self.update_preview)
         for name,action in ((QKeySequence.Undo,self.undo),(QKeySequence.Redo,self.redo)):
             shortcut = QShortcut(QKeySequence(name),self.view)
             shortcut.setContext(Qt.WidgetWithChildrenShortcut)
@@ -335,8 +423,12 @@ class SketchPage(QWidget):
                   context=Qt.WidgetWithChildrenShortcut)
         QShortcut(QKeySequence(Qt.Key_F3),self,activated=self.snap.toggle,
                   context=Qt.WidgetWithChildrenShortcut)
+        QShortcut(QKeySequence(Qt.Key_F12),self,activated=self.toggle_dynamic,
+                  context=Qt.WidgetWithChildrenShortcut)
         QShortcut(QKeySequence(Qt.Key_Escape),self.view,activated=self.escape,
                   context=Qt.WidgetWithChildrenShortcut)
+        QShortcut(QKeySequence(Qt.Key_Escape),self.command_input,activated=self.escape_command,
+                  context=Qt.WidgetShortcut)
         self.edit_shortcuts = [
             QShortcut(QKeySequence(QKeySequence.SelectAll),self.view,
                       activated=lambda:self.selection.select(range(len(self.entities))),
@@ -426,10 +518,8 @@ class SketchPage(QWidget):
             action.setIcon(icon('sketch_osnap_'+mode,self.view.colors['accent']))
 
     def show_snap_checks(self):
-        # The Windows menu style shares the check and icon slot.
         for mode,action in self.snap_actions.items():
-            check = '☑' if action.isChecked() else '☐'
-            action.setText(f'{check}  {SNAP_MODES[mode]}')
+            action.setText(checked_menu_text(action,SNAP_MODES[mode]))
 
     def snap_modes_changed(self):
         modes = [mode for mode,action in self.snap_actions.items() if action.isChecked()]
@@ -478,6 +568,7 @@ class SketchPage(QWidget):
     def theme_changed(self, appearance):
         self.view.set_appearance(appearance)
         self.set_snap_icons()
+        self.set_method_icons()
         for command in self.findChildren(QToolButton):
             command.setIcon(icon(command.property('sketchIcon'),self.view.colors['accent']))
 
@@ -496,6 +587,7 @@ class SketchPage(QWidget):
         drawing = section('Çizim')
         editing = section('Düzenleme')
         self.tool_buttons = {}
+        self.method_actions = {}
         modes = QButtonGroup(self)
 
         def tool(title,key,*,large=False):
@@ -503,12 +595,25 @@ class SketchPage(QWidget):
             control.setCheckable(True)
             modes.addButton(control)
             self.tool_buttons[key] = control
+            if key in METHODS:
+                control.setProperty('draftMethod',True)
+                control.setPopupMode(QToolButton.MenuButtonPopup)
+                menu = QMenu(control)
+                group = QActionGroup(menu)
+                self.method_actions[key] = {}
+                for method, spec in METHODS[key].items():
+                    action = menu.addAction(spec.title)
+                    action.setCheckable(True)
+                    group.addAction(action)
+                    action.setChecked(method==self.method_ids[key])
+                    action.triggered.connect(lambda checked,key=key,method=method:self.choose_method(key,method))
+                    self.method_actions[key][method] = action
+                control.setMenu(menu)
             return control
 
         for index,(title,key) in enumerate(self.TOOLS):
             drawing.addWidget(tool(title,key,large=True),0,index,Qt.AlignTop)
         self.tool_buttons['select'].setToolTip('Öğe seçin ve sürükleyin. Ctrl ile çoklu seçim, çift tıkla kontur seçimi.')
-        self.tool_buttons['arc'].setToolTip('Yay (3 nokta)')
         editing.addWidget(tool('Köşe radyüsü','fillet'),0,0)
         self.close_line = self.command('Konturu kapat','close',self.close_contour)
         editing.addWidget(self.close_line,0,1)
@@ -517,15 +622,53 @@ class SketchPage(QWidget):
         editing.addWidget(self.undo_button,1,0)
         editing.addWidget(self.redo_button,1,1)
         self.radius = millimetres(.001,5.)
+        self.radius.setMaximumWidth(105)
         self.radius.setAccessibleName('Radyüs (mm)')
-        editing.addWidget(label('Radyüs (mm)',wrap=False),2,0)
+        self.radius_label = label('Radyüs (mm)',wrap=False)
+        editing.addWidget(self.radius_label,2,0)
         editing.addWidget(self.radius,2,1)
 
         toolbar.addStretch(1)
         self.tool_buttons[self.active_tool].setChecked(True)
         for key,control in self.tool_buttons.items():
             control.toggled.connect(lambda checked,key=key:self.set_tool(key) if checked else None)
+        for key in METHODS:
+            self.update_method_tooltip(key)
+        self.set_method_icons()
         return toolbar
+
+    @property
+    def method(self):
+        return self.method_ids.get(self.active_tool)
+
+    @property
+    def using_diameter(self):
+        if self.diameter_override is not None:
+            return self.diameter_override
+        return self.method=='center_diameter'
+
+    def update_method_tooltip(self,key):
+        title = METHODS[key][self.method_ids[key]].title
+        self.tool_buttons[key].setToolTip(title+' · Diğer yöntemler için oku açın.')
+        for method,action in self.method_actions[key].items():
+            action.setText(checked_menu_text(action,METHODS[key][method].title))
+
+    def set_method_icons(self):
+        for key,actions in self.method_actions.items():
+            for method,action in actions.items():
+                action.setIcon(icon('sketch_method_'+key+'_'+method,self.view.colors['accent']))
+
+    def choose_method(self,key,method):
+        self.method_ids[key] = method
+        self.method_actions[key][method].setChecked(True)
+        self.update_method_tooltip(key)
+        self.activate_tool(key)
+
+    def activate_tool(self,key):
+        if self.active_tool==key:
+            self.set_tool(key)
+        else:
+            self.tool_buttons[key].setChecked(True)
 
     def set_tool(self,key):
         was_selecting = self.active_tool=='select'
@@ -562,6 +705,130 @@ class SketchPage(QWidget):
         else:
             self.accept_point(x,y)
 
+    def focus_command(self,text):
+        self.command_input.setFocus()
+        self.command_input.setText(text)
+        self.command_input.setCursorPosition(len(text))
+
+    def escape_command(self):
+        self.command_input.clear()
+        self.escape()
+        self.view.setFocus()
+
+    def toggle_dynamic(self):
+        self.dynamic_input = not self.dynamic_input
+        self.nesting.settings.set('nesting_sketch_dynamic_input',self.dynamic_input)
+        if self.dynamic_input:
+            self.update_preview()
+        else:
+            self.view.set_readout(None)
+
+    def apply_size_field(self):
+        self.radius.interpretText()
+        if self.active_tool=='circle' and self.method in ('center_point','center_diameter') and self.pending:
+            try:
+                self.store_size(self.radius.value(),self.using_diameter)
+            except ValueError as error:
+                self.note.setText(str(error))
+
+    def store_size(self,value,diameter=False):
+        if not 0. < value <= (200000. if diameter else 100000.):
+            raise ValueError('Geçerli bir pozitif ölçü girin.')
+        if not self.radius.isEnabled():
+            raise ValueError('Bu yöntemde çap ve yarıçap noktalarla belirlenir.')
+        circle_center = self.active_tool=='circle' and self.method in ('center_point','center_diameter')
+        if diameter and not circle_center:
+            raise ValueError('Çap girmek için merkezli daire yöntemini seçin.')
+        if circle_center and self.pending:
+            circle = circle_with_radius(self.pending[0],value/2 if diameter else value)
+            self.finish_construction([*self.entities,circle])
+            self.radius.setValue(circle.radius*(2 if self.using_diameter else 1))
+        else:
+            self.radius.setValue(value)
+
+    def submit_command(self):
+        original = self.command_input.text().strip()
+        text = original.casefold()
+        try:
+            if self.run_command(text,original):
+                self.command_input.clear()
+        except ValueError as error:
+            self.note.setText(str(error))
+        self.command_input.setFocus()
+
+    def run_command(self,text,original):
+        if not text:
+            if self.line_steps:
+                self.cancel_points()
+            return True
+        if text in ('c','close','kapat') and self.active_tool=='line' and self.pending:
+            if self.line_steps<2:
+                raise ValueError('Konturu kapatmak için en az iki kenar çizin.')
+            self.close_contour()
+            return True
+        if text in self.COMMANDS:
+            key,method = self.COMMANDS[text]
+            if method is not None:
+                self.choose_method(key,method)
+            else:
+                self.activate_tool(key)
+            return True
+        if text in ('u','undo','geri al'):
+            self.undo()
+            return True
+        if text in ('redo','yinele'):
+            self.redo()
+            return True
+        if text in ('esc','iptal'):
+            self.escape()
+            return True
+        option,_,argument = text.partition(' ')
+        if self.active_tool in ('circle','fillet'):
+            if option in ('r','radius','radyüs','d','dia','diameter','çap'):
+                diameter = option in ('d','dia','diameter','çap')
+                if self.active_tool=='circle' and self.method in ('center_point','center_diameter'):
+                    self.diameter_override = diameter
+                    self.update_tools()
+                    self.update_preview()
+                elif diameter:
+                    raise ValueError('Çap girmek için merkezli daire yöntemini seçin.')
+                if argument.strip():
+                    self.store_size(scalar(argument),diameter)
+                return True
+        if not any(char in original for char in ',;<>@# ') and self.active_tool!='select':
+            try:
+                number = scalar(original)
+            except ValueError:
+                number = None
+            if number is not None:
+                return self.apply_scalar(number)
+        if self.active_tool=='select':
+            raise ValueError('Bir çizim komutu seçin. Örneğin LINE, CIRCLE, ARC veya RECTANG.')
+        reference = self.pending[-1] if self.pending else self.last_point
+        return self.accept_point(*coordinate(original,reference))
+
+    def apply_scalar(self,value):
+        if self.active_tool in ('circle','fillet'):
+            self.store_size(value,self.using_diameter)
+            return True
+        if self.active_tool=='line' and self.pending and self.pointer is not None:
+            if not 0. < value <= 100000.:
+                raise ValueError('Çizgi için geçerli bir pozitif uzunluk girin.')
+            anchor = self.pending[-1]
+            x,y = self.snapped(*self.pointer)
+            if distance(anchor,(x,y))<=1e-7:
+                raise ValueError('Çizginin yönünü imleçle belirtin veya @mesafe<açı girin.')
+            angle = degrees(atan2(y-anchor[1],x-anchor[0]))
+            return self.accept_point(*position(anchor,value,angle))
+        if self.active_tool=='arc' and self.method in ('center_ccw','center_cw') and len(self.pending)==2:
+            if not 0. < value < 360.:
+                raise ValueError('Yay açısı 0 ile 360 derece arasında olmalı.')
+            center,start = self.pending
+            angle = degrees(atan2(start[1]-center[1],start[0]-center[0]))
+            sweep = -value if self.method=='center_cw' else value
+            return self.accept_point(*position(center,distance(center,start),angle+sweep))
+        raise ValueError('Noktayı X,Y, @X,Y veya @mesafe<açı biçiminde girin.')
+
     def showEvent(self,event):
         super().showEvent(event)
         if not self.fitted:
@@ -580,7 +847,13 @@ class SketchPage(QWidget):
 
     def update_tools(self):
         key = self.active_tool
-        self.radius.setEnabled(key in ('circle','fillet'))
+        measured_circle = key=='circle' and self.method not in ('diameter_points','through_points')
+        self.radius.setEnabled(measured_circle or key=='fillet')
+        dimension = 'Çap (mm)' if self.using_diameter else 'Radyüs (mm)'
+        self.radius.setMaximum(200000. if self.using_diameter else 100000.)
+        self.radius_label.setText(dimension)
+        self.radius.setAccessibleName(dimension)
+        self.radius.setToolTip(dimension+' · Ölçüyü yazıp Enter tuşuna basabilirsiniz.')
         self.close_line.setEnabled(key=='line' and self.line_steps>=2)
         self.undo_button.setEnabled(bool(self.past)); self.redo_button.setEnabled(bool(self.future))
         self.update_actions()
@@ -590,21 +863,30 @@ class SketchPage(QWidget):
         if key=='select':
             self.note.setText(self.selection.note())
             return
-        hints = {'line':('Başlangıç noktasını seçin.','Bir sonraki noktayı seçin veya konturu kapatın.'),
-                 'arc':('Yayın başlangıcını seçin.','Yayın üzerinden geçeceği noktayı seçin.','Yayın bitişini seçin.'),
-                 'rectangle':('Dikdörtgenin ilk köşesini seçin.','Karşı köşeyi seçin.'),
-                 'circle':('Radyüsü girip dairenin merkezini seçin.',),
-                 'fillet':('Radyüsü girip iki çizginin ortak köşesini seçin.',)}
-        self.note.setText(hints[key][min(len(self.pending),len(hints[key])-1)])
+        if key=='line':
+            self.note.setText('Başlangıç noktasını belirtin.' if not self.pending
+                              else 'Sonraki noktayı tıklayın, uzunluk girin veya C ile kapatın.')
+            return
+        method = METHODS[key][self.method]
+        step = len(self.pending)+int(self.first_target is not None)
+        message = method.steps[min(step,len(method.steps)-1)]
+        if self.diameter_override is not None and self.pending:
+            message = ('Çapı' if self.using_diameter else 'Yarıçapı')+' yazın veya çevreyi tıklayın.'
+        self.note.setText(message)
 
     def snapped(self,x,y,shift=False):
         point = (x,y)
+        if self.picks_objects():
+            self.clear_snap()
+            return point
         axis = None
-        start = self.pending[-1] if self.active_tool=='line' and self.pending else None
+        radial = self.active_tool=='circle' and self.method in ('center_point','center_diameter','diameter_points')
+        start = self.pending[-1] if self.pending and (self.active_tool=='line' or radial) else None
         if start is not None and self.ortho.isChecked()!=shift:
             axis = 1 if abs(x-start[0])>=abs(y-start[1]) else 0
             point = (x,start[1]) if axis==1 else (start[0],y)
-        return self.acquire_snap(point,self.entities,reference=start,axis=axis,
+        reference = start if self.active_tool=='line' else None
+        return self.acquire_snap(point,self.entities,reference=reference,axis=axis,
                                  pending=self.pending,endpoint_only=self.active_tool=='fillet')
 
     def acquire_snap(self, point, entities, *, endpoint_only=False, **options):
@@ -623,26 +905,69 @@ class SketchPage(QWidget):
     def hover(self,x,y,shift=False):
         self.pointer = x,y,shift
         point = self.snapped(x,y,shift)
-        self.show_coordinates(point)
-        key = self.active_tool
-        ghost = []
-        if key=='circle':
-            ghost = [Circle(point,self.radius.value())]
-        elif self.pending:
-            try:
-                if key=='rectangle': ghost = rectangle(self.pending[0],point)
-                elif key=='arc' and len(self.pending)==2: ghost = [arc_through(*self.pending,point)]
-                else: ghost = [Line(self.pending[-1],point)]
-            except ValueError:
-                pass
-        self.view.preview.setPath(entity_path(ghost))
+        coordinates = self.show_coordinates(point)
+        try:
+            entities,guide,detail = self.preview_at(point)
+        except ValueError:
+            entities,guide,detail = (),(),None
+        self.view.show_creation_preview(entities,guide)
+        lines = (coordinates,detail) if detail else (coordinates,)
+        self.view.set_readout(((x,y),lines) if self.dynamic_input else None)
+
+    def preview_at(self,point):
+        key,method = self.active_tool,self.method
+        if self.picks_objects():
+            hit = self.target_at(point)
+            if hit is None:
+                return (),(),None
+            if self.first_target is None:
+                return (),(self.entities[hit],),None
+            result = self.construct_from_targets(hit,point)
+            changed = [entity for i,entity in enumerate(result)
+                       if i>=len(self.entities) or entity!=self.entities[i]]
+            return changed,(),self.geometry_measure(changed)
+        if key in ('select','fillet'):
+            return (),(),None
+        points = [*self.pending,point]
+        if key=='line':
+            if not self.pending:
+                return (),(),None
+            start = self.pending[-1]
+            angle = degrees(atan2(point[1]-start[1],point[0]-start[0]))%360
+            detail = f'L {measurement(distance(start,point))} mm · {measurement(angle,1)}°'
+            return (Line(start,point),),(),detail
+        if len(points)<len(METHODS[key][method].steps):
+            guide = (Line(self.pending[-1],point),) if self.pending else ()
+            detail = f'L {measurement(distance(*points))} mm' if len(points)==2 else None
+            return (),guide,detail
+        entities = construction(key,method,points,self.radius.value())
+        guide = ()
+        if key=='circle' and method in ('center_point','center_diameter','diameter_points'):
+            guide = (Line(points[0],point),)
+        elif key=='arc' and method in ('center_ccw','center_cw'):
+            arc = entities[0]
+            guide = (Line(arc.center,arc.start),Line(arc.center,arc.end))
+        return entities,guide,self.geometry_measure(entities)
+
+    def geometry_measure(self,entities):
+        entity = entities[-1]
+        if isinstance(entity,Circle):
+            size = entity.radius*(2 if self.using_diameter else 1)
+            return f"{'Ø' if self.using_diameter else 'R'} {measurement(size)} mm"
+        if isinstance(entity,Arc):
+            return f'R {measurement(entity.radius)} mm · {measurement(abs(entity.sweep),1)}°'
+        if self.active_tool=='rectangle':
+            width,height = (distance(line.start,line.end) for line in entities[:2])
+            return f'{measurement(width)} × {measurement(height)} mm'
+        return None
 
     def show_coordinates(self, point):
-        coordinates = f'X {point[0]:.2f} · Y {point[1]:.2f} mm'
+        coordinates = f'X {measurement(point[0])} · Y {measurement(point[1])} mm'
         if self.current_snap is not None:
             coordinates += ' · '+SNAP_MODES[self.current_snap.mode]
         self.cursor_position.setText(coordinates)
         self.cursor_position.setToolTip(coordinates)
+        return coordinates
 
     def update_preview(self):
         if self.active_tool=='select':
@@ -671,39 +996,83 @@ class SketchPage(QWidget):
     def accept_point(self,x,y):
         key = self.active_tool
         if key=='select':
-            return
+            return False
         point = (x,y)
         try:
-            if key=='fillet':
-                self.commit(fillet(self.entities,point,self.radius.value()))
-            elif key=='circle':
-                self.commit([*self.entities,Circle(point,self.radius.value())])
+            if not all(isfinite(value) and abs(value)<=100000. for value in point):
+                raise ValueError('Koordinatlar ±100.000 mm aralığında olmalı.')
+            if self.picks_objects():
+                self.accept_target(point)
             elif key=='line' and self.pending:
-                if distance(self.pending[-1],point)<=1e-7:
-                    raise ValueError('Çizgi için farklı bir bitiş noktası seçin.')
-                edge = Line(self.pending[-1],point)
-                self.line_steps += 1
-                if point==self.pending[0]:
-                    if self.line_steps<3:
-                        self.line_steps -= 1
-                        raise ValueError('Kapalı kontur için en az üç kenar çizin.')
-                    self.pending.clear(); self.line_steps = 0
-                else:
-                    self.pending = [self.pending[0],point]
-                self.commit([*self.entities,edge])
-            elif key=='rectangle' and self.pending:
-                edges = rectangle(self.pending[0],point)
-                self.pending.clear()
-                self.commit([*self.entities,*edges])
-            elif key=='arc' and len(self.pending)==2:
-                arc = arc_through(*self.pending,point)
-                self.pending.clear()
-                self.commit([*self.entities,arc])
+                self.extend_line(point)
+            elif key=='fillet':
+                self.finish_construction(fillet(self.entities,point,self.radius.value()))
             else:
-                self.pending.append(point)
-                self.update_tools()
+                points = [*self.pending,point]
+                if key!='line' and len(points)==len(METHODS[key][self.method].steps):
+                    additions = construction(key,self.method,points,self.radius.value())
+                    self.finish_construction([*self.entities,*additions])
+                else:
+                    if self.pending and distance(self.pending[-1],point)<=1e-7:
+                        raise ValueError('Bir önceki noktadan farklı bir nokta seçin.')
+                    self.pending = points
+                    self.update_tools()
         except ValueError as error:
             self.note.setText(str(error))
+            return False
+        self.last_point = point
+        return True
+
+    def extend_line(self,point):
+        if distance(self.pending[-1],point)<=1e-7:
+            raise ValueError('Çizgi için farklı bir bitiş noktası seçin.')
+        edge = Line(self.pending[-1],point)
+        if point==self.pending[0]:
+            if self.line_steps<2:
+                raise ValueError('Kapalı kontur için en az üç kenar çizin.')
+            self.finish_construction([*self.entities,edge])
+        else:
+            self.line_steps += 1
+            self.pending = [self.pending[0],point]
+            self.commit([*self.entities,edge])
+
+    def picks_objects(self):
+        return self.method in ('two_lines','tangent')
+
+    def target_at(self,point):
+        excluded = self.first_target[0] if self.first_target is not None else None
+        candidates = ((distance_to_entity(entity,point),i) for i,entity in enumerate(self.entities)
+                      if i!=excluded and (self.method=='tangent' or isinstance(entity,Line)))
+        gap,index = min(candidates,default=(float('inf'),None))
+        return index if gap<=7/self.view.transform().m11() else None
+
+    def accept_target(self,point):
+        hit = self.target_at(point)
+        if hit is None:
+            raise ValueError('Konturun üzerinde geçerli bir nesne seçin.')
+        if self.first_target is None:
+            self.first_target = hit,point
+            self.view.set_selection((self.entities[hit],),())
+            self.update_tools()
+        else:
+            self.finish_construction(self.construct_from_targets(hit,point))
+
+    def construct_from_targets(self,hit,point):
+        first,first_pick = self.first_target
+        if self.method=='two_lines':
+            return fillet_pair(self.entities,first,first_pick,hit,point,self.radius.value())
+        circle = tangent_circle(self.entities[first],first_pick,self.entities[hit],point,self.radius.value())
+        return [*self.entities,circle]
+
+    def finish_construction(self,entities):
+        self.pending.clear()
+        self.first_target = None
+        self.line_steps = 0
+        self.diameter_override = None
+        self.pointer = None
+        self.view.set_readout(None)
+        self.clear_snap()
+        self.commit(entities)
 
     def close_contour(self):
         if self.line_steps>=2:
@@ -711,16 +1080,21 @@ class SketchPage(QWidget):
 
     def cancel_points(self):
         self.pending.clear(); self.line_steps = 0
+        if self.first_target is not None:
+            self.first_target = None
+            self.view.set_selection((),())
+        self.diameter_override = None
         self.pointer = None
+        self.view.set_readout(None)
         self.clear_snap()
-        self.view.preview.setPath(QPainterPath())
+        self.view.show_creation_preview((),())
         self.update_tools()
 
     def escape(self):
         if self.active_tool=='select':
             if not self.selection.cancel():
                 self.selection.select(())
-        elif self.pending:
+        elif self.pending or self.first_target is not None:
             self.cancel_points()
         else:
             self.tool_buttons['select'].click()
@@ -772,7 +1146,7 @@ class SketchPage(QWidget):
             name = self.code.text().strip()
             if not name:
                 raise ValueError('Parça kodunu girin.')
-            if self.pending and not self.line_steps:
+            if (self.pending and not self.line_steps) or self.first_target is not None:
                 raise ValueError('Başlatılan çizim aracını tamamlayın veya Esc ile kapatın.')
             recipe = (tuple(self.entities),name,self.material.currentData(),self.thickness.value(),self.quantity.value())
             if self.last_transfer and self.last_transfer[0]==recipe:

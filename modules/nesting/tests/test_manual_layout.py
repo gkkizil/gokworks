@@ -149,7 +149,8 @@ def test_sketch_tab_saves_dxf_and_transfers_via_separate_actions(window,qtbot,tm
     page.show_result(layout(page.project,[row]))
 
     assert [page.work_tabs.tabText(index) for index in range(page.work_tabs.count())]==['Yerleşim','Çizim']
-    assert page.workspace.isVisible() and window.property_dock.isVisible()
+    assert page.workspace.isVisible()
+    assert window.property_dock.isVisible()==(window.width()>=1320)
     switch_workspace(page,qtbot,1)
     sketch = page.drawing_page
     assert page.work_tabs.currentWidget() is sketch and sketch.window() is window
@@ -183,9 +184,11 @@ def test_sketch_tab_saves_dxf_and_transfers_via_separate_actions(window,qtbot,tm
     assert sketch.active_tool=='arc' and sketch.pending
     qtbot.mouseClick(sketch.tool_buttons['fillet'],Qt.LeftButton)
     assert sketch.active_tool=='fillet' and not sketch.pending
-    sketch.accept_point(0.,0.)
+    sketch.accept_point(20.,0.)
+    sketch.accept_point(0.,15.)
     qtbot.mouseClick(sketch.tool_buttons['circle'],Qt.LeftButton)
     sketch.accept_point(25.,15.)
+    sketch.accept_point(30.,15.)
     sketch.undo_button.click(); sketch.redo_button.click()
     entities = sketch.entities.copy()
     switch_workspace(page,qtbot,0)
