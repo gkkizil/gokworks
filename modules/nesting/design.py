@@ -19,7 +19,9 @@ def apply_design(page, appearance):
     set_style_sheet(page, '''
         QWidget#nestingWorkspace QTabWidget#nestingWorkTabs::pane { border: 0;
             border-top: 1px solid %(border)s; }
-        QWidget#nestingDrawing QToolButton[ribbonCommand="true"] { padding: 2px 5px; }
+        QWidget#nestingDrawing QToolButton[ribbonCommand="true"] { padding: 2px 4px; }
+        QWidget#nestingDrawing QToolButton[draftMethod="true"] { padding-right: 14px; }
+        QWidget#nestingDrawing QToolButton[draftMethod="true"]::menu-button { width: 13px; }
         QWidget#nestingDrawing QFrame#sketchStatus { border: 0; border-top: 1px solid %(border)s; }
         QWidget#nestingDrawing QToolButton[sketchSnapMenu="true"] { padding-right: 22px; }
         QWidget#nestingDrawing QToolButton[sketchSnapMenu="true"]::menu-button {

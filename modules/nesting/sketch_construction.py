@@ -1,0 +1,245 @@
+"""Drafting commands for the existing exact line, arc and circle primitives."""
+
+from dataclasses import dataclass
+from math import atan2, cos, degrees, hypot, isfinite, radians, sin
+
+from .sketch import EPS, Arc, Circle, Line, arc_through, distance, fillet, line_projection, on_curve, rectangle
+from .sketch_snap import intersections
+
+
+@dataclass(frozen=True)
+class Method:
+    title: str
+    steps: tuple[str, ...]
+
+
+METHODS = {
+    'circle': {
+        'center_point': Method('Merkez ve çevre', (
+            'Dairenin merkezini belirtin.',
+            'Çevreyi tıklayın veya yarıçapı yazın. Çap için D yazın.',
+        )),
+        'center_diameter': Method('Merkez ve çap', (
+            'Dairenin merkezini belirtin.',
+            'Çapı yazın veya çevrede bir nokta belirtin.',
+        )),
+        'fixed_radius': Method('Merkez ve sabit yarıçap', (
+            'Radyüsü ayarlayın ve dairenin merkezini belirtin.',
+        )),
+        'diameter_points': Method('Çap üzerinden 2 nokta', (
+            'Çapın ilk ucunu belirtin.',
+            'Çapın karşı ucunu belirtin.',
+        )),
+        'through_points': Method('Çevreden 3 nokta', (
+            'Çevrede ilk noktayı belirtin.',
+            'Çevrede ikinci noktayı belirtin.',
+            'Çevrede üçüncü noktayı belirtin.',
+        )),
+        'tangent': Method('Teğet, teğet, yarıçap', (
+            'Radyüsü ayarlayın. İlk teğet nesneyi seçin.',
+            'İkinci teğet nesneyi seçin.',
+        )),
+    },
+    'arc': {
+        'through_points': Method('3 nokta', (
+            'Yayın başlangıcını belirtin.',
+            'Yayın üzerinden geçeceği noktayı belirtin.',
+            'Yayın bitişini belirtin.',
+        )),
+        'center_ccw': Method('Merkez, başlangıç, bitiş', (
+            'Yayın merkezini belirtin.',
+            'Başlangıçla yarıçapı belirtin.',
+            'Bitiş yönünü tıklayın veya açıyı yazın.',
+        )),
+        'center_cw': Method('Merkez, başlangıç, bitiş (saat yönü)', (
+            'Yayın merkezini belirtin.',
+            'Başlangıçla yarıçapı belirtin.',
+            'Bitiş yönünü tıklayın veya açıyı yazın.',
+        )),
+    },
+    'rectangle': {
+        'corners': Method('Karşılıklı köşeler', (
+            'İlk köşeyi belirtin.',
+            'Karşı köşeyi tıklayın veya @en,boy girin.',
+        )),
+        'rotated': Method('Döndürülmüş, 3 nokta', (
+            'İlk köşeyi belirtin.',
+            'İlk kenarın bitişini belirtin.',
+            'Yüksekliği ve tarafı belirlemek için bir nokta seçin.',
+        )),
+    },
+    'fillet': {
+        'two_lines': Method('İki çizgi', (
+            'Radyüsü ayarlayın. Birinci çizginin korunacak tarafını seçin.',
+            'İkinci çizginin korunacak tarafını seçin.',
+        )),
+        'shared_corner': Method('Ortak köşe', (
+            'Radyüsü ayarlayın ve ortak köşeyi seçin.',
+        )),
+    },
+}
+
+
+def scalar(text):
+    value = float(text.strip().replace(',','.'))
+    if not isfinite(value):
+        raise ValueError('Sonlu bir sayı girin.')
+    return value
+
+
+def coordinate(text, reference):
+    """Read absolute/relative Cartesian and polar coordinates in millimetres."""
+    text = text.strip()
+    relative = text.startswith('@')
+    if relative or text.startswith('#'):
+        text = text[1:].strip()
+    polar = '<' in text
+    if polar:
+        fields = text.split('<')
+    elif ';' in text:
+        fields = text.split(';')
+    elif len(text.split()) == 2:
+        fields = text.split()
+        if fields[0].endswith(','):
+            fields[0] = fields[0][:-1]
+    else:
+        fields = text.split(',')
+    if len(fields) != 2:
+        raise ValueError('Koordinatı X,Y, @X,Y veya @mesafe<açı biçiminde girin.')
+    try:
+        x,y = map(scalar,fields)
+    except ValueError as error:
+        raise ValueError('Koordinat değerlerini sayı olarak girin.') from error
+    if polar:
+        angle = radians(y%360)
+        x,y = x*cos(angle),x*sin(angle)
+    if relative:
+        x,y = x+reference[0],y+reference[1]
+    if max(abs(x),abs(y)) > 100000:
+        raise ValueError('Koordinatlar ±100.000 mm aralığında olmalı.')
+    return x,y
+
+
+def position(center, radius, angle):
+    direction = radians(angle%360)
+    return center[0]+radius*cos(direction),center[1]+radius*sin(direction)
+
+
+def circle_with_radius(center, radius):
+    if not EPS < radius <= 100000.:
+        raise ValueError('Daire için 0 ile 100.000 mm arasında pozitif bir yarıçap belirtin.')
+    return Circle(center,radius)
+
+
+def centered_arc(center, start, end, clockwise=False):
+    radius = distance(center,start)
+    if radius <= EPS or distance(center,end) <= EPS:
+        raise ValueError('Başlangıç ve bitiş yönleri merkezden farklı olmalı.')
+    a = degrees(atan2(start[1]-center[1],start[0]-center[0]))%360
+    b = degrees(atan2(end[1]-center[1],end[0]-center[0]))%360
+    sweep = (b-a)%360
+    if min(sweep,360-sweep) <= 1e-8:
+        raise ValueError('Yayın başlangıç ve bitiş yönleri farklı olmalı.')
+    if clockwise:
+        sweep -= 360
+    return Arc(start,position(center,radius,b),center,radius,a,sweep)
+
+
+def construction(tool, method, points, size):
+    """Build the same exact geometry for a cursor preview or a confirmed point."""
+    if tool=='circle':
+        first = points[0]
+        if method=='fixed_radius':
+            return [circle_with_radius(first,size)]
+        if method=='diameter_points':
+            second = points[1]
+            center = ((first[0]+second[0])/2,(first[1]+second[1])/2)
+            return [circle_with_radius(center,distance(first,second)/2)]
+        if method=='through_points':
+            reference = arc_through(*points)
+            return [circle_with_radius(reference.center,reference.radius)]
+        return [circle_with_radius(first,distance(*points))]
+    if tool=='arc':
+        return [arc_through(*points) if method=='through_points'
+                else centered_arc(*points,clockwise=method=='center_cw')]
+    if method=='corners':
+        return rectangle(*points)
+    start,end,height_point = points
+    dx,dy = end[0]-start[0],end[1]-start[1]
+    length = hypot(dx,dy)
+    if length <= EPS:
+        raise ValueError('İlk kenarın iki ucu farklı olmalı.')
+    normal = -dy/length,dx/length
+    height = sum((height_point[i]-start[i])*normal[i] for i in range(2))
+    if abs(height) <= EPS:
+        raise ValueError('Dikdörtgenin yüksekliği sıfır olamaz.')
+    ox,oy = height*normal[0],height*normal[1]
+    corners = (start,end,(end[0]+ox,end[1]+oy),(start[0]+ox,start[1]+oy),start)
+    return [Line(a,b) for a,b in zip(corners,corners[1:])]
+
+
+def _loci(entity, radius):
+    if isinstance(entity,Line):
+        length = distance(entity.start,entity.end)
+        if length <= EPS:
+            return ()
+        dx = (entity.start[1]-entity.end[1])*radius/length
+        dy = (entity.end[0]-entity.start[0])*radius/length
+        return [(Line((entity.start[0]+sign*dx,entity.start[1]+sign*dy),
+                      (entity.end[0]+sign*dx,entity.end[1]+sign*dy)),1)
+                for sign in (1,-1)]
+    result = [(Circle(entity.center,entity.radius+radius),1)]
+    if abs(entity.radius-radius)>EPS:
+        result.append((Circle(entity.center,abs(entity.radius-radius)),1 if entity.radius>radius else -1))
+    return result
+
+
+def _contact(entity, center, sign):
+    if isinstance(entity,Line):
+        return line_projection(entity,center)
+    separation = distance(entity.center,center)
+    if separation <= EPS:
+        return None
+    factor = sign*entity.radius/separation
+    point = tuple(entity.center[i]+factor*(center[i]-entity.center[i]) for i in range(2))
+    return point if on_curve(entity,point) else None
+
+
+def tangent_circle(first, first_pick, second, second_pick, radius):
+    circle_with_radius(first_pick,radius)
+    options = []
+    for locus_a,sign_a in _loci(first,radius):
+        for locus_b,sign_b in _loci(second,radius):
+            for center in intersections(locus_a,locus_b):
+                a,b = _contact(first,center,sign_a),_contact(second,center,sign_b)
+                if a is not None and b is not None:
+                    options.append((distance(a,first_pick)+distance(b,second_pick),center))
+    if not options:
+        raise ValueError('Bu yarıçapla iki nesneye teğet bir daire bulunamadı.')
+    return Circle(min(options)[1],radius)
+
+
+def fillet_pair(entities, first_index, first_pick, second_index, second_pick, radius):
+    first,second = entities[first_index],entities[second_index]
+    dx,dy = first.end[0]-first.start[0],first.end[1]-first.start[1]
+    ux,uy = second.end[0]-second.start[0],second.end[1]-second.start[1]
+    determinant = dx*uy-dy*ux
+    if abs(determinant)<=EPS*max(hypot(dx,dy),hypot(ux,uy)):
+        raise ValueError('Paralel veya üst üste binen çizgiler yuvarlanamaz.')
+    sx,sy = second.start[0]-first.start[0],second.start[1]-first.start[1]
+    t = (sx*uy-sy*ux)/determinant
+    corner = first.start[0]+t*dx,first.start[1]+t*dy
+
+    def retained(line,pick):
+        projected = line_projection(line,pick,clamp=True)
+        opposite = max((line.start,line.end),key=lambda end:(
+            sum((end[i]-corner[i])*(projected[i]-corner[i]) for i in range(2)),
+            distance(corner,end),
+        ))
+        return Line(corner,opposite) if opposite==line.end else Line(opposite,corner)
+
+    line_a,line_b,curve = fillet([retained(first,first_pick),retained(second,second_pick)],corner,radius)
+    result = list(entities)
+    result[first_index],result[second_index] = line_a,line_b
+    result.append(curve)
+    return result

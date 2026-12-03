@@ -366,9 +366,15 @@ def check(output):
         sketch.accept_point(0.,0.)
         sketch.accept_point(80.,50.)
         sketch.tool_buttons['fillet'].click()
-        sketch.accept_point(0.,0.)
+        sketch.accept_point(20.,0.)
+        sketch.accept_point(0.,15.)
         sketch.tool_buttons['circle'].click()
         sketch.accept_point(30.,20.)
+        assert sketch.pending==[(30.,20.)]
+        sketch.command_input.setText('R 5')
+        sketch.submit_command()
+        assert sketch.entities[-1].radius==5. and not sketch.pending
+        assert sketch.view.ruler_x.isVisible() and sketch.view.ruler_y.isVisible()
         sketch.tool_buttons['line'].click()
         assert sketch.snapped(40.,50.)==(40.,50.)
         assert sketch.view.snap_marker.mode=='midpoint'
@@ -552,7 +558,7 @@ def check(output):
                       'irregular remnant / DXF intake, void-aware stock, true area and boundary export',
                       'confirmed cut inventory / atomic stock consumption and recovered material for the next job',
                       'nesting shared parts-and-layout workspace / document plate tabs',
-                      'nesting manual placement / drawing edit, Ortho and object snaps / analytic DXF and transfer',
+                      'nesting manual placement / CAD commands and XY rulers / analytic DXF and transfer',
                       'live press-brake tooling profiles and dimensions',
                       'press-brake workbench / native 2 mm holed L / 120 inside to 60 turn / three phases / operator PDF / no live COM',
                       'quick bolt torque / 51.96 Nm / 25.98 kN / clipboard',
