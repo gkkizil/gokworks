@@ -5,7 +5,7 @@ uygulamada **Hakkında** ekranında görünür. Notlar commit mesajlarından der
 elle kısaltılır. **Hakkında → Bu sürümde yenilikler** notları çevrimdışı açar.
 "Canlı SolidWorks doğrulaması gerekli" yazan maddeler yalnız
 sahte COM nesneleriyle test edildi; deneme listesi
-[docs/CANLI-SOLIDWORKS-DENEMELERI.md](docs/CANLI-SOLIDWORKS-DENEMELERI.md).
+[Aralık 2026 canlı kabul senaryoları](docs/live-checks-2026-12.md).
 
 ## Yayımlanmadı (bir sonraki EXE)
 

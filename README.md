@@ -191,6 +191,8 @@ takım ve %10 yedek gerekiyor.
    Fiziksel kesim tamamlanınca **Kesimi stoğa işle…** ile levha çıkışını ve
    artık girişini kaydedin. **Hareketler…** penceresinden defteri kontrol edin.
 
+[Canlı SolidWorks deneme listesi](docs/live-checks-2026-12.md)
+
 </details>
 
 <details>

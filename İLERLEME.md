@@ -220,6 +220,18 @@ Test ortamı: Windows, `../gokworks/.venv`, `QT_QPA_PLATFORM=offscreen`,
 - Uygulanan varsayılanlar: notlar çevrimdışı açılır.
 - Canlı SolidWorks doğrulaması: gerekmez.
 
+## Codex C3 · Canlı SolidWorks deneme listesi — bitti
+- Dal / PR: `agent/codex`.
+- Değişen dosyalar: `docs/live-checks-2026-12.md`, deneme montajı
+  kılavuzu, README ve sürüm notu bağlantıları.
+- B1, S2, S3, S4/D1, M3, B2 ve T2 adımları ve beklenen sonuçlar aynı
+  tabloda. Sonuç hücreleri canlı deneme için boş bırakıldı.
+- Doğrulama: yedi satır, boş sonuç hücreleri, kaynak bağlantıları ve
+  adımlardaki alan adları denetlendi.
+- Uygulanan varsayılanlar: denemeler ayrı montaj kopyasında ve boş çıktı
+  klasöründe yürütülecek.
+- Canlı SolidWorks doğrulaması: senaryoların tamamı canlı deneme bekliyor.
+
 ## S1 · Takım ve yedek adedi — bitti
 - Dal / PR: `agent/claude`
 - Plan: ortak hesap `shared/order_quantity.py` (`OrderQuantity`):
