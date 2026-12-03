@@ -18,6 +18,8 @@ class Cut:
     angle1: str = ''
     angle2: str = ''
     note: str = ''
+    flip: bool = False          # T2: turned over to share the previous piece's miter cut
+    saving: str = ''            # mm saved by that shared cut ('' = none)
 
 
 @dataclass
@@ -220,10 +222,18 @@ def optimize(project, *, seconds=2, stop=None, stock_items=(), purchase_lengths=
             result.append(Bar(group, [Cut(row.id, row.profile, row.length, row.allowance, str(size), row.angle1, row.angle2, row.note)
                                      for size, row in contents], str(capacity-used), source=BUY,
                               label_profile=first.profile, label_material=first.material))
+    from .miter import pair
+    paired = 0
+    for bar in result:
+        bar.cuts, gained = pair(bar.cuts)
+        if gained:
+            bar.remaining = str(Decimal(bar.remaining)+gained); paired += 1
     plan = Plan(result, all_optimal, str(stock), str(kerf), str(trim),
                 'Önce elinizdeki artık ve stok çubukları kullanıldı; minimum garanti edilmez' if used_stock else
                 'Birden çok satın alma boyu; en kısa uygun boy seçildi, minimum garanti edilmez' if not all_optimal and purchase_lengths else
                 'Stok adedi minimumu doğrulandı' if all_optimal else 'Best-fit + sınırlı tam arama; minimum garanti edilmez')
+    if paired:
+        plan.method += f' · {paired} çubukta gönye eşleştirmesi (çevrilen parçalar işaretli)'
     validate_plan(project, plan)
     return plan
 
@@ -240,14 +250,17 @@ def validate_plan(project, plan):
         used = 2*trim
         length = number(bar.stock_length) if bar.stock_length else stock
         if not bar.cuts: raise ValueError('Boş stok planı geçersiz.')
+        from .miter import check
+        previous = None
         for cut in bar.cuts:
             row = rows.get(cut.demand_id)
             if row is None or row.group != bar.group:
                 raise ValueError('Kesim planında kaynak veya malzeme grubu uyuşmuyor.')
             if number(cut.length) != number(row.length) or number(cut.allowance) != number(row.allowance):
                 raise ValueError('Plan boyu değişmiş; yeniden hesaplayın.')
-            need = number(row.length)+number(row.allowance)+kerf
+            need = number(row.length)+number(row.allowance)+kerf-check(previous, cut, row.profile)
             if number(cut.consumption) != need: raise ValueError('Plan kesim payı tutarsız.')
+            previous = cut
             used += need; actual[row.id] += 1
         if used > length or number(bar.remaining) != length-used:
             raise ValueError('Stok sınırı veya kalan boy hesabı hatalı.')

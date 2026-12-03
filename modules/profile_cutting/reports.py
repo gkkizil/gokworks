@@ -159,9 +159,11 @@ def cut_plan(plan, path, inventory=None):
             rows.append([index, bar.label_profile, bar.label_material, bar_length(plan, bar), source, order,
                          Decimal(cut.length), Decimal(cut.allowance) or None,
                          _number(cut.angle1) if cut.angle1 else None, _number(cut.angle2) if cut.angle2 else None,
-                         Decimal(bar.remaining) if last else None])
+                         Decimal(bar.remaining) if last else None,
+                         'Çevir · ortak gönye' if getattr(cut, 'flip', False) else '',
+                         Decimal(cut.saving) if getattr(cut, 'saving', '') else None])
     return _write(path, 'Kesim planı', ['Çubuk', 'Profil', 'Malzeme', 'Çubuk boyu mm', 'Nereden', 'Sıra',
-                                        'Parça boyu mm', 'İlave mm', 'Açı 1 °', 'Açı 2 °', 'Artan mm'], rows,
+                                        'Parça boyu mm', 'İlave mm', 'Açı 1 °', 'Açı 2 °', 'Artan mm', 'Çevir', 'Gönye kazancı mm'], rows,
                   formats={'Çubuk': 'int', 'Çubuk boyu mm': 'length', 'Sıra': 'int', 'Parça boyu mm': 'length',
                            'İlave mm': 'length', 'Açı 1 °': 'length', 'Açı 2 °': 'length', 'Artan mm': 'length'},
                   keep=('Çubuk', 'Profil', 'Parça boyu mm'))
