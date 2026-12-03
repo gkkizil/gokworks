@@ -2,7 +2,7 @@
 
 from gui_qt.components import empty_state, fit_columns
 from dataclasses import asdict
-from pathlib import PureWindowsPath
+from pathlib import Path, PureWindowsPath
 
 from PySide6.QtCore import Qt, QTimer, QPersistentModelIndex
 from PySide6.QtWidgets import (QVBoxLayout, QWidget, QLineEdit, QTabWidget,
@@ -97,6 +97,11 @@ class BomPage(BasePage):
         self.export_form.stack_fields()
         source_layout.addWidget(section_header('Excel'))
         source_layout.addWidget(self.export_form)
+        self.set_button = button('Resim seti PDF…', self.export_drawing_set)
+        self.set_button.setToolTip('PDF aktarımıyla oluşturulan teknik resimleri ürün ağacı sırasıyla, '
+                                   'içindekiler kapağıyla tek PDF’de birleştirir.')
+        self.set_button.setEnabled(False)
+        source_layout.addWidget(self.set_button)
         source_layout.addWidget(separator())
         self.controls.append(self.form)
         self.controls.append(self.export_form)
@@ -194,6 +199,7 @@ class BomPage(BasePage):
     def set_busy(self, busy):
         super().set_busy(busy)
         self.export_button.setEnabled(not busy and self.result is not None)
+        if hasattr(self, 'set_button'): self.set_button.setEnabled(not busy and self.result is not None)
 
     def clear(self):
         if self.busy:
@@ -336,6 +342,32 @@ class BomPage(BasePage):
             self.set_status('Parçaların izometrik görselleri ve Excel dosyası hazırlanıyor…'
                             if include_images else 'Excel dosyası hazırlanıyor…')
 
+    def export_drawing_set(self, folder=None, path=None):
+        """P1: drawing PDFs in BOM order behind a cover, in one PDF."""
+        if self.result is None or not self.can_start():
+            return
+        if folder is None:
+            start = self.settings.get('pdf_output', '') or ''
+            folder = QFileDialog.getExistingDirectory(self, 'Teknik resim PDF klasörü', start)
+            if not folder: return
+        if path is None:
+            path, _ = QFileDialog.getSaveFileName(self, 'Resim setini kaydet',
+                str(Path(folder)/(PureWindowsPath(self.result.assembly).stem+' - resim seti.pdf')), 'PDF (*.pdf)')
+            if not path: return
+        result = self.result
+        def operation(sink, stop):
+            from .drawing_set import build
+            try:
+                items, missing = build(result, folder, path, stop=stop)
+                outcome = dict(state='drawing_set', path=str(path), drawings=len(items)-missing, missing=missing)
+            except InterruptedError:
+                outcome = dict(state='cancelled')
+            except Exception as error:
+                outcome = dict(state='error', error=f'Resim seti oluşturulamadı: {error}')
+            sink.put(('bom_done', outcome))
+        self.jobs.start(self, operation)
+        self.set_status('Teknik resimler ürün ağacı sırasıyla birleştiriliyor…')
+
     def handle_events(self, events):
         for kind, value in events:
             if kind == 'bom_phase':
@@ -353,6 +385,11 @@ class BomPage(BasePage):
                     if missing:
                         note += f' · {missing} parçanın görseli alınamadı; nedeni Excel satırında yazıyor.'
                     self.set_status('Excel kaydedildi: ' + value['path']+note, bool(missing))
+                elif state == 'drawing_set':
+                    missing = value['missing']
+                    self.set_status(f"Resim seti kaydedildi: {value['path']} · {value['drawings']} resim"
+                                    + (f' · {missing} konumun PDF’i bulunamadı; kapakta “PDF yok” yazıyor.' if missing else ''),
+                                    bool(missing))
                 elif state == 'cancelled':
                     self.set_status('İşlem durduruldu; mevcut sonuçlar korundu.')
                 else:

@@ -3,6 +3,7 @@ Pillow==13.0.0
 pywin32==312; sys_platform == 'win32'
 ezdxf==1.4.3
 openpyxl==3.1.5
+pypdf==7.2.0
 shapely==2.1.2
 # Public Sparrow 0.3.0 / jagua-rs 1.0.0; immutable source and Cargo.lock.
 # Building this native dependency requires Rust 1.90+ (bundled into the EXE).

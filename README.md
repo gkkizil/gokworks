@@ -267,6 +267,10 @@ pencereler işlem sonunda kapanır; önceden açık pencereleriniz korunur.
 
 Excel, okunan montajın tamamını kapsar; ekrandaki filtreler raporu daraltmaz.
 
+**Resim seti PDF…** komutu, PDF aktarımıyla oluşturduğunuz teknik resimleri ürün
+ağacı sırasıyla tek PDF'te birleştirir. İlk sayfa içindekiler kapağıdır;
+PDF'i bulunamayan konumlar kapakta “PDF yok” olarak yazılır.
+
 </details>
 
 <details>
@@ -578,6 +582,7 @@ ekranından okunabilir ve dışa aktarılabilir; depoda
 | ezdxf | 1.4.3 | MIT | DXF okuma/yazma |
 | Shapely / GEOS | 2.1.2 | BSD-3-Clause / LGPL-2.1 | Geometri, nesting, bölme |
 | openpyxl | 3.1.5 | MIT | Excel raporları |
+| pypdf | 7.2.0 | BSD-3-Clause | Teknik resim setini tek PDF'te birleştirme |
 | Pillow | 13.0.0 | MIT-CMU | Görseller |
 | pywin32 | 312 | PSF tarzı | SOLIDWORKS COM bağlantısı |
 | cadquery-ocp-novtk / OCCT | 8.0.1.1.0 / 8.0.1 | Apache-2.0 / LGPL-2.1 + OCCT istisnası | STEP ve katı model işlemleri |

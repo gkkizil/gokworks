@@ -10,11 +10,10 @@ Test ortamı: Windows, `../gokworks/.venv`, `QT_QPA_PLATFORM=offscreen`,
 
 ## Özet (3 Aralık 2026)
 
-- **Biten maddeler (17):** S1, M1, M2, S4, K2, K3, A2 · S3, S2, D1, B1 · K1, M3,
-  T1, T2, B2, K4. Aşama 1 ve 2 main'e birleşti (PR #156'ya kadar); Aşama 3
+- **Biten maddeler (18/18):** S1, M1, M2, S4, K2, K3, A2 · S3, S2, D1, B1 · K1, M3,
+  T1, T2, B2, K4, P1. Aşama 1 ve 2 main'e birleşti (PR #156'ya kadar); Aşama 3
   `agent/claude` dalında, otomatik birleştirme bekliyor.
-- **Takılan:** P1 (resim seti PDF'i) — pypdf bağımlılığının eklenmesi ve
-  ortama kurulması için onayınız gerekli.
+- **Yeni bağımlılık:** pypdf 7.2.0 (BSD-3-Clause), P1 için kullanıcı onayıyla eklendi.
 - **Kullanıcı onayı bekleyen varsayılanlar:** yedek iki alan ve yukarı
   yuvarlama (S1); fiyat tablosu satırı ve tek fiyata düşüş (M1); katalog adları,
   eş adlar ve Rm aralıkları, Rm üst sınırı (S3, K2); aktarım listesi adı ve yeri
@@ -300,13 +299,20 @@ Test ortamı: Windows, `../gokworks/.venv`, `QT_QPA_PLATFORM=offscreen`,
 - Canlı SolidWorks doğrulaması gerekli: OpenDoc6/Add3/Save3 ile yeni dosyalara
   yazım ve Pack and Go sonrası referansların korunması denenmeli.
 
-## P1 · Resim seti PDF'i — takıldı
-- Neden: birleştirme için yeni bağımlılık (pypdf 7.2.0, BSD-3-Clause)
-  gerekiyor. Paylaşılan sanal ortama (`../gokworks/.venv`) kurulum izni
-  verilmedi; kod yazılmadı.
-- Soru: pypdf `requirements.txt`'e eklensin ve ortamınıza kurulsun mu? Kurulursa
-  BOM sırasıyla tek PDF + kapak (eksik PDF'leri listeleyen içindekiler) BOM
-  sayfasına eklenir, README ve lisans tablosu güncellenir.
+## P1 · Resim seti PDF'i — bitti
+- Dal / PR: `agent/claude`
+- Değişen dosyalar: yeni `modules/bom/drawing_set.py`, `modules/bom/ui.py`
+  ("Resim seti PDF…"), `requirements.txt` (pypdf==7.2.0, kullanıcı onayıyla),
+  `packaging/licenses/pypdf-LICENSE.txt`, `README.md` (BOM bölümü ve lisans
+  tablosu), `docs/THIRD_PARTY_NOTICES.md`.
+- Davranış: PDF aktarımı klasöründeki `<resim adı>.pdf` dosyaları, aynı adlı
+  parça/montajla eşlenip ürün ağacı sırasıyla birleştirilir (ana montaj önce;
+  birden çok yerde geçen parça ilk konumunda bir kez). İlk sayfa içindekiler
+  kapağıdır; PDF'i olmayan konum "PDF yok" yazar; her resim yer imi alır.
+  Dosya geçici adla yazılıp tamamlanınca yerine taşınır.
+- Testler: `modules/bom/tests/test_drawing_set.py` 4; BOM takımı 71 geçti;
+  paketleme ve sürüm testleri geçti.
+- Canlı SolidWorks doğrulaması: gerekmez; gerçek bir PDF aktarımı klasörüyle denenmeli.
 
 ## K4 · Büküm sırası önerisi — bitti
 - Dal / PR: `agent/claude`
