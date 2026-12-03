@@ -61,6 +61,21 @@ Test ortamı: Windows, `../gokworks/.venv`, `QT_QPA_PLATFORM=offscreen`,
   eşleme, stok kütüphanesi, stok defteri ve fiyat tablosu toplam 33 geçti.
 - Canlı SolidWorks doğrulaması: gerekmez.
 
+## Codex A3 · Tahmini kesim süresine delme süresi — bitti
+- Dal / PR: `agent/codex`.
+- Değişen dosyalar: Nesting `models.py`, `accounting.py`, `price_table_ui.py`,
+  `report.py`, `pdf_report.py`, `storage.py` ve fiyat tablosu testleri.
+- Hesap: nominal kontur uzunluğu / kesim hızı + delme adedi × delme süresi.
+  Excel ve PDF açıklaması ivmelenmeyi ve boş hareketi kapsam dışı bırakır.
+  Örnekte iki plakanın süreleri 18 ve 30 sn, toplam 48 sn. Maliyet aynı kalır.
+- Uygulanan varsayılan: boş delme süresi 0 sn. **Varsayılan, kullanıcı onayı
+  bekliyor.** Pozitif delme süresi kullanıldığında proje biçimi sürüm 4 olur.
+  Eski fiyat tabloları, proje sürümleri ve özetleri okunmaya devam eder.
+- Testler: Nesting fiyat, takım/yedek, büküm ve aktarım 25 geçti.
+  PDF testleri yerel Windows Qt eklentisiyle 3 geçti. Offscreen eklentisinde
+  iki PDF metin okuma testi boş sonuç verdi.
+- Canlı SolidWorks doğrulaması: gerekmez.
+
 ## S1 · Takım ve yedek adedi — bitti
 - Dal / PR: `agent/claude`
 - Plan: ortak hesap `shared/order_quantity.py` (`OrderQuantity`):

@@ -161,7 +161,7 @@ class Operations:
     fixed: float = 0
     profit_percent: float = 0
     vat_percent: float = 0
-    # Rows {material, thickness, cut_price_m, piercing_price, speed_m_min|None} (M1).
+    # Rows use PRICE_KEYS and optionally piercing_seconds (per contour).
     # A part without a row uses the single prices above.
     price_table: list[dict] = field(default_factory=list)
     # M3: TL per bend and press-brake setup TL per part type that has bends.
@@ -176,12 +176,12 @@ class Operations:
 
 
 def validate_price_table(rows):
-    """Thickness price rows; returns them normalised (numbers as float, empty speed None)."""
+    """Normalize price rows, keeping absent piercing times out of older project data."""
     if not isinstance(rows, list) or len(rows) > 1000:
         raise ValueError('Kesim fiyat tablosu geçersiz.')
     result, seen = [], set()
     for row in rows:
-        if not isinstance(row, dict) or set(row) != set(PRICE_KEYS):
+        if not isinstance(row, dict) or set(row) - {'piercing_seconds'} != set(PRICE_KEYS):
             raise ValueError('Kesim fiyat tablosu satırı geçersiz.')
         material = row['material']
         if not isinstance(material, str) or not material.strip():
@@ -196,9 +196,15 @@ def validate_price_table(rows):
             speed = None
         else:
             speed = number(speed, 'Kesim hızı m/dk', positive=True)
-        result.append(dict(material=material.strip(), thickness=thickness,
-                           cut_price_m=number(row['cut_price_m'], 'Kesim TL/m'),
-                           piercing_price=number(row['piercing_price'], 'TL/delme'), speed_m_min=speed))
+        record = dict(material=material.strip(), thickness=thickness,
+                      cut_price_m=number(row['cut_price_m'], 'Kesim TL/m'),
+                      piercing_price=number(row['piercing_price'], 'TL/delme'), speed_m_min=speed)
+        seconds = row.get('piercing_seconds')
+        if seconds not in (None, ''):
+            seconds = number(seconds, 'Delme süresi sn')
+            if seconds:
+                record['piercing_seconds'] = seconds
+        result.append(record)
     return result
 
 

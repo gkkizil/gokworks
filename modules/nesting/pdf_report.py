@@ -70,11 +70,14 @@ def report_html(project, result, totals):
     text.append(f'<p class="total">Genel toplam TL: {totals["total"]:.2f}</p>')
     if any(r['source'] == 'tablo' for r in totals['price_rows']):
         text.append('<h3>Kalınlığa göre kesim fiyatları</h3>')
-        text.append(_table(['Malzeme / kalınlık', 'Kaynak', 'Kesim m', 'Kontur', 'TL/m', 'TL/delme', 'Kesim TL', 'Delme TL'],
-                           [22, 10, 11, 9, 11, 11, 13, 13],
+        text.append(_table(['Malzeme / kalınlık', 'Kaynak', 'Kesim m', 'Kontur', 'TL/m', 'TL/delme',
+                            'Delme sn', 'Kesim TL', 'Delme TL'],
+                           [20, 10, 10, 8, 9, 10, 9, 12, 12],
                            [(r['parts'] if r['source'] != 'tablo' else f"{r['material']} · {r['thickness']:g} mm",
                              r['source'], _number(r['cut_length_m'], 2), r['piercing_count'], _number(r['cut_price_m'], 2),
-                             _number(r['piercing_price'], 2), f"{r['cut_cost']:.2f}", f"{r['piercing_cost']:.2f}")
+                             _number(r['piercing_price'], 2),
+                             _number(r['piercing_seconds'], 2) if r['piercing_seconds'] is not None else '—',
+                             f"{r['cut_cost']:.2f}", f"{r['piercing_cost']:.2f}")
                             for r in totals['price_rows']]))
     if totals.get('price_fallback'):
         text.append('<p><b>Tek fiyata düşen parçalar:</b> ' + _text('; '.join(totals['price_fallback']))

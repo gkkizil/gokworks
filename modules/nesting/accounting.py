@@ -61,6 +61,7 @@ def _price_groups(project, entries):
                          cut_length_m=group['cut_mm']/1000, piercing_count=group['piercings'],
                          cut_price_m=cut_rate, piercing_price=pierce_rate,
                          speed_m_min=row['speed_m_min'] if row else None,
+                         piercing_seconds=row.get('piercing_seconds', 0.) if row else None,
                          cut_cost=float(cut_cost), piercing_cost=float(piercing_cost)))
     return rows, shares
 
@@ -87,6 +88,7 @@ def calculate(project, result, *, complete=True, stop=None):
                 inner_perimeter=sum(r.length for p in components for r in p.interiors))
         return metrics[part_id]
     sheets = []; parts = []; material_total = Decimal(0)
+    operations = project.operations
     cut_mm = 0.; piercings = 0; entries = []
     for plate, ((sheet_id, number), placements) in enumerate(groups.items(),1):
         sheet = sheet_by_id[sheet_id]; material = material_by_id[sheet.material]
@@ -96,6 +98,7 @@ def calculate(project, result, *, complete=True, stop=None):
         net_mass = mass(net_area, sheet.thickness, material.density)
         cost = money(sheet.price_sheet if sheet.pricing == 'sheet' else gross_mass*sheet.price_kg)
         material_total += cost; assigned = Decimal(0)
+        minutes = 0.
         for index, placement in enumerate(placements):
             part = part_by_id[placement.part_id]; metric = details(part.id)
             area = metric['area']
@@ -103,8 +106,16 @@ def calculate(project, result, *, complete=True, stop=None):
             assigned += allocation
             length = metric['perimeter']
             holes, outer_count = metric['holes'], metric['outer_count']
-            cut_mm += length; piercings += holes+outer_count
-            entries.append((material, part.thickness, length, holes+outer_count))
+            pierce_count = holes+outer_count
+            cut_mm += length; piercings += pierce_count
+            entries.append((material, part.thickness, length, pierce_count))
+            if minutes is not None:
+                row = operations.price_row((material.id, material.name), part.thickness)
+                if row is None or row['speed_m_min'] is None:
+                    minutes = None
+                else:
+                    # Nominal contour / commanded speed + one dwell per contour.
+                    minutes += length/1000/row['speed_m_min'] + pierce_count*row.get('piercing_seconds', 0.)/60
             parts.append(dict(id=part.id, code=part.code, description=part.description, instance=placement.instance,
                               material=material.name, density=material.density, thickness=part.thickness,
                               area=area, weight=mass(area, part.thickness, material.density),
@@ -123,10 +134,10 @@ def calculate(project, result, *, complete=True, stop=None):
                            net_material_value=float(cost)*net_area/gross_area,
                            waste_material_value=float(cost)*(1-net_area/gross_area),
                            pricing='TL/levha' if sheet.pricing == 'sheet' else 'TL/kg',
-                           price=sheet.price_sheet if sheet.pricing == 'sheet' else sheet.price_kg))
+                           price=sheet.price_sheet if sheet.pricing == 'sheet' else sheet.price_kg,
+                           cut_minutes=minutes))
     gross_area = sum(s['gross_area'] for s in sheets); net_area = sum(s['net_area'] for s in sheets)
     gross = sum(s['gross_weight'] for s in sheets); net = sum(s['net_weight'] for s in sheets)
-    operations = project.operations
     price_rows, shares = _price_groups(project, entries)
     for part, (cut, pierce) in zip(parts, shares):
         part.update(cut_cost=float(cut), piercing_cost=float(pierce))
@@ -148,16 +159,6 @@ def calculate(project, result, *, complete=True, stop=None):
             bend_total += each+share
     cut_cost = sum((money(r['cut_cost']) for r in price_rows), Decimal(0))
     piercing_cost = sum((money(r['piercing_cost']) for r in price_rows), Decimal(0))
-    # Estimated cutting time per plate where the part's price row has a speed.
-    for sheet in sheets:
-        minutes, known = 0., True
-        for part in parts:
-            if (part['sheet_id'], part['sheet_number']) != (sheet['id'], sheet['number']): continue
-            row = operations.price_row((sheet['material'],), part['thickness'])
-            if row is None or not row['speed_m_min']:
-                known = False; break
-            minutes += part['perimeter']/1000/row['speed_m_min']
-        sheet['cut_minutes'] = minutes if known else None
     setup = money(operations.setup); fixed = money(operations.fixed)
     base = material_total+cut_cost+piercing_cost+bend_total+setup+fixed
     profit = money(base*Decimal(str(operations.profit_percent/100)))

@@ -36,12 +36,13 @@ def summary_rows(project, result, totals):
 
 
 def time_note(totals):
-    """Cutting-time estimate from the price table speeds (M1), or why there is none."""
+    """Nominal contour and piercing time, or why the estimate is unavailable."""
+    formula = ('Süre = kontur uzunluğu / kesim hızı + delme adedi × delme süresi. '
+               'İvmelenme ve boş hareket dahil değil.')
     if totals.get('cut_minutes') is not None:
-        return (f"Toplam tahmini kesim süresi {totals['cut_minutes']:.1f} dk (kontur uzunluğu / girilen kesim hızı; "
-                'delme, hızlanma ve boş hareket süresi dahil değil).')
+        return f"Toplam tahmini kesim süresi {totals['cut_minutes']:.1f} dk. {formula}"
     if any(s.get('cut_minutes') is not None for s in totals['sheets']):
-        return 'Yalnız kesim hızı girilen plakalarda hesaplandı (Saclar sayfası); diğer plakalarda hız tanımlı değil.'
+        return f'Yalnız kesim hızı girilen plakalarda hesaplandı. {formula}'
     return 'Hesaplanmaz; kesim hızı girilmedi. Kesim ve piercing bedelleri girilen birim fiyatlardan gelir.'
 
 
@@ -66,7 +67,8 @@ PRICE_SUMMARY = [('Malzeme TL','allocation'),('Kesim TL','cut_cost'),('Delme TL'
                  ('KDV TL','vat_share'),('Toplam TL','total'),('Birim fiyat TL','unit_price')]
 PRICE_COLUMNS = [('Malzeme','material'),('Kalınlık mm','thickness'),('Fiyat kaynağı','source'),('Parçalar','parts'),
                  ('Kesim uzunluğu m','cut_length_m'),('Kontur / delme','piercing_count'),('Kesim fiyatı TL/m','cut_price_m'),
-                 ('Delme fiyatı TL','piercing_price'),('Kesim hızı m/dk','speed_m_min'),('Kesim TL','cut_cost'),('Delme TL','piercing_cost')]
+                 ('Delme fiyatı TL','piercing_price'),('Kesim hızı m/dk','speed_m_min'),('Delme süresi sn','piercing_seconds'),
+                 ('Kesim TL','cut_cost'),('Delme TL','piercing_cost')]
 
 
 def number_format(title):

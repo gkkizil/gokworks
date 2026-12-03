@@ -10,12 +10,14 @@ from modules.nesting.models import (Project, Material, Part, Sheet, Options, Ope
 from modules.nesting.validation import validate_result
 from shared.order_quantity import OrderQuantity
 
-# Version 2 adds sets/spares. Version 3 also supports explicit production totals
-# from lists without a common order. Existing projects keep their original format.
-VERSIONS = (1, 2, 3)
+# Version 2 adds sets/spares, 3 adds explicit production totals from mixed lists,
+# and 4 adds piercing durations. Older features keep their original format.
+VERSIONS = (1, 2, 3, 4)
 
 
 def _project_version(project, imports):
+    if any('piercing_seconds' in row for row in project.operations.price_table):
+        return 4
     if any(p.quantity_is_total for p in project.parts) or any(e.get('quantity_is_total') for e in imports):
         return 3
     return 2 if project.uses_extended_schema() else 1
@@ -122,7 +124,7 @@ def load_project(path, *, with_imports=False):
                           OrderQuantity.from_data(raw.get('order')))
         imports = validate_imports(data.get('import_sources',[]))
         if data['version'] < _project_version(project, imports):
-            raise ValueError('Nesting proje sürümü adet veya takım/yedek kayıtlarını desteklemiyor.')
+            raise ValueError('Nesting proje sürümü bu adet, takım/yedek veya fiyat tablosu kayıtlarını desteklemiyor.')
         project.validate(require_work=False)
         result = None
         if data.get('result'):
