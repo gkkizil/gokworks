@@ -26,6 +26,7 @@ def test_export_writes_the_list_with_hash_quantity_and_material(case, tmp_path, 
     entry = next(e for e in data['files'] if e['path'].startswith('ORHAN-01'))
     assert entry['path'] == 'ORHAN-01 - 1 mm - 3 adet.dxf'           # 1 · 2 + 1 = 3
     assert entry['quantity'] == 3 and entry['assembly_quantity'] == 1 and entry['thickness_mm'] == 1
+    assert entry['order'] == OrderQuantity(2, 0, 1).to_data()          # H1: Nesting knows what was applied
     assert entry['material'] == material and entry['catalog_material'] == '1.4301 (AISI 304)'
     assert entry['configuration'] == 'Default' and entry['sha256'] == transfer_list.sha256(out/entry['path'])
     # A second export of one body keeps the other entries.

@@ -1157,6 +1157,9 @@ class NestingPage(BasePage):
             f.text('spare_fixed','Yedek · adet',order.spare_fixed)
             f.form.addRow(label('Toplam adet = adet × takım + % yedek (yukarı yuvarlanır) + yedek adet. '
                                 'Parça listesindeki Adet değerleri değişmez; yerleşim toplam adetle yapılır.','muted'))
+            if getattr(self,'preordered_import',False):
+                f.form.addRow(label('Uyarı: DXF/DWG aktarımından gelen bazı adetlere takım/yedek zaten uygulanmış. '
+                                    'Burada tekrar girilirse o parçalar ikinci kez çarpılır.','warning'))
         def parse(f):
             value = OrderQuantity.parse(f.value('sets'),f.value('spare_percent'),f.value('spare_fixed'))
             trial = replace(self.project,parts=list(self.project.parts)); trial.apply_order(value)
@@ -1374,12 +1377,13 @@ class NestingPage(BasePage):
                         marking_layers=[s.strip() for s in f.value('marking_layers').split(';') if s.strip()],
                         grouped=f.value('grouped'),drawing_layout=f.value('drawing_layout'),bend_marking=f.value('bend_marking')))
         retained = {k:defaults[k] for k in ('thickness','quantity')} if entry else None
-        listed = {}
+        listed, adopt = {}, None
         if entry is None:
             from .transfer_import import listed_values
             from gui_qt.material_map import load as material_map
-            listed, notes, bends = listed_values(files, self.project, material_map(self.settings))
+            listed, notes, bends, adopt = listed_values(files, self.project, material_map(self.settings))
             self.pending_bends = {**getattr(self,'pending_bends',{}), **bends}
+            if any('takım/yedek uygulanmış' in note for note in notes): self.preordered_import = True
             if listed:
                 notes.insert(0, f'{len(listed)} dosyanın kalınlık, adet ve malzemesi aktarım listesinden (GOKWORKS-aktarim.json) alındı.')
             detail = ' '.join(filter(None, (detail, *notes)))
@@ -1387,6 +1391,8 @@ class NestingPage(BasePage):
                               review=entry.get('contour_review') if entry else None,detail=detail,listed=listed)
         try:
             if dialog.exec() == QDialog.Accepted:
+                if adopt is not None and self.project.order.is_default and not self.project.parts:
+                    self.project.apply_order(adopt)   # H1: list counts are assembly counts under its sets/spares
                 self.import_files(files,retry_id=retry_id,per_file=dialog.value)
         finally: dialog.deleteLater()
 
