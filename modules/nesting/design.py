@@ -20,6 +20,10 @@ def apply_design(page, appearance):
         QWidget#nestingWorkspace QTabWidget#nestingWorkTabs::pane { border: 0;
             border-top: 1px solid %(border)s; }
         QWidget#nestingDrawing QToolButton[ribbonCommand="true"] { padding: 2px 5px; }
+        QWidget#nestingDrawing QFrame#sketchStatus { border: 0; border-top: 1px solid %(border)s; }
+        QWidget#nestingDrawing QToolButton[sketchSnapMenu="true"] { padding-right: 22px; }
+        QWidget#nestingDrawing QToolButton[sketchSnapMenu="true"]::menu-button {
+            width: 18px; border: 0; border-left: 1px solid %(border)s; }
         QWidget#nestingWorkspace QToolBar#nestingCommands { background: transparent; border: 0;
             border-bottom: 1px solid %(border)s; spacing: 0; padding: 0 0 4px 0; }
         QWidget#nestingWorkspace QToolButton[nestingMenu="true"] { background: transparent;

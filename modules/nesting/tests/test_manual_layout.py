@@ -6,7 +6,7 @@ import ezdxf
 import pytest
 from PySide6.QtCore import QEvent, QPointF, Qt
 from PySide6.QtGui import QMouseEvent
-from PySide6.QtWidgets import QApplication, QDialog, QFileDialog, QPushButton, QToolButton
+from PySide6.QtWidgets import QApplication, QDialog, QFileDialog, QToolButton
 from shapely.geometry import box
 
 from .test_nesting_gui import window  # noqa: F401
@@ -157,9 +157,9 @@ def test_sketch_tab_saves_dxf_and_transfers_via_separate_actions(window,qtbot,tm
     assert QApplication.activeModalWidget() is None and not window.property_dock.isVisible()
     assert window.inspector_requested
     assert {control.text() for control in sketch.tool_buttons.values()}=={
-        'Çizgi','Daire','Yay','Dikdörtgen','Köşe radyüsü'}
+        'Seç','Çizgi','Daire','Yay','Dikdörtgen','Köşe radyüsü'}
     commands = sketch.findChildren(QToolButton)
-    assert len(commands)==11
+    assert len(commands)==13
     icons = [control.icon().pixmap(control.iconSize()).toImage() for control in commands]
     assert all(not image.isNull() for image in icons)
     assert all(image != other for index,image in enumerate(icons) for other in icons[:index])
@@ -170,7 +170,8 @@ def test_sketch_tab_saves_dxf_and_transfers_via_separate_actions(window,qtbot,tm
         for control in commands + [sketch.save_button,sketch.transfer_button]:
             assert control.isVisible() and sketch.rect().contains(control.mapTo(sketch,control.rect().bottomRight()))
     sketch.code.setText('Çizim parçası')
-    command = next(widget for widget in sketch.findChildren(QPushButton) if widget.text()=='Noktayı işle')
+    qtbot.mouseClick(sketch.tool_buttons['line'],Qt.LeftButton)
+    command = sketch.coordinate_button
     for x,y in ((0,0),(60,0),(60,35),(0,35)):
         sketch.x.setValue(x); sketch.y.setValue(y)
         command.click()
@@ -229,6 +230,7 @@ def test_ortho_constrains_mouse_preview_and_lines_with_shift_override(window,qtb
     switch_workspace(page,qtbot,1)
     sketch = page.drawing_page
     view = sketch.view
+    qtbot.mouseClick(sketch.tool_buttons['line'],Qt.LeftButton)
     assert not sketch.ortho.isChecked()
     sketch.snap.setChecked(False)
     sketch.accept_point(0.,0.)

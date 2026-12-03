@@ -4,18 +4,20 @@ from math import ceil, floor, log10
 from pathlib import Path
 import re
 
-from PySide6.QtCore import QLineF, QRectF, QSize, Qt, Signal
-from PySide6.QtGui import QColor, QKeySequence, QPainter, QPainterPath, QPen, QShortcut
+from PySide6.QtCore import QLineF, QPoint, QRect, QRectF, QSize, Qt, Signal
+from PySide6.QtGui import QActionGroup, QColor, QKeySequence, QPainter, QPainterPath, QPainterPathStroker, QPen, QShortcut
 from PySide6.QtWidgets import (
-    QButtonGroup, QComboBox, QDialog, QDoubleSpinBox, QFileDialog,
+    QButtonGroup, QComboBox, QDialog, QDoubleSpinBox, QFileDialog, QFrame,
     QGraphicsScene, QGraphicsView, QGridLayout, QGroupBox, QHBoxLayout, QLineEdit,
-    QSizePolicy, QSpinBox, QToolButton, QVBoxLayout, QWidget,
+    QMenu, QSizePolicy, QSpinBox, QToolButton, QVBoxLayout, QWidget,
 )
 
 from gui_qt.components import ElidedLabel, button, label
 from gui_qt.icons import icon
 from gui_qt.theme import COLORS
-from .sketch import Arc, Circle, Line, arc_through, distance, drawn_part, fillet, rectangle, save_sketch_dxf
+from .sketch import Circle, Line, arc_through, distance, drawn_part, fillet, rectangle, save_sketch_dxf
+from .sketch_selection import SketchSelection
+from .sketch_snap import DEFAULT_SNAPS, SNAP_MODES, snap_point
 
 
 def entity_path(entities):
@@ -40,6 +42,10 @@ class SketchView(QGraphicsView):
     pointClicked = Signal(float,float,bool)
     pointMoved = Signal(float,float,bool)
     shiftChanged = Signal(bool)
+    selectionPressed = Signal(QPoint,object)
+    selectionMoved = Signal(QPoint,object)
+    selectionReleased = Signal(QPoint,object)
+    selectionDoubleClicked = Signal(QPoint,object)
 
     def __init__(self, appearance, parent=None):
         super().__init__(parent)
@@ -53,21 +59,28 @@ class SketchView(QGraphicsView):
         self.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.setMouseTracking(True)
         self.setAccessibleName('Parça çizim alanı')
-        self.viewport().setCursor(Qt.CrossCursor)
+        self.selecting = True
+        self.viewport().setCursor(Qt.ArrowCursor)
         self.current_path = QPainterPath()
         self.pan_start = None
+        self.grips = ()
+        self.selection_window = None
+        self.edit_preview = False
+        self.snap_marker = None
         self.outline = self.scene().addPath(QPainterPath(),self.pen('text'))
+        self.selected = self.scene().addPath(QPainterPath(),self.pen('accent',width=2.7))
         self.preview = self.scene().addPath(QPainterPath(),self.pen('accent',Qt.DashLine))
 
     def set_appearance(self, appearance):
         self.colors = COLORS[appearance]
         self.setBackgroundBrush(QColor(self.colors['canvas']))
         self.outline.setPen(self.pen('text'))
+        self.selected.setPen(self.pen('accent',width=2.7))
         self.preview.setPen(self.pen('accent',Qt.DashLine))
         self.viewport().update()
 
-    def pen(self, color, style=Qt.SolidLine):
-        pen = QPen(QColor(self.colors[color]),1.5,style)
+    def pen(self, color, style=Qt.SolidLine, *, width=1.5):
+        pen = QPen(QColor(self.colors[color]),width,style)
         pen.setCosmetic(True)
         return pen
 
@@ -84,6 +97,82 @@ class SketchView(QGraphicsView):
         self.current_path = entity_path(entities)
         self.outline.setPath(self.current_path)
         self.preview.setPath(QPainterPath())
+
+    def set_selecting(self, enabled):
+        self.selecting = enabled
+        self.viewport().setCursor(Qt.ArrowCursor if enabled else Qt.CrossCursor)
+
+    def world_at(self, pos):
+        scene = self.mapToScene(pos)
+        return scene.x(), -scene.y()
+
+    def set_selection(self, entities, grips):
+        self.selected.setPath(entity_path(entities))
+        self.grips = grips
+        self.viewport().update()
+
+    def show_edit_preview(self, entities):
+        path = entity_path(entities)
+        self.preview.setPath(path)
+        self.edit_preview = not path.isEmpty()
+        self.outline.setOpacity(.35 if self.edit_preview else 1.)
+        self.selected.setVisible(not self.edit_preview)
+        self.viewport().update()
+
+    def clear_edit_preview(self):
+        self.selection_window = None
+        self.set_snap_marker(None)
+        self.show_edit_preview(())
+
+    def set_snap_marker(self, marker):
+        if marker != self.snap_marker:
+            self.snap_marker = marker
+            self.viewport().update()
+
+    def window_bounds(self, start, finish):
+        return self.mapToScene(QRect(start,finish).normalized()).boundingRect()
+
+    def show_selection_window(self, start, finish):
+        self.selection_window = self.window_bounds(start,finish), finish.x() < start.x()
+        self.viewport().update()
+
+    def entities_in_window(self, entities, start, finish):
+        window = self.window_bounds(start,finish)
+        crossing = finish.x() < start.x()
+        stroke = QPainterPathStroker()
+        stroke.setWidth(1 / self.transform().m11())
+        selected = set()
+        for index, entity in enumerate(entities):
+            path = entity_path((entity,))
+            bounds = path.boundingRect()
+            contained = window.contains(bounds.topLeft()) and window.contains(bounds.bottomRight())
+            if contained or (crossing and stroke.createStroke(path).intersects(window)):
+                selected.add(index)
+        return selected
+
+    def drawForeground(self, painter, rect):
+        super().drawForeground(painter,rect)
+        painter.save()
+        if self.selection_window is not None:
+            window, crossing = self.selection_window
+            color = 'success' if crossing else 'accent'
+            fill = QColor(self.colors[color])
+            fill.setAlpha(42)
+            painter.setPen(self.pen(color,Qt.DashLine if crossing else Qt.SolidLine,width=1.))
+            painter.setBrush(fill)
+            painter.drawRect(window)
+        if self.grips and not self.edit_preview:
+            half = 3.5 / self.transform().m11()
+            painter.setPen(self.pen('text',width=1.))
+            painter.setBrush(QColor(self.colors['accent']))
+            for x, y in self.grips:
+                painter.drawRect(QRectF(x-half,-y-half,2*half,2*half))
+        if self.snap_marker is not None:
+            x,y = self.snap_marker.point
+            half = 8 / self.transform().m11()
+            pixmap = icon('sketch_osnap_'+self.snap_marker.mode,self.colors['success']).pixmap(32,32)
+            painter.drawPixmap(QRectF(x-half,-y-half,2*half,2*half),pixmap,QRectF(pixmap.rect()))
+        painter.restore()
 
     def drawBackground(self, painter, rect):
         super().drawBackground(painter,rect)
@@ -105,8 +194,10 @@ class SketchView(QGraphicsView):
         point = event.position().toPoint()
         if event.button()==Qt.LeftButton:
             self.setFocus(Qt.MouseFocusReason)
-            scene = self.mapToScene(point)
-            self.pointClicked.emit(scene.x(),-scene.y(),bool(event.modifiers() & Qt.ShiftModifier))
+            if self.selecting:
+                self.selectionPressed.emit(point,event.modifiers())
+            else:
+                self.pointClicked.emit(*self.world_at(point),bool(event.modifiers() & Qt.ShiftModifier))
             event.accept()
         elif event.button()==Qt.MiddleButton:
             self.pan_start = point
@@ -122,16 +213,26 @@ class SketchView(QGraphicsView):
             self.pan_start = point
             for scrollbar,offset in ((self.horizontalScrollBar(),delta.x()),(self.verticalScrollBar(),delta.y())):
                 scrollbar.setValue(scrollbar.value()-offset)
+        elif self.selecting:
+            self.selectionMoved.emit(point,event.modifiers())
         else:
-            scene = self.mapToScene(point)
-            self.pointMoved.emit(scene.x(),-scene.y(),bool(event.modifiers() & Qt.ShiftModifier))
+            self.pointMoved.emit(*self.world_at(point),bool(event.modifiers() & Qt.ShiftModifier))
         event.accept()
 
     def mouseReleaseEvent(self,event):
         if event.button()==Qt.MiddleButton:
             self.pan_start = None
-            self.viewport().setCursor(Qt.CrossCursor)
+            self.set_selecting(self.selecting)
+        elif event.button()==Qt.LeftButton and self.selecting:
+            self.selectionReleased.emit(event.position().toPoint(),event.modifiers())
         event.accept()
+
+    def mouseDoubleClickEvent(self,event):
+        if event.button()==Qt.LeftButton and self.selecting:
+            self.selectionDoubleClicked.emit(event.position().toPoint(),event.modifiers())
+            event.accept()
+        else:
+            super().mouseDoubleClickEvent(event)
 
     def wheelEvent(self,event):
         factor = 1.2 if event.angleDelta().y()>0 else 1/1.2
@@ -160,7 +261,7 @@ def millimetres(minimum, initial):
 
 
 class SketchPage(QWidget):
-    TOOLS = (('Çizgi','line'),('Daire','circle'),('Yay','arc'),('Dikdörtgen','rectangle'))
+    TOOLS = (('Seç','select'),('Çizgi','line'),('Daire','circle'),('Yay','arc'),('Dikdörtgen','rectangle'))
 
     def __init__(self, nesting):
         super().__init__(nesting)
@@ -169,10 +270,12 @@ class SketchPage(QWidget):
         self.entities, self.past, self.future = [],[],[]
         self.pending = []
         self.line_steps = 0
-        self.active_tool = 'line'
+        self.active_tool = 'select'
         self.fitted = False
         self.last_transfer = None
         self.pointer = None
+        self.current_snap = None
+        self.saved_coordinates = {False:(0.,0.), True:(0.,0.)}
         panel = QVBoxLayout(self)
         panel.setContentsMargins(0,4,0,0)
         panel.setSpacing(5)
@@ -196,32 +299,17 @@ class SketchPage(QWidget):
         self.thickness.setToolTip('Sac kalınlığı (mm)')
 
         self.view = SketchView(nesting.context.appearance,self)
+        self.selection = SketchSelection(self)
         panel.addLayout(self.build_toolbar())
         panel.addWidget(self.view,1)
         numeric = QHBoxLayout(); panel.addLayout(numeric)
         self.x = millimetres(-100000.,0.); self.y = millimetres(-100000.,0.)
-        for title,field in (('X (mm)',self.x),('Y (mm)',self.y)):
-            field.setAccessibleName(title); numeric.addWidget(label(title,wrap=False)); numeric.addWidget(field)
-        add_point = button('Noktayı işle',lambda:self.accept_point(self.x.value(),self.y.value()))
-        add_point.setToolTip('Girilen X ve Y koordinatlarını aynen kullanır.')
-        numeric.addWidget(add_point)
-        self.cursor_position = ElidedLabel()
-        self.cursor_position.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
-        numeric.addWidget(self.cursor_position,1)
-
-        status_tools = QHBoxLayout()
-        self.ortho = self.command('Ortho (F8)','ortho')
-        self.ortho.setCheckable(True)
-        self.ortho.setToolTip('Çizgiyi yatay veya düşey çizer. Shift basılıyken geçici olarak tersine çevirir.')
-        self.ortho.toggled.connect(self.update_preview)
-        self.snap = self.command('Uç yakala','snap')
-        self.snap.setCheckable(True)
-        self.snap.setChecked(True)
-        self.snap.toggled.connect(self.update_preview)
-        for action in (self.ortho,self.snap,self.command('Sığdır','fit',self.view.fit)):
-            status_tools.addWidget(action)
-        status_tools.addStretch()
-        panel.addLayout(status_tools)
+        self.x_label, self.y_label = label('',wrap=False), label('',wrap=False)
+        for field_label,field in ((self.x_label,self.x),(self.y_label,self.y)):
+            numeric.addWidget(field_label); numeric.addWidget(field)
+        self.coordinate_button = button('',self.apply_coordinates)
+        numeric.addWidget(self.coordinate_button)
+        numeric.addStretch()
         self.note = label(''); panel.addWidget(self.note)
         footer = QHBoxLayout()
         self.clear_button = button('Temizle',self.clear)
@@ -235,6 +323,7 @@ class SketchPage(QWidget):
         self.transfer_button.setToolTip('Kapalı konturu açık projeye ekler ve Yerleşim sekmesinde seçer.')
         footer.addWidget(self.transfer_button)
         panel.addLayout(footer)
+        panel.addWidget(self.build_status_bar())
         self.view.pointClicked.connect(lambda x,y,shift:self.accept_point(*self.snapped(x,y,shift)))
         self.view.pointMoved.connect(self.hover)
         self.view.shiftChanged.connect(self.shift_preview)
@@ -244,10 +333,114 @@ class SketchPage(QWidget):
             shortcut.activated.connect(action)
         QShortcut(QKeySequence(Qt.Key_F8),self,activated=self.ortho.toggle,
                   context=Qt.WidgetWithChildrenShortcut)
-        QShortcut(QKeySequence(Qt.Key_Escape),self.view,activated=self.cancel_points,
+        QShortcut(QKeySequence(Qt.Key_F3),self,activated=self.snap.toggle,
                   context=Qt.WidgetWithChildrenShortcut)
+        QShortcut(QKeySequence(Qt.Key_Escape),self.view,activated=self.escape,
+                  context=Qt.WidgetWithChildrenShortcut)
+        self.edit_shortcuts = [
+            QShortcut(QKeySequence(QKeySequence.SelectAll),self.view,
+                      activated=lambda:self.selection.select(range(len(self.entities))),
+                      context=Qt.WidgetWithChildrenShortcut),
+            QShortcut(QKeySequence(QKeySequence.Delete),self.view,activated=self.selection.delete,
+                      context=Qt.WidgetWithChildrenShortcut),
+        ]
+        for name,dx,dy in (('Left',-1,0),('Right',1,0),('Down',0,-1),('Up',0,1)):
+            for sequence,step in ((name,1),('Shift+'+name,10)):
+                self.edit_shortcuts.append(QShortcut(QKeySequence(sequence),self.view,
+                    activated=lambda x=step*dx,y=step*dy:self.selection.translate(x,y),
+                    context=Qt.WidgetWithChildrenShortcut))
         nesting.jobs.busyChanged.connect(self.update_actions)
+        self.configure_coordinates()
         self.update_tools()
+
+    def build_status_bar(self):
+        status = QFrame()
+        status.setObjectName('sketchStatus')
+        row = QHBoxLayout(status)
+        row.setContentsMargins(0,3,0,0)
+        row.setSpacing(3)
+        settings = self.nesting.settings
+        self.ortho = self.command('Ortho (F8)','ortho')
+        self.ortho.setCheckable(True)
+        self.ortho.setChecked(settings.get('nesting_sketch_ortho',False) is True)
+        self.ortho.setToolTip('Çizgiyi ve fareyle taşımayı eksene kilitler. Shift basılıyken durumu tersine çevirir.')
+        self.ortho.toggled.connect(lambda enabled: settings.set('nesting_sketch_ortho',enabled))
+        self.ortho.toggled.connect(self.update_preview)
+        self.snap = self.command('Yakalama (F3)','snap')
+        self.snap.setProperty('sketchSnapMenu',True)
+        self.snap.setCheckable(True)
+        self.snap.setChecked(settings.get('nesting_sketch_snap_enabled',True) is True)
+        self.snap.setToolTip('Nokta yakalamayı aç veya kapat. Türleri açılır menüden seçin.')
+        self.snap.setPopupMode(QToolButton.MenuButtonPopup)
+        self.snap_menu = QMenu(self.snap)
+        self.snap_menu.setToolTipsVisible(True)
+        self.snap_actions = {}
+        saved = settings.get('nesting_sketch_snap_modes',list(DEFAULT_SNAPS))
+        modes = saved if isinstance(saved,list) else DEFAULT_SNAPS
+        for mode,title in SNAP_MODES.items():
+            action = self.snap_menu.addAction(title)
+            action.setCheckable(True)
+            action.setChecked(mode in modes)
+            action.toggled.connect(self.snap_modes_changed)
+            self.snap_actions[mode] = action
+        self.show_snap_checks()
+        self.snap_actions['perpendicular'].setToolTip('Çizginin önceki noktasından dik izdüşüm.')
+        self.snap_actions['tangent'].setToolTip('Çizginin önceki noktasından yay veya daireye teğet.')
+        self.snap_menu.addSeparator()
+        enabled = self.snap_menu.addAction('Yakalama etkin')
+        enabled.setCheckable(True)
+        enabled.setChecked(self.snap.isChecked())
+        enabled.toggled.connect(self.snap.setChecked)
+        self.snap.toggled.connect(enabled.setChecked)
+        self.snap.toggled.connect(lambda active: settings.set('nesting_sketch_snap_enabled',active))
+        self.snap.toggled.connect(self.update_preview)
+        self.snap_indicators = self.snap_menu.addAction('Yakalama işaretini göster')
+        self.snap_indicators.setCheckable(True)
+        self.snap_indicators.setChecked(settings.get('nesting_sketch_snap_marker',True) is True)
+        self.snap_indicators.toggled.connect(lambda shown: settings.set('nesting_sketch_snap_marker',shown))
+        self.snap_indicators.toggled.connect(self.update_preview)
+        distances = self.snap_menu.addMenu('Yakalama mesafesi')
+        group = QActionGroup(distances)
+        self.snap_radius = settings.get('nesting_sketch_snap_radius',9)
+        if self.snap_radius not in (6,9,14):
+            self.snap_radius = 9
+        for radius in (6,9,14):
+            action = distances.addAction(f'{radius} px')
+            action.setCheckable(True)
+            group.addAction(action)
+            action.setChecked(radius==self.snap_radius)
+            action.triggered.connect(lambda checked,radius=radius:self.set_snap_radius(radius))
+        self.snap.setMenu(self.snap_menu)
+        self.delete_button = self.command('Seçiliyi sil','delete',self.selection.delete)
+        self.delete_button.setToolTip('Seçili öğeleri sil (Delete)')
+        for control in (self.ortho,self.snap,self.command('Sığdır','fit',self.view.fit),self.delete_button):
+            row.addWidget(control)
+        self.cursor_position = ElidedLabel()
+        self.cursor_position.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        row.addWidget(self.cursor_position,1)
+        self.set_snap_icons()
+        return status
+
+    def set_snap_icons(self):
+        for mode,action in self.snap_actions.items():
+            action.setIcon(icon('sketch_osnap_'+mode,self.view.colors['accent']))
+
+    def show_snap_checks(self):
+        # The Windows menu style shares the check and icon slot.
+        for mode,action in self.snap_actions.items():
+            check = '☑' if action.isChecked() else '☐'
+            action.setText(f'{check}  {SNAP_MODES[mode]}')
+
+    def snap_modes_changed(self):
+        modes = [mode for mode,action in self.snap_actions.items() if action.isChecked()]
+        self.nesting.settings.set('nesting_sketch_snap_modes',modes)
+        self.show_snap_checks()
+        self.update_preview()
+
+    def set_snap_radius(self, radius):
+        self.snap_radius = radius
+        self.nesting.settings.set('nesting_sketch_snap_radius',radius)
+        self.update_preview()
 
     def prepare(self, project, sheet):
         selected = self.material.currentData()
@@ -284,6 +477,7 @@ class SketchPage(QWidget):
 
     def theme_changed(self, appearance):
         self.view.set_appearance(appearance)
+        self.set_snap_icons()
         for command in self.findChildren(QToolButton):
             command.setIcon(icon(command.property('sketchIcon'),self.view.colors['accent']))
 
@@ -313,6 +507,7 @@ class SketchPage(QWidget):
 
         for index,(title,key) in enumerate(self.TOOLS):
             drawing.addWidget(tool(title,key,large=True),0,index,Qt.AlignTop)
+        self.tool_buttons['select'].setToolTip('Öğe seçin ve sürükleyin. Ctrl ile çoklu seçim, çift tıkla kontur seçimi.')
         self.tool_buttons['arc'].setToolTip('Yay (3 nokta)')
         editing.addWidget(tool('Köşe radyüsü','fillet'),0,0)
         self.close_line = self.command('Konturu kapat','close',self.close_contour)
@@ -333,15 +528,50 @@ class SketchPage(QWidget):
         return toolbar
 
     def set_tool(self,key):
+        was_selecting = self.active_tool=='select'
+        self.selection.cancel()
+        self.selection.sync(())
         self.active_tool = key
+        selecting = key=='select'
+        self.view.set_selecting(selecting)
+        if selecting != was_selecting:
+            self.saved_coordinates[was_selecting] = self.x.value(),self.y.value()
+            x,y = self.saved_coordinates[selecting]
+            self.x.setValue(x)
+            self.y.setValue(y)
+            self.configure_coordinates()
         self.cancel_points()
         self.view.setFocus()
+
+    def configure_coordinates(self):
+        selecting = self.active_tool=='select'
+        for axis,field,field_label in (('X',self.x,self.x_label),('Y',self.y,self.y_label)):
+            title = ('Δ' if selecting else '')+axis+' (mm)'
+            field_label.setText(title)
+            field.setAccessibleName(title)
+        self.coordinate_button.setText('Seçimi taşı' if selecting else 'Noktayı işle')
+        self.coordinate_button.setToolTip('Seçili öğeleri girilen mesafeler kadar taşır.' if selecting
+                                          else 'Girilen X ve Y koordinatlarını aynen kullanır.')
+        for shortcut in self.edit_shortcuts:
+            shortcut.setEnabled(selecting)
+
+    def apply_coordinates(self):
+        x,y = self.x.value(),self.y.value()
+        if self.active_tool=='select':
+            self.selection.translate(x,y)
+        else:
+            self.accept_point(x,y)
 
     def showEvent(self,event):
         super().showEvent(event)
         if not self.fitted:
             self.view.fit()
             self.fitted = True
+
+    def hideEvent(self,event):
+        if self.selection.gesture is not None:
+            self.selection.cancel()
+        super().hideEvent(event)
 
     def update_actions(self):
         self.clear_button.setEnabled(bool(self.entities or self.pending))
@@ -354,6 +584,12 @@ class SketchPage(QWidget):
         self.close_line.setEnabled(key=='line' and self.line_steps>=2)
         self.undo_button.setEnabled(bool(self.past)); self.redo_button.setEnabled(bool(self.future))
         self.update_actions()
+        selected = key=='select' and bool(self.selection.indices)
+        self.coordinate_button.setEnabled(key!='select' or selected)
+        self.delete_button.setEnabled(selected)
+        if key=='select':
+            self.note.setText(self.selection.note())
+            return
         hints = {'line':('Başlangıç noktasını seçin.','Bir sonraki noktayı seçin veya konturu kapatın.'),
                  'arc':('Yayın başlangıcını seçin.','Yayın üzerinden geçeceği noktayı seçin.','Yayın bitişini seçin.'),
                  'rectangle':('Dikdörtgenin ilk köşesini seçin.','Karşı köşeyi seçin.'),
@@ -364,26 +600,30 @@ class SketchPage(QWidget):
     def snapped(self,x,y,shift=False):
         point = (x,y)
         axis = None
-        if self.active_tool=='line' and self.pending and self.ortho.isChecked()!=shift:
-            start = self.pending[-1]
+        start = self.pending[-1] if self.active_tool=='line' and self.pending else None
+        if start is not None and self.ortho.isChecked()!=shift:
             axis = 1 if abs(x-start[0])>=abs(y-start[1]) else 0
             point = (x,start[1]) if axis==1 else (start[0],y)
-        if not self.snap.isChecked() and self.active_tool!='fillet':
-            return point
-        ends = [endpoint for entity in self.entities if isinstance(entity,(Line,Arc))
-                for endpoint in (entity.start,entity.end)]
-        ends.extend(self.pending)
-        if axis is not None:
-            ends = [end for end in ends if end[axis]==point[axis]]
-        nearest = min(ends,key=lambda end:distance(end,point),default=None)
-        return nearest if nearest is not None and distance(nearest,point)*self.view.transform().m11()<=9 else point
+        return self.acquire_snap(point,self.entities,reference=start,axis=axis,
+                                 pending=self.pending,endpoint_only=self.active_tool=='fillet')
+
+    def acquire_snap(self, point, entities, *, endpoint_only=False, **options):
+        modes = {'endpoint'} if endpoint_only else set()
+        if not endpoint_only and self.snap.isChecked():
+            modes = {mode for mode,action in self.snap_actions.items() if action.isChecked()}
+        tolerance = self.snap_radius / self.view.transform().m11()
+        self.current_snap = snap_point(point,entities,modes,tolerance,**options) if modes else None
+        self.view.set_snap_marker(self.current_snap if self.snap_indicators.isChecked() else None)
+        return self.current_snap.point if self.current_snap is not None else point
+
+    def clear_snap(self):
+        self.current_snap = None
+        self.view.set_snap_marker(None)
 
     def hover(self,x,y,shift=False):
         self.pointer = x,y,shift
         point = self.snapped(x,y,shift)
-        coordinates = f'X {point[0]:.2f} · Y {point[1]:.2f} mm'
-        self.cursor_position.setText(coordinates)
-        self.cursor_position.setToolTip(coordinates)
+        self.show_coordinates(point)
         key = self.active_tool
         ghost = []
         if key=='circle':
@@ -397,23 +637,41 @@ class SketchPage(QWidget):
                 pass
         self.view.preview.setPath(entity_path(ghost))
 
+    def show_coordinates(self, point):
+        coordinates = f'X {point[0]:.2f} · Y {point[1]:.2f} mm'
+        if self.current_snap is not None:
+            coordinates += ' · '+SNAP_MODES[self.current_snap.mode]
+        self.cursor_position.setText(coordinates)
+        self.cursor_position.setToolTip(coordinates)
+
     def update_preview(self):
-        if self.pointer is not None:
+        if self.active_tool=='select':
+            self.selection.refresh_preview()
+        elif self.pointer is not None:
             self.hover(*self.pointer)
+        else:
+            self.clear_snap()
 
     def shift_preview(self, shift):
-        if self.pointer is not None:
+        if self.active_tool=='select':
+            self.selection.refresh_preview(shift)
+        elif self.pointer is not None:
             self.hover(*self.pointer[:2],shift)
 
-    def commit(self, entities):
-        self.past.append(self.entities)
+    def commit(self, entities, selected=()):
+        if entities==self.entities:
+            return
+        self.past.append((self.entities,frozenset(self.selection.indices)))
         self.past = self.past[-100:]; self.future.clear()
         self.entities = entities
         self.view.set_entities(entities)
+        self.selection.sync(selected)
         self.update_tools()
 
     def accept_point(self,x,y):
         key = self.active_tool
+        if key=='select':
+            return
         point = (x,y)
         try:
             if key=='fillet':
@@ -453,14 +711,27 @@ class SketchPage(QWidget):
 
     def cancel_points(self):
         self.pending.clear(); self.line_steps = 0
+        self.pointer = None
+        self.clear_snap()
         self.view.preview.setPath(QPainterPath())
         self.update_tools()
 
+    def escape(self):
+        if self.active_tool=='select':
+            if not self.selection.cancel():
+                self.selection.select(())
+        elif self.pending:
+            self.cancel_points()
+        else:
+            self.tool_buttons['select'].click()
+
     def restore(self, history, other):
         if history:
-            other.append(self.entities)
-            self.entities = history.pop()
+            self.selection.cancel()
+            other.append((self.entities,frozenset(self.selection.indices)))
+            self.entities,indices = history.pop()
             self.view.set_entities(self.entities)
+            self.selection.sync(indices if self.active_tool=='select' else ())
             self.cancel_points()
 
     def undo(self):
@@ -470,6 +741,7 @@ class SketchPage(QWidget):
         self.restore(self.future,self.past)
 
     def clear(self):
+        self.selection.cancel()
         if self.entities:
             self.commit([])
         self.cancel_points()

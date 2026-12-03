@@ -1,7 +1,7 @@
 """Millimetre sketch primitives and exact DXF output for drawn parts."""
 
 from dataclasses import dataclass, replace
-from math import acos, atan2, degrees, hypot, sin, tan
+from math import acos, atan2, cos, degrees, hypot, radians, sin, tan
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -39,6 +39,127 @@ class Arc:
 class Circle:
     center: Point
     radius: float
+
+
+def endpoints(entity):
+    return () if isinstance(entity, Circle) else (entity.start, entity.end)
+
+
+def arc_midpoint(arc):
+    angle = radians(arc.angle + arc.sweep / 2)
+    return arc.center[0] + arc.radius * cos(angle), arc.center[1] + arc.radius * sin(angle)
+
+
+def line_projection(line, point, *, clamp=False):
+    sx, sy = line.start
+    dx, dy = line.end[0]-sx, line.end[1]-sy
+    length_squared = dx*dx+dy*dy
+    if length_squared <= EPS*EPS:
+        return line.start
+    t = ((point[0]-sx)*dx+(point[1]-sy)*dy)/length_squared
+    if clamp:
+        t = max(0.,min(1.,t))
+    elif not 0. <= t <= 1.:
+        return None
+    return sx+t*dx, sy+t*dy
+
+
+def on_curve(entity, point):
+    """Check the angular span of an arc for a point on its supporting circle."""
+    if not isinstance(entity, Arc):
+        return True
+    x,y = point
+    angle = degrees(atan2(y-entity.center[1],x-entity.center[0]))
+    direction = 1 if entity.sweep > 0 else -1
+    offset = ((angle-entity.angle)*direction)%360
+    return offset <= abs(entity.sweep)+1e-9 or offset >= 360-1e-9
+
+
+def nearest_on_entity(entity, point):
+    if isinstance(entity, Line):
+        return line_projection(entity,point,clamp=True)
+    cx,cy = entity.center
+    dx,dy = point[0]-cx,point[1]-cy
+    length = hypot(dx,dy)
+    if length <= EPS:
+        return entity.start if isinstance(entity,Arc) else (cx+entity.radius,cy)
+    projected = cx+entity.radius*dx/length,cy+entity.radius*dy/length
+    return projected if on_curve(entity,projected) else min(endpoints(entity),key=lambda end:distance(end,point))
+
+
+def grip_points(entity):
+    if isinstance(entity, Circle):
+        x, y = entity.center
+        return (('center', entity.center), ('radius', (x + entity.radius, y)))
+    ends = (('start', entity.start), ('end', entity.end))
+    if isinstance(entity, Arc):
+        return (*ends, ('middle', arc_midpoint(entity)), ('center', entity.center))
+    return ends
+
+
+def distance_to_entity(entity, point):
+    """Distance to the visible stroke, including the finite ends of an arc or line."""
+    return distance(point,nearest_on_entity(entity,point))
+
+
+def translated(entity, dx, dy):
+    def move(point):
+        return point[0] + dx, point[1] + dy
+
+    fields = {name: move(getattr(entity, name)) for name in ('start', 'end', 'center')
+              if hasattr(entity, name)}
+    return replace(entity, **fields)
+
+
+def move_grip(entities, index, grip, target):
+    """Move a handle. A shared endpoint stretches the elements attached to it."""
+    entity = entities[index]
+    origin = dict(grip_points(entity))[grip]
+    if distance(origin, target) <= EPS:
+        return entities
+    updated = list(entities)
+    if grip == 'center':
+        updated[index] = translated(entity, target[0] - origin[0], target[1] - origin[1])
+    elif grip == 'radius':
+        radius = distance(entity.center, target)
+        if radius <= EPS:
+            raise ValueError('Dairenin radyüsü sıfırdan büyük olmalı.')
+        updated[index] = replace(entity, radius=radius)
+    elif grip == 'middle':
+        updated[index] = arc_through(entity.start, target, entity.end)
+    else:
+        for i, segment in enumerate(entities):
+            ends = endpoints(segment)
+            if not ends:
+                continue
+            start, end = ends
+            new_start = target if distance(start, origin) <= EPS else start
+            new_end = target if distance(end, origin) <= EPS else end
+            if (new_start, new_end) == (start, end):
+                continue
+            if distance(new_start, new_end) <= EPS:
+                raise ValueError('Başlangıç ve bitiş üst üste gelemez.')
+            if isinstance(segment, Arc):
+                updated[i] = arc_through(new_start, arc_midpoint(segment), new_end)
+            else:
+                updated[i] = Line(new_start, new_end)
+    return updated
+
+
+def connected_contour(entities, seed):
+    """Find all sketch segments joined to the clicked element at shared ends."""
+    by_point = {}
+    for index, entity in enumerate(entities):
+        for point in endpoints(entity):
+            by_point.setdefault(point, set()).add(index)
+    found = {seed}
+    pending = [seed]
+    while pending:
+        for point in endpoints(entities[pending.pop()]):
+            neighbours = by_point.pop(point, set()) - found
+            found.update(neighbours)
+            pending.extend(neighbours)
+    return found
 
 
 def arc_through(start, middle, end):

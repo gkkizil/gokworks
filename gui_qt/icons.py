@@ -182,9 +182,42 @@ def icon(name, color=ICON_NEUTRAL):
         painter.drawLine(24,35,24,43)
         painter.drawLine(5,24,13,24)
         painter.drawLine(35,24,43,24)
+    elif name.startswith('sketch_osnap_'):
+        mode = name.removeprefix('sketch_osnap_')
+        if mode == 'endpoint':
+            painter.drawRect(11,11,26,26)
+        elif mode == 'midpoint':
+            painter.drawPolygon([QPointF(24,8),QPointF(41,38),QPointF(7,38)])
+        elif mode == 'center':
+            painter.drawEllipse(9,9,30,30)
+        elif mode == 'centroid':
+            painter.drawEllipse(9,9,30,30)
+            painter.drawLine(19,24,29,24)
+            painter.drawLine(24,19,24,29)
+        elif mode == 'quadrant':
+            painter.drawPolygon([QPointF(24,7),QPointF(41,24),QPointF(24,41),QPointF(7,24)])
+        elif mode == 'intersection':
+            painter.drawLine(10,10,38,38)
+            painter.drawLine(10,38,38,10)
+        elif mode == 'perpendicular':
+            painter.drawPolyline([QPointF(10,8),QPointF(10,38),QPointF(40,38)])
+            painter.drawRect(10,27,11,11)
+        elif mode == 'tangent':
+            painter.drawEllipse(13,14,24,24)
+            painter.drawLine(8,14,42,14)
+        elif mode == 'nearest':
+            painter.drawPolyline([QPointF(9,12),QPointF(39,12),QPointF(9,36),QPointF(39,36),QPointF(9,12)])
     elif name == 'sketch_ortho':
         painter.drawPolyline([QPointF(10,7), QPointF(10,38), QPointF(41,38)])
         painter.drawRect(10,27,11,11)
+    elif name == 'sketch_select':
+        painter.drawPolygon([QPointF(10,6), QPointF(36,26), QPointF(23,28), QPointF(17,41)])
+    elif name == 'sketch_delete':
+        painter.drawPolyline([QPointF(13,14), QPointF(16,40), QPointF(32,40), QPointF(35,14)])
+        painter.drawLine(8,14,40,14)
+        painter.drawLine(19,8,29,8)
+        painter.drawLine(21,21,21,34)
+        painter.drawLine(27,21,27,34)
     elif name == 'sketch_fit':
         painter.drawRect(16,16,16,16)
         for x,y,dx,dy in ((6,6,1,1),(42,6,-1,1),(6,42,1,-1),(42,42,-1,-1)):
