@@ -1,4 +1,4 @@
-"""User table: SOLIDWORKS (or supplier) material name → catalog name (S3).
+"""User table: SolidWorks (or supplier) material name → catalog name (S3).
 
 Stored in the application settings; Nesting import and the DXF → Nesting
 transfer list resolve names through it before catalog aliases.
@@ -24,7 +24,7 @@ def rows_to_mapping(rows):
         if not source and not target:
             continue
         if not source or not target:
-            raise ValueError('Her satırda SOLIDWORKS adı ve katalog adı birlikte gerekli.')
+            raise ValueError('Her satırda SolidWorks adı ve katalog adı birlikte gerekli.')
         if source.casefold() in seen:
             raise ValueError(f'{source} iki kez eşlenmiş.')
         seen.add(source.casefold()); mapping[source] = target
@@ -38,10 +38,10 @@ class MaterialMapDialog(QDialog):
         self.resize(640, 400)
         self.value = None
         layout = QVBoxLayout(self)
-        layout.addWidget(label('SOLIDWORKS’te yazan malzeme adını katalogdaki ada eşleyin. Eşlenmeyen adlar '
+        layout.addWidget(label('SolidWorks’te yazan malzeme adını katalogdaki ada eşleyin. Eşlenmeyen adlar '
                                'katalog eş adlarıyla (304 = AISI 304 = 1.4301) tanınır; tanınmayan ad olduğu gibi kalır.', 'muted'))
         self.table = QTableWidget(0, 2)
-        self.table.setHorizontalHeaderLabels(['SOLIDWORKS malzeme adı', 'Katalog adı'])
+        self.table.setHorizontalHeaderLabels(['SolidWorks malzeme adı', 'Katalog adı'])
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
         self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
         self.table.setAccessibleName('Malzeme eşleme tablosu')

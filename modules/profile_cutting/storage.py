@@ -108,7 +108,7 @@ def export_report(project, scan, plan, path, *, stop=None):
                     writer.writerow(["'"+value if isinstance(value,str) and value.lstrip().startswith(('=','+','-','@')) else value for value in values])
             out = SafeWriter()
             out.writerow(['GOKWORKS · Profil kesim / Weldments', 'mm'])
-            out.writerow(['Açı bilgisi', 'SOLIDWORKS property açısıdır; doğrudan testere ayarı değildir.'])
+            out.writerow(['Açı bilgisi', 'SolidWorks property açısıdır; doğrudan testere ayarı değildir.'])
             if scan:
                 out.writerow(['Tarama özeti', json.dumps(scan.summary, ensure_ascii=False)])
                 out.writerow(['Kaynak', 'Konfigürasyon', 'Cut List', 'Profil', 'Malzeme', 'Boy', 'Adet',
