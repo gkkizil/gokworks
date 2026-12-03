@@ -22,6 +22,11 @@ from .sketch_selection import SketchSelection
 from .sketch_snap import DEFAULT_SNAPS, SNAP_MODES, snap_point
 
 
+def checked_menu_text(action, title):
+    # Windows menus use the same space for an icon and a native check.
+    return f"{'☑' if action.isChecked() else '☐'}  {title}"
+
+
 def entity_path(entities):
     path = QPainterPath()
     for entity in entities:
@@ -513,10 +518,8 @@ class SketchPage(QWidget):
             action.setIcon(icon('sketch_osnap_'+mode,self.view.colors['accent']))
 
     def show_snap_checks(self):
-        # The Windows menu style shares the check and icon slot.
         for mode,action in self.snap_actions.items():
-            check = '☑' if action.isChecked() else '☐'
-            action.setText(f'{check}  {SNAP_MODES[mode]}')
+            action.setText(checked_menu_text(action,SNAP_MODES[mode]))
 
     def snap_modes_changed(self):
         modes = [mode for mode,action in self.snap_actions.items() if action.isChecked()]
@@ -565,6 +568,7 @@ class SketchPage(QWidget):
     def theme_changed(self, appearance):
         self.view.set_appearance(appearance)
         self.set_snap_icons()
+        self.set_method_icons()
         for command in self.findChildren(QToolButton):
             command.setIcon(icon(command.property('sketchIcon'),self.view.colors['accent']))
 
@@ -630,6 +634,7 @@ class SketchPage(QWidget):
             control.toggled.connect(lambda checked,key=key:self.set_tool(key) if checked else None)
         for key in METHODS:
             self.update_method_tooltip(key)
+        self.set_method_icons()
         return toolbar
 
     @property
@@ -645,6 +650,13 @@ class SketchPage(QWidget):
     def update_method_tooltip(self,key):
         title = METHODS[key][self.method_ids[key]].title
         self.tool_buttons[key].setToolTip(title+' · Diğer yöntemler için oku açın.')
+        for method,action in self.method_actions[key].items():
+            action.setText(checked_menu_text(action,METHODS[key][method].title))
+
+    def set_method_icons(self):
+        for key,actions in self.method_actions.items():
+            for method,action in actions.items():
+                action.setIcon(icon('sketch_method_'+key+'_'+method,self.view.colors['accent']))
 
     def choose_method(self,key,method):
         self.method_ids[key] = method

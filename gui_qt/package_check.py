@@ -353,6 +353,7 @@ def check(output):
         assert not w.property_dock.isVisible() and QApplication.activeModalWidget() is None
         commands = sketch.findChildren(QToolButton)
         assert len(commands)==13 and not workbench.work_tabs.tabIcon(1).isNull()
+        assert all(not action.icon().isNull() for actions in sketch.method_actions.values() for action in actions.values())
         assert all(control.isVisible() and control.text() and not control.icon().isNull()
                    and sketch.rect().contains(control.mapTo(sketch,control.rect().bottomRight()))
                    for control in commands)

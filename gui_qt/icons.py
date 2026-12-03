@@ -17,6 +17,74 @@ def set_application_identity():
         ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID('GOKWORKS.Desktop')
 
 
+def _draft_method_icon(painter, name):
+    tool,_,method = name.partition('_')
+
+    def markers(*positions):
+        painter.save()
+        pen = painter.pen()
+        pen.setWidthF(6.5)
+        painter.setPen(pen)
+        for x,y in positions:
+            painter.drawPoint(x,y)
+        painter.restore()
+
+    if tool=='circle':
+        if method=='tangent':
+            painter.drawEllipse(11,5,32,32)
+            painter.drawLine(11,5,11,43)
+            painter.drawLine(5,37,43,37)
+            markers((11,21),(27,37))
+            return
+        painter.drawEllipse(7,7,34,34)
+        if method=='center_point':
+            painter.drawLine(24,24,41,24)
+            markers((24,24),(41,24))
+        elif method=='center_diameter':
+            painter.drawLine(7,24,41,24)
+            for x,dx in ((7,1),(41,-1)):
+                painter.drawPolyline([QPointF(x+6*dx,20),QPointF(x,24),QPointF(x+6*dx,28)])
+        elif method=='fixed_radius':
+            painter.drawLine(24,24,32,9)
+            painter.drawLine(28,8,36,12)
+            markers((24,24))
+        elif method=='diameter_points':
+            painter.drawLine(12,36,36,12)
+            markers((12,36),(36,12))
+        else:
+            markers((24,7),(39,32),(9,32))
+    elif tool=='arc':
+        if method=='through_points':
+            painter.drawArc(6,10,36,34,0,180*16)
+            markers((6,27),(24,10),(42,27))
+        else:
+            painter.drawArc(6,8,36,36,0,90*16)
+            painter.drawPolyline([QPointF(24,8),QPointF(24,26),QPointF(42,26)])
+            markers((24,26))
+            if method=='center_cw':
+                painter.drawPolyline([QPointF(38,20),QPointF(42,26),QPointF(45,20)])
+            else:
+                painter.drawPolyline([QPointF(31,5),QPointF(24,8),QPointF(30,13)])
+    elif tool=='rectangle':
+        if method=='corners':
+            painter.drawRect(7,11,34,26)
+            markers((7,37),(41,11))
+        else:
+            painter.drawPolygon([QPointF(5,27),QPointF(31,7),QPointF(43,22),QPointF(17,42)])
+            markers((5,27),(31,7),(43,22))
+    else:
+        path = QPainterPath(QPointF(9,7))
+        path.lineTo(9,23)
+        path.arcTo(QRectF(9,9,28,28),180,90)
+        path.lineTo(42,37)
+        painter.drawPath(path)
+        if method=='two_lines':
+            markers((9,12),(36,37))
+        else:
+            painter.drawLine(9,37,20,26)
+            markers((9,37))
+
+
 @lru_cache(maxsize=128)
 def icon(name, color=ICON_NEUTRAL):
     pixmap = QPixmap(48, 48)
@@ -162,6 +230,8 @@ def icon(name, color=ICON_NEUTRAL):
         path.lineTo(41,37)
         painter.drawPath(path)
         painter.drawLine(11,34,20,25)
+    elif name.startswith('sketch_method_'):
+        _draft_method_icon(painter,name.removeprefix('sketch_method_'))
     elif name == 'sketch_close':
         painter.drawPolyline([QPointF(12,27), QPointF(24,8), QPointF(40,37), QPointF(7,37)])
         painter.drawLine(7,37,12,27)

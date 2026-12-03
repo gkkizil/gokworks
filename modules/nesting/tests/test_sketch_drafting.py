@@ -110,6 +110,12 @@ def test_tool_menu_arc_entry_and_xy_rulers_follow_the_view(window,qtbot):
     sketch = drawing(window,qtbot)
     view = sketch.view
     circle = sketch.tool_buttons['circle']
+    assert set(sketch.method_actions)=={'circle','arc','rectangle','fillet'}
+    for actions in sketch.method_actions.values():
+        assert sum(action.isChecked() for action in actions.values())==1
+        icons = [action.icon().pixmap(20,20).toImage() for action in actions.values()]
+        assert all(not image.isNull() for image in icons)
+        assert all(image!=other for index,image in enumerate(icons) for other in icons[:index])
     observed = []
 
     def choose_two_points():
@@ -124,6 +130,8 @@ def test_tool_menu_arc_entry_and_xy_rulers_follow_the_view(window,qtbot):
     qtbot.mouseClick(circle,Qt.LeftButton,pos=QPoint(circle.width()-4,circle.height()//2))
     qtbot.waitUntil(lambda:bool(observed))
     assert observed==[True] and sketch.active_tool=='circle' and sketch.method=='diameter_points'
+    assert sketch.method_actions['circle']['diameter_points'].text().startswith('☑')
+    assert sketch.method_actions['circle']['center_point'].text().startswith('☐')
     send_command(qtbot,sketch,'0,0')
     send_command(qtbot,sketch,'20,0')
     assert sketch.entities[-1]==Circle((10.,0.),10.)
