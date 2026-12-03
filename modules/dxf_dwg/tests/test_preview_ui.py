@@ -332,6 +332,40 @@ def test_visible_button_turns_the_3d_preview_off_and_on_and_is_remembered(page, 
     assert section.isVisible() and toggle.text() == '3D önizleme: Açık' and w.settings.get('dxf_dwg_show_3d') is True
 
 
+def test_visible_button_turns_the_2d_flat_off_and_on_and_is_remembered(page, qtbot):  # noqa: F811
+    p, w, _ = page
+    toggle, section = p.preview.flat_toggle, p.preview.flat_section
+    assert toggle.isVisible() and toggle.isChecked() and section.isVisible() and toggle.text() == '2D açınım: Açık'
+    toggle.click()
+    assert not section.isVisible() and toggle.text() == '2D açınım: Kapalı'
+    assert p.preview.mesh_section.isVisible() and p.preview.info.isVisible()   # 3D and part data stay
+    assert w.settings.get('dxf_dwg_show_2d') is False
+    p.preview.show_payload(payload(p.results.model.rows[0]['source']))       # new part: stays hidden
+    assert not section.isVisible() and p.preview.flat_view._flat is not None   # still read for the export check
+    p.preview.focus_flat()                                                    # export review does not reopen it
+    assert not section.isVisible()
+    toggle.click()
+    assert section.isVisible() and toggle.text() == '2D açınım: Açık' and w.settings.get('dxf_dwg_show_2d') is True
+
+
+def test_both_previews_can_be_hidden_together(page, qtbot):  # noqa: F811
+    p, w, _ = page
+    p.preview.mesh_toggle.click(); p.preview.flat_toggle.click()
+    assert not p.preview.mesh_section.isVisible() and not p.preview.flat_section.isVisible()
+    assert p.preview.info.isVisible() and p.preview.mesh_toggle.isVisible() and p.preview.flat_toggle.isVisible()
+
+
+def test_hidden_2d_flat_stays_hidden_in_a_new_window(qtbot, tmp_path):
+    from gui_qt.settings import SettingsStore
+    store = SettingsStore(tmp_path/'settings.json'); store.set('dxf_dwg_show_2d', False); store.flush()
+    create_application([])
+    window = MainWindow(tmp_path/'settings.json'); qtbot.addWidget(window)
+    window.resize(1400, 900); window.show(); window.navigate('dxf_dwg')
+    preview = window.pages['dxf_dwg'].preview
+    assert not preview.flat_toggle.isChecked() and not preview.flat_section.isVisible()
+    assert preview.flat_toggle.isVisible() and preview.mesh_section.isVisible()
+
+
 def test_hidden_3d_preview_stays_hidden_in_a_new_window(qtbot, tmp_path):
     from gui_qt.settings import SettingsStore
     store = SettingsStore(tmp_path/'settings.json'); store.set('dxf_dwg_show_3d', False); store.flush()
