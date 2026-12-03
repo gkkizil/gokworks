@@ -97,7 +97,7 @@ yazılıdır.
 
 ## Neler yapabilirsiniz?
 
-Kaynak kodda sol menüde dört grupta 24 araç bulunur. Bir aracı açmak için sol
+Kaynak kodda sol menüde dört grupta 25 araç bulunur. Bir aracı açmak için sol
 menüden seçin ya da `Ctrl+K` ile adını yazın.
 
 ### 📦 Aktarım ve Montaj
@@ -121,6 +121,7 @@ menüden seçin ya da `Ctrl+K` ile adını yazın.
 | **Cıvata hesabı** | Cıvatalı bağlantının statik dayanımını ve emniyetini kontrol eder. | — |
 | **Hızlı tork hesabı** | Sıkma torkunu ve ön yükü hesaplar. | — |
 | **Kaynak dikişi hesabı** | Köşe kaynağını yönsel ve basitleştirilmiş yöntemle ön boyutlandırır. | — |
+| **Rulman ömrü** | Bilyalı ve makaralı rulmanlarda nominal ömrü ve güvenilirlik etkisini hesaplar. | — |
 | **Ağırlık hesabı** | Kesit ve malzemeden toplam ağırlığı verir. | — |
 | **Nesting · Sac maliyeti** | DXF/DWG parçalarını levhalara yerleştirir; fire, maliyet, DXF, Excel ve PDF çıktısı verir. | — |
 | **Akıllı parça bölme** | Levhaya sığmayan flanş ve halkaları delikleri koruyarak segmentlere böler. | — |
@@ -580,6 +581,9 @@ olarak kaydedilir. Sonuçlar ön boyutlandırma içindir.
 - **Hızlı tork:** Çap, sınıf, diş tipi ve bağlantı koşullarını seçin; tork ve ön yükü okuyun.
 - **Kaynak dikişi:** Etkin boğaz ölçüsünü, dikiş boyunu, malzemeyi ve kuvvet
   bileşenlerini girin. İki yöntemin kullanım oranını ve sınır uyarılarını görün.
+- **Rulman ömrü:** Dinamik yük kapasitesini, radyal/eksenel yükleri, üreticinin
+  X/Y katsayılarını ve devri girin. Nominal ömrü ve seçilen güvenilirlikteki
+  ömrü okuyun.
 - **Ağırlık:** Malzeme, kesit, ölçü ve adedi girin.
 
 </details>

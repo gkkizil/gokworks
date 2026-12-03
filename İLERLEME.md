@@ -264,6 +264,20 @@ Test ortamı: Windows, `../gokworks/.venv`, `QT_QPA_PLATFORM=offscreen`,
   dayanımı, çekme sınırı, boğaz uyarıları, menü ve CSV doğrulandı.
 - Canlı SolidWorks doğrulaması: gerekmez.
 
+## Codex D4 · Rulman ömrü — bitti
+- Dal / PR: `agent/codex`.
+- Değişen dosyalar: `modules/bearing_life` hesap, arayüz ve testleri,
+  menü kaydı, Linux doğrulaması, README ve sürüm notları.
+- Hesaplar'daki sayfa ISO 281:2007 temel nominal ömrü milyon devir ve
+  saat olarak verir. Kullanıcının X/Y değerleriyle eşdeğer yük bulunur,
+  seçilen güvenilirliğe ait a1 çarpanı ayrıca gösterilir. Sonuç ve CSV
+  aISO'nun kapsam dışında olduğunu belirtir.
+- Uygulanan varsayılan: %90, a1 = 1. **Varsayılan, kullanıcı onayı
+  bekliyor.** Başlangıç yükleri NSK radyal örneğinden alınır.
+- Testler: 17 geçti. NSK 6208 radyal ve birleşik katalog örnekleri,
+  makaralı rulman üssü, P=0, n=0, güvenilirlik ve CSV denetlendi.
+- Canlı SolidWorks doğrulaması: gerekmez.
+
 ## S1 · Takım ve yedek adedi — bitti
 - Dal / PR: `agent/claude`
 - Plan: ortak hesap `shared/order_quantity.py` (`OrderQuantity`):

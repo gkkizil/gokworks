@@ -41,6 +41,7 @@ jobs:
           tests/test_workshop_bend_table.py
           modules/dfm_analyzer modules/weight modules/bolt modules/bolt_torque
           modules/iso_fits modules/tolerance_stack modules/k_factor modules/profile_cutting modules/weld
+          modules/bearing_life
       - name: Test narrow PDF source panels
         run: >-
           python -m pytest -ra --timeout=180
