@@ -10,12 +10,14 @@ import os
 import ezdxf
 from ezdxf.math import Matrix44
 from shapely.geometry import LineString
-from shapely import union_all
+from shapely import affinity, union_all
+from shapely.strtree import STRtree
 
-from modules.nesting.geometry import rings
+from modules.nesting.geometry import placed, rings
 from modules.nesting.validation import validate_result
 from modules.nesting.dxf_import import check_cancel, flatten_entity
 from modules.nesting.cutting import contour_plan
+from modules.nesting import cut_advice
 from modules.nesting.labels import LAYER as LABEL_LAYER, make_label
 from modules.nesting.marking import LAYER as MARKING_LAYER, label_strokes, placement_mark
 from modules.nesting.sparrow_files import filesystem_call
@@ -32,7 +34,9 @@ def _write_csv(path, headers, rows):
                            for v in row] for row in rows])
 
 
-def export_dxf(project, result, directory, *, separate=True, stop=None, labels=False):
+def export_dxf(project, result, directory, *, separate=True, stop=None, labels=False, advice_tabs=0):
+    if type(advice_tabs) is not int or not 0 <= advice_tabs <= cut_advice.MAX_TABS:
+        raise ValueError(f'Mikro bağlantı sayısı 0–{cut_advice.MAX_TABS} arasında bir tam sayı olmalı.')
     validate_result(project, result, stop=stop)
     directory = Path(directory)
     if directory.exists():
@@ -42,6 +46,7 @@ def export_dxf(project, result, directory, *, separate=True, stop=None, labels=F
     with tempfile.TemporaryDirectory(prefix='.gokworks-nest-', dir=directory.parent) as tmp:
         tmp = Path(tmp); documents = {}; outputs = []; cut_rows = []; mark_rows = []; marks = {}
         label_rows = []
+        missing_leads = missing_tabs = 0
         has_marking = any(part.has_marking for part in project.parts)
         keys = list(dict.fromkeys((p.sheet_id, p.sheet_number) for p in result.placements))
         for index, key in enumerate(keys, 1):
@@ -58,17 +63,27 @@ def export_dxf(project, result, directory, *, separate=True, stop=None, labels=F
                     doc.appids.new('GOKWORKS_MARK')
                 if labels:
                     doc.layers.new(LABEL_LAYER, dxfattribs={'color': 6, 'plot': 1})
+                if advice_tabs:
+                    for layer in cut_advice.LAYERS:
+                        doc.layers.new(layer, dxfattribs={'color': 4, 'plot': 0})
                 documents[document_key] = doc
             doc = documents[document_key]; model = doc.modelspace()
             for _,coords in rings(sheet.polygon):
                 model.add_lwpolyline([(x+offset,y) for x,y in coords[:-1]],
                                      close=True,dxfattribs={'layer':'SHEET_BOUNDARY'})
             entity_groups = {}; mark_number = 0
+            if advice_tabs:
+                stock_outline = affinity.translate(sheet.polygon, offset, 0)
+                placed_indices = {}
+                shapes = []
             for placement_index,placement in enumerate(result.placements):
                 if (placement.sheet_id,placement.sheet_number) != key:
                     continue
                 check_cancel(stop)
                 part = project.part(placement.part_id)
+                if advice_tabs:
+                    placed_indices[placement_index] = len(shapes)
+                    shapes.append(affinity.translate(placed(part, placement), offset, 0))
                 transform = Matrix44.chain(Matrix44.z_rotate(math.radians(placement.angle)),
                                            Matrix44.translate(placement.x+offset, placement.y, 0))
                 if part.original_dxf:
@@ -124,6 +139,8 @@ def export_dxf(project, result, directory, *, separate=True, stop=None, labels=F
                                                  dxfattribs={'layer': LABEL_LAYER})
                     label_rows.append((index, label.code, label.instance, label.material,
                                        label.thickness, label.project, status))
+            if advice_tabs:
+                obstacles = STRtree(shapes)
             for contour in contour_plan(project,result,key,stop=stop):
                 check_cancel(stop)
                 placement=result.placements[contour.placement_index]
@@ -143,6 +160,19 @@ def export_dxf(project, result, directory, *, separate=True, stop=None, labels=F
                     entity.set_xdata('GOKWORKS_NEST',[(1071,index),(1071,contour.sequence)])
                 cut_rows.append((index,contour.sequence,part.code,placement.instance,
                                  'İç kontur' if contour.inner else 'Dış kontur',layer))
+                if advice_tabs:
+                    ring = cut_advice.contour_ring(contour.coordinates, offset)
+                    lead = cut_advice.lead_line(ring, contour.inner, entities, stock_outline, obstacles,
+                                                placed_indices[contour.placement_index], max(.001, part.geometry_error))
+                    if lead is None:
+                        missing_leads += 1
+                    else:
+                        model.add_line(lead.coords[0], lead.coords[-1], dxfattribs={'layer': cut_advice.LEAD_LAYER})
+                    if not contour.inner:
+                        tabs = cut_advice.microjoints(ring, advice_tabs, lead)
+                        missing_tabs += advice_tabs-len(tabs)
+                        for tab in tabs:
+                            model.add_lwpolyline(list(tab.coords), dxfattribs={'layer': cut_advice.TAB_LAYER})
         for index, doc in enumerate(documents.values(), 1):
             check_cancel(stop)
             filename = f'Levha-{index:03d}.dxf' if separate else 'Tum-levhalar.dxf'
@@ -163,6 +193,12 @@ def export_dxf(project, result, directory, *, separate=True, stop=None, labels=F
         if labels:
             marking_notes += ('ETIKET markalama katmanıdır. CAM içindeki markalama işlemine eşleyin.\n'
                               'ETIKETLER.csv yazılan ve yer bulunamadığı için atlanan etiketleri listeler.\n')
+        if advice_tabs:
+            marking_notes += (
+                'GIRIS_ONERI ve MIKRO_BAGLANTI_ONERI katmanları grafik öneridir. CAM içinde kesim '
+                'ayarlarına dönüştürün ve doğrulayın. Nominal konturlar eksiksiz yazıldı.\n'
+                f'Giriş önerisi verilemeyen kontur: {missing_leads}. '
+                f'Yerleştirilemeyen mikro bağlantı önerisi: {missing_tabs}.\n')
         (tmp/'KESIM-NOTLARI.txt').write_text(
             'GOKWORKS · NOMİNAL BİTMİŞ PARÇA KONTURLARI · birim mm\n'
             'PART_OUTER/PART_INNER kesim geometrisidir. SHEET_BOUNDARY, PART_LABELS ve PART_REFERENCE operatör bilgisidir.\n'

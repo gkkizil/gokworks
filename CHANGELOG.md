@@ -22,6 +22,7 @@ Kaynak: `7793f30` sonrası `main`.
 - Aynı klasöre yeniden DXF/DWG aktarımında değişen, yeni ve aynı kalan dosyalar günlüğe yazılır.
 - Nesting parça etiketleri DXF markalama katmanı veya isteğe bağlı QR kodlu
   3 × 8 A4 PDF olarak alınabilir.
+- Nesting DXF çıktısında isteğe bağlı giriş çizgisi ve mikro bağlantı önerileri.
 - Büküm sayısı aktarım listesine yazılır; Nesting'de **büküm** ve **abkant
   kurulum** fiyatı (canlı SolidWorks doğrulaması gerekli).
 - Kesim onayı levha ve artık stok hareketlerini deftere kaydeder. Hareketler

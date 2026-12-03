@@ -11,7 +11,7 @@ from PySide6.QtCore import Qt, QTimer, QEvent, QItemSelectionModel, QSignalBlock
 from PySide6.QtWidgets import (QWidget, QHBoxLayout, QVBoxLayout, QBoxLayout, QTabBar, QSplitter,
     QTableView, QLineEdit, QFileDialog, QDialog, QMenu,
     QAbstractItemView, QDialogButtonBox, QCheckBox, QApplication, QToolBar, QToolButton,
-    QSizePolicy, QTreeView, QStatusBar, QTabWidget, QFrame, QMessageBox)
+    QSizePolicy, QTreeView, QStatusBar, QTabWidget, QFrame, QMessageBox, QInputDialog)
 
 from gui_qt.components import BasePage, card, label, button, scroll, configure_view, show_details, ValueForm, ElidedLabel
 from gui_qt.icons import icon
@@ -287,6 +287,7 @@ class NestingPage(BasePage):
         export_menu = QMenu(self)
         self.dxf_button = export_menu.addAction('Plakaları DXF olarak kaydet…',self.export_dxf)
         export_menu.addAction('Etiketli plaka DXF’i…', lambda: self.export_dxf(labels=True))
+        export_menu.addAction('Kesim önerili plaka DXF’i…', self.export_cut_advice)
         self.excel_button = export_menu.addAction('Excel raporu…',lambda:self.export_report('excel'))
         self.pdf_button = export_menu.addAction('PDF raporu…',lambda:self.export_report('pdf'))
         labels_menu = export_menu.addMenu('Parça etiketleri PDF')
@@ -1766,14 +1767,25 @@ class NestingPage(BasePage):
 
         self.jobs.start(self, operation)
 
-    def export_dxf(self, *, labels=False):
+    def export_cut_advice(self):
+        if not self.can_export():
+            return
+        from modules.nesting.cut_advice import DEFAULT_TABS, MAX_TABS
+
+        count, accepted = QInputDialog.getInt(self, 'DXF kesim önerileri',
+                                             'Dış kontur başına mikro bağlantı adedi',
+                                             DEFAULT_TABS, 1, MAX_TABS)
+        if accepted:
+            self.export_dxf(advice_tabs=count)
+
+    def export_dxf(self, *, labels=False, advice_tabs=0):
         if not self.can_export(): return
         folder = QFileDialog.getExistingDirectory(self,'DXF çıktısının kaydedileceği ana klasör')
         if not folder: return
         target = Path(folder)/('GOKWORKS-Nesting-'+uid()[:8]); project,result = deepcopy(self.project),deepcopy(self.result)
         def operation(sink,stop):
             from modules.nesting.dxf_export import export_dxf
-            paths = export_dxf(project, result, target, stop=stop, labels=labels)
+            paths = export_dxf(project, result, target, stop=stop, labels=labels, advice_tabs=advice_tabs)
             report = ' · Etiket durumları ETIKETLER.csv dosyasında.' if labels else ''
             sink.put(('nest_message', f'{len(paths)} levha DXF olarak kaydedildi: {target}{report}'))
         self.jobs.start(self,operation)

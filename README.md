@@ -393,6 +393,10 @@ değildir; CAM hazırlığında kontrol edin.
   proje adını `ETIKET` markalama katmanına yazar. Sığmayan etiketler
   `ETIKETLER.csv` dosyasında görünür. **Parça etiketleri PDF → A4 etiketler…**
   aynı bilgileri 3 sütun × 8 satır olarak basar. QR kodu için ayrı komut vardır.
+- **Kesim önerili plaka DXF’i…** düz kenara giriş çizgisi ve seçilen sayıda
+  mikro bağlantı işareti ekler. Öneri katmanları `GIRIS_ONERI` ve
+  `MIKRO_BAGLANTI_ONERI` adını taşır. Kesim konturları açık boşluk olmadan
+  yazılır. Önerileri CAM'de kontrol edip uygulayın.
 
 </details>
 

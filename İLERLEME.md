@@ -294,6 +294,24 @@ Test ortamı: Windows, `../gokworks/.venv`, `QT_QPA_PLATFORM=offscreen`,
   eşdeğer K karşılaştırması doğrulandı.
 - Canlı SolidWorks doğrulaması: gerekmez.
 
+## Codex D2 · DXF giriş ve mikro bağlantı önerileri — bitti
+- Dal / PR: `agent/codex`.
+- Değişen dosyalar: Nesting `cut_advice.py`, DXF giriş/çıkış, arayüz,
+  geri içe aktarma testleri, README ve sürüm notları.
+- **Kesim önerili plaka DXF’i…** düz kenarın hurda tarafından giriş
+  çizgisi ve dış konturda seçilen sayıda mikro bağlantı önerisi üretir.
+  Düz kenarı olmayan konturda giriş atlanır. Uygun yer bulunamayan
+  öneri sayısı kesim notlarında görünür.
+- `GIRIS_ONERI` ile `MIKRO_BAGLANTI_ONERI` ayrı katmanlardadır.
+  Nominal kontur ve özgün DXF eğrileri eksiksiz yazılır. Geri içe
+  aktarmada iki öneri katmanı kesim geometrisine katılmaz.
+- Uygulanan varsayılan: standart DXF'te kapalı. Öneri komutunun başlangıcı
+  dış kontur başına 3 adaydır. İşaretlenen boşluk 1 mm'dir. CAM uygulamayı
+  ve süreç parametrelerini belirler.
+- Testler: 39 geçti. Dışta dış yaklaşım, delikte iç yaklaşım, düz kenar,
+  dairede giriş atlaması ve değişmeyen geri içe aktarım doğrulandı.
+- Canlı SolidWorks doğrulaması: gerekmez.
+
 ## S1 · Takım ve yedek adedi — bitti
 - Dal / PR: `agent/claude`
 - Plan: ortak hesap `shared/order_quantity.py` (`OrderQuantity`):
