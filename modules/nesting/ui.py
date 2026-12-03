@@ -846,7 +846,8 @@ class NestingPage(BasePage):
         self.advanced_button.toggled.connect(advanced); advanced(False)
         layout.addWidget(f)
         self.cost_form = c = ValueForm(Values(), '')
-        for key, title in [('cut_price_m','Kesim · TL/m'),('piercing_price','Piercing · TL/kontur'),('setup','Tezgâh hazırlık · TL'),
+        for key, title in [('cut_price_m','Kesim · TL/m'),('piercing_price','Piercing · TL/kontur'),
+                           ('bend_price','Büküm · TL/büküm'),('bend_setup','Abkant kurulumu · TL/parça türü'),('setup','Tezgâh hazırlık · TL'),
                            ('fixed','Sabit gider · TL'),('profit_percent','Kâr · %'),('vat_percent','KDV · %')]: c.text(key,title,0)
         self.price_table_button = button('Kalınlığa göre kesim fiyatları…', self.edit_price_table)
         self.price_table_button.setToolTip('Malzeme ve kalınlığa göre TL/m, TL/delme ve kesim hızı. Satırı olmayan parça yukarıdaki tek fiyatı kullanır.')
@@ -1182,6 +1183,7 @@ class NestingPage(BasePage):
             f.text('quantity','Adet',item.ordered_from); self.material_field(f,item.material)
             if not self.project.order.is_default:
                 f.form.addRow(label(f'Toplam: {item.quantity} adet ({self.project.order.describe()}).','muted'))
+            f.text('bend_count','Büküm sayısı · boşsa bilinmiyor','' if item.bend_count is None else item.bend_count)
             f.text('thickness','Kalınlık · mm',item.thickness); f.check('grain_locked','Bu parçada hadde yönünü koru',item.grain_locked)
             f.form.addRow(label(f'Net ağırlık {fmt(mass(item.area,item.thickness,self.project.material(item.material).density))} kg/adet\n'
                                 f'Net alan {fmt(item.area)} mm² · X {fmt(bounds[2]-bounds[0])} × Y {fmt(bounds[3]-bounds[1])} mm\n'
@@ -1193,7 +1195,9 @@ class NestingPage(BasePage):
             if not code: raise ValueError('Parça kodu boş olamaz.')
             return self.project.ordered(replace(item,code=code,description=f.value('description'),
                            material=self.material_value(f),thickness=number(f.value('thickness'),'Kalınlık',positive=True),grain_locked=f.value('grain_locked')),
+            bends = f.value('bend_count').strip()
                            f.value('quantity'))
+                           bend_count=integer(bends,'Büküm sayısı',minimum=0) if bends else None,
         dialog = Editor(self,'Parça özellikleri',build,parse)
         try:
             if dialog.exec() == QDialog.Accepted:
@@ -1372,7 +1376,8 @@ class NestingPage(BasePage):
         if entry is None:
             from .transfer_import import listed_values
             from gui_qt.material_map import load as material_map
-            listed, notes = listed_values(files, self.project, material_map(self.settings))
+            listed, notes, bends = listed_values(files, self.project, material_map(self.settings))
+            self.pending_bends = {**getattr(self,'pending_bends',{}), **bends}
             if listed:
                 notes.insert(0, f'{len(listed)} dosyanın kalınlık, adet ve malzemesi aktarım listesinden (GOKWORKS-aktarim.json) alındı.')
             detail = ' '.join(filter(None, (detail, *notes)))
@@ -1741,6 +1746,9 @@ class NestingPage(BasePage):
                         entry['part_ids'] = [p.id for p in value['parts']]
                         entry.pop('contour_review',None)
                     imports_changed = True
+                        bends = getattr(self,'pending_bends',{}).get(entry['source'])
+                        if bends is not None:
+                            value['parts'] = [replace(p,bend_count=bends) for p in value['parts']]
             elif kind == 'nest_import_done':
                 self.progress_timer.stop(); self.pending_progress = None
                 self.refresh()

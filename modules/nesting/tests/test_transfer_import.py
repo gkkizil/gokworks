@@ -33,7 +33,7 @@ def export(root):
 
 def test_list_values_come_first_and_a_changed_file_is_flagged(tmp_path):
     good, changed, plain = export(tmp_path/'cikti')
-    values, warnings = listed_values([str(good), str(changed), str(plain)], new_project())
+    values, warnings, _ = listed_values([str(good), str(changed), str(plain)], new_project())
     # The list says 9 (sets/spares applied after the name was written), and maps the material.
     assert values == {str(good): dict(thickness=1.5, quantity=9, material='AISI 304')}
     assert len(warnings) == 1 and 'KAPAK' in warnings[0] and 'SHA-256' in warnings[0]
@@ -42,7 +42,7 @@ def test_list_values_come_first_and_a_changed_file_is_flagged(tmp_path):
 def test_unknown_material_is_reported_and_left_to_the_default(tmp_path):
     good, _, _ = export(tmp_path/'cikti')
     project = new_project(); project.materials = [m for m in project.materials if m.id != 'AISI 304']
-    values, warnings = listed_values([str(good)], project)
+    values, warnings, _ = listed_values([str(good)], project)
     assert 'material' not in values[str(good)] and "Paslanmaz Sac" in warnings[0]
 
 

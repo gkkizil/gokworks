@@ -1022,6 +1022,7 @@ def export_selection(items, source, output, formats, events, stop=None, *, overw
                     catalog_material=str(map_name(item.get('material') or '', material_map) or ''),
                     format=Path(result['path']).suffix.lower().lstrip('.'), thickness_mm=item['thickness_mm'],
                     quantity=item.get('order_quantity', item['quantity']), assembly_quantity=item['quantity'],
+                    bend_count=item.get('bend_count') if type(item.get('bend_count')) is int else None,
                     sha256=sha256(result['path'])))
             except (OSError, ValueError, KeyError) as error:
                 summary['warnings'].append(f'Aktarım listesine eklenemedi: {result["path"]} ({error})')

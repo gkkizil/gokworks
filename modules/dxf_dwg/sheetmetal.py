@@ -28,6 +28,22 @@ def identity(source, configuration, body):
     return sha256(repr((*key(source, configuration), body)).encode('utf-8')).hexdigest()
 
 
+def bend_count(flat_pattern, limit=10000):
+    """Bends of a body: UiBend sub-features of its Flat-Pattern (M3); None when unreadable.
+
+    Canlı SolidWorks doğrulaması gerekli: UiBend listesi sahte nesnelerle test edildi.
+    """
+    try:
+        count, feature = 0, call(flat_pattern, 'GetFirstSubFeature')
+        while feature is not None and count < limit:
+            if call(feature, 'GetTypeName2') == 'UiBend':
+                count += 1
+            feature = call(feature, 'GetNextSubFeature')
+        return count
+    except Exception:
+        return None
+
+
 class Session(ReadSession):
     def active_configuration(self,model):
         try:return str(get(get(get(model,'ConfigurationManager'),'ActiveConfiguration'),'Name'))
@@ -451,6 +467,7 @@ class Session(ReadSession):
                         raise ApiError('Flat-Pattern bulunamadı.' if not patterns else 'Bir gövdeye birden fazla Flat-Pattern bağlı; seçim belirsiz.')
                     row['flat_pattern'] = str(get(patterns[0], 'Name'))
                     row['flat_ref'] = self.persistent_ref(model, patterns[0])
+                    row['bend_count'] = bend_count(patterns[0])
                     if not row['flat_ref']:
                         raise ApiError('Flat-Pattern kalıcı kimliği okunamadı.')
                     if rebuilt is not False:

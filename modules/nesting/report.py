@@ -18,7 +18,8 @@ def summary_rows(project, result, totals):
             ('Alan verimi %', totals['efficiency']), ('Malzeme maliyeti TL', totals['material_cost']),
             ('Net malzeme karşılığı TL', totals['net_material_value']), ('Fire malzeme karşılığı TL', totals['waste_material_value']),
             ('Kesim uzunluğu m (nominal kontur)', totals['cut_length_m']), ('Kontur / piercing adedi', totals['piercing_count']),
-            ('Kesim TL', totals['cut_cost']), ('Piercing TL', totals['piercing_cost']), ('Hazırlık TL', totals['setup']),
+            ('Kesim TL', totals['cut_cost']), ('Piercing TL', totals['piercing_cost']),
+            ('Büküm TL', totals.get('bend_cost', 0)), ('Hazırlık TL', totals['setup']),
             ('Sabit gider TL', totals['fixed']), ('Kâr TL', totals['profit']), ('KDV TL', totals['vat']), ('Genel toplam TL', totals['total']),
             ('Kenar payı mm', project.options.margin), ('Bitmiş parça aralığı mm', project.options.gap), ('Kerf mm', project.options.kerf),
             ('Kerf açıklaması', 'Nominal kontur; CAM kesim yolu telafisi uygulanmadı. Mesafe max(aralık, kerf) + eğri hata payları.'),
@@ -28,6 +29,8 @@ def summary_rows(project, result, totals):
             ('Kalıntılar', 'Yerleşen parçalar dışındaki alan fire/kalan alanıdır. Deliklere yerleşen parçalar net alana dahildir; hurda kredisi düşülmedi.'),
             ('Süre tahmini', time_note(totals)),
             *fallback_rows(totals),
+            *([('Büküm sayısı bilinmeyen parçalar', ', '.join(totals['bend_unknown']) + ' · büküm bedeli eklenmedi.')]
+              if totals.get('bend_unknown') else []),
             ('Hadde yönü', '0°/180° ile sınırlı' if project.options.grain_locked else 'Parça bazlı / serbest'),
             ('Kesim sırası', 'Önce iç içe küçük konturlar; DXF yanındaki KESIM-SIRASI.csv CAM içinde uygulanmalıdır.')]
 
@@ -58,7 +61,7 @@ SHEET_COLUMNS = [('Plaka','plate'),('Sac adı','name'),('En mm','width'),('Boy m
                  ('Fire kg','waste_weight'),('Verim %','efficiency'),('Malzeme TL','material_cost'),('Fiyat modeli','pricing'),('Birim fiyat','price'),
                  ('Tahmini kesim süresi dk','cut_minutes')]
 # M2: per part type; every column (unit price excepted) sums to the project figures.
-PRICE_SUMMARY = [('Malzeme TL','allocation'),('Kesim TL','cut_cost'),('Delme TL','piercing_cost'),
+PRICE_SUMMARY = [('Malzeme TL','allocation'),('Kesim TL','cut_cost'),('Delme TL','piercing_cost'),('Büküm TL','bend_cost'),
                  ('Hazırlık ve sabit gider payı TL','setup_share'),('Ara toplam TL','subtotal'),('Kâr TL','profit_share'),
                  ('KDV TL','vat_share'),('Toplam TL','total'),('Birim fiyat TL','unit_price')]
 PRICE_COLUMNS = [('Malzeme','material'),('Kalınlık mm','thickness'),('Fiyat kaynağı','source'),('Parçalar','parts'),
