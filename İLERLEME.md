@@ -208,6 +208,18 @@ Test ortamı: Windows, `../gokworks/.venv`, `QT_QPA_PLATFORM=offscreen`,
 - Uygulanan varsayılanlar: örnekte boş Nesting projesi kullanılıyor.
 - Canlı SolidWorks doğrulaması: örnek akış C3 listesiyle canlı denenebilir.
 
+## Codex C2 · Sürüm notları — bitti
+- Dal / PR: `agent/codex`.
+- Değişen dosyalar: `CHANGELOG.md`, `gui_qt/about.py`, Windows
+  paketleme betiği ve Hakkında/paketleme testleri.
+- Türkçe notlar 1.0, 1.1 ve yayımlanmamış değişiklikleri kapsar.
+  **Hakkında → Bu sürümde yenilikler** aynı dosyayı kaydırılabilir,
+  salt okunur bir pencerede açar. Windows paketine dosya eklenir.
+- Testler: Hakkında, hata raporu ve paket verisi testlerinde 11 geçti.
+  Üç bölümün pencerede açıldığı doğrulandı.
+- Uygulanan varsayılanlar: notlar çevrimdışı açılır.
+- Canlı SolidWorks doğrulaması: gerekmez.
+
 ## S1 · Takım ve yedek adedi — bitti
 - Dal / PR: `agent/claude`
 - Plan: ortak hesap `shared/order_quantity.py` (`OrderQuantity`):

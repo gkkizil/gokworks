@@ -142,6 +142,7 @@ def main():
             '--exclude-module', 'customtkinter', '--exclude-module', 'PySide6.QtQml',
             '--exclude-module', 'PySide6.QtQuick', '--exclude-module', 'PySide6.QtWebEngineCore',
             '--add-data', f'{info};build',
+            '--add-data', f'{ROOT / "CHANGELOG.md"};.',
             '--add-binary', f'{libredwg / "dwg2dxf.exe"};tools/libredwg',
             '--add-binary', f'{libredwg / "libredwg-0.dll"};tools/libredwg',
             '--add-binary', f'{finite_solver};tools/packingsolver',
