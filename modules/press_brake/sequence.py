@@ -8,7 +8,7 @@ suggestion only reorders the steps; the user can change it afterwards. No Qt.
 """
 
 from dataclasses import dataclass
-from itertools import permutations, islice
+from itertools import permutations
 
 from modules.cad_converter.models import checkpoint
 
@@ -40,7 +40,10 @@ def _descendants(plan):
 def score(plan, order):
     """Lower is better: tool changes, re-orientations, inner bends bent before their outer flanges."""
     steps = {step.bend: step for step in plan.steps}
-    outer = _descendants(plan)
+    return _score(steps, _descendants(plan), order)
+
+
+def _score(steps, outer, order):
     value, done, previous = 0., set(), None
     for bend in order:
         step = steps[bend]
@@ -55,26 +58,54 @@ def score(plan, order):
     return value
 
 
+def _single_moves(order):
+    for index, bend in enumerate(order):
+        remaining = order[:index] + order[index+1:]
+        for target in range(len(order)):
+            if target != index:
+                yield remaining[:target] + (bend,) + remaining[target:]
+
+
+def _local_candidates(plan, current, stop=None):
+    steps = {step.bend: step for step in plan.steps}
+    outer = _descendants(plan)
+    checkpoint(stop)
+    best = Candidate(current, _score(steps, outer, current))
+    candidates = {current: best}
+    while len(candidates) < MAX_ORDERS:
+        next_best = best
+        for order in _single_moves(best.order):
+            if order in candidates:
+                continue
+            checkpoint(stop)
+            candidate = Candidate(order, _score(steps, outer, order))
+            candidates[order] = candidate
+            if (candidate.score, candidate.order) < (next_best.score, next_best.order):
+                next_best = candidate
+            if len(candidates) == MAX_ORDERS:
+                break
+        if next_best.score >= best.score:
+            break
+        best = next_best
+    return list(candidates.values())
+
+
 def orders(plan):
-    bends = [step.bend for step in plan.steps]
-    if len(bends) <= MAX_EXHAUSTIVE:
-        return list(permutations(bends))
-    # Larger parts: the current order and its single moves, never a factorial explosion.
-    result = {tuple(bends)}
-    for i in range(len(bends)):
-        for j in range(len(bends)):
-            if i != j:
-                moved = bends[:i]+bends[i+1:]
-                moved.insert(j, bends[i]); result.add(tuple(moved))
-    return list(islice(result, MAX_ORDERS))
+    current = tuple(step.bend for step in plan.steps)
+    if len(current) <= MAX_EXHAUSTIVE:
+        return list(permutations(current))
+    return [candidate.order for candidate in _local_candidates(plan, current)]
 
 
 def screen(plan, stop=None):
-    ranked = []
-    for order in orders(plan):
-        checkpoint(stop)
-        ranked.append(Candidate(order, score(plan, order)))
     current = tuple(step.bend for step in plan.steps)
+    if len(current) <= MAX_EXHAUSTIVE:
+        ranked = []
+        for order in permutations(current):
+            checkpoint(stop)
+            ranked.append(Candidate(order, score(plan, order)))
+    else:
+        ranked = _local_candidates(plan, current, stop)
     # Ties keep the user's current order first, then a stable text order.
     ranked.sort(key=lambda c: (c.score, c.order != current, c.order))
     return ranked

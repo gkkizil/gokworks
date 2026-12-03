@@ -179,6 +179,22 @@ Test ortamı: Windows, `../gokworks/.venv`, `QT_QPA_PLATFORM=offscreen`,
 - Uygulanan varsayılanlar: yeni kullanıcı seçeneği eklenmedi.
 - Canlı SolidWorks doğrulaması: gerekmez.
 
+## Codex B6 · Büküm sırası ve eski teknik resim PDF'i — bitti
+- Dal / PR: `agent/codex`.
+- Değişen dosyalar: Abkant `sequence.py`, BOM `drawing_set.py` ve iki
+  modülün ilgili testleri.
+- Sekiz ve üzeri bükümde tek taşıma adayları her iyileşen sıranın çevresinde
+  yeniden aranır. En fazla 5040 farklı sıra puanlanır. Yedi ve altı büküm
+  tam taranır. Katı hareket kontrolü en iyi üç adayı kullanmayı sürdürür.
+- Teknik resim seti kapağında, aynı adlı teknik resimden önce kaydedilen PDF
+  için “PDF eski” görünür. Teknik resim model klasörlerinden veya PDF'nin
+  bulunduğu klasörden aranır. Eşit tarihli PDF'ye uyarı yazılmaz.
+- Testler: Abkant sıra, BOM seti ve montajdan resim bulma testlerinde 15
+  geçti. Dokuz bükümde tek taşıma grubundaki en iyi skordan daha düşük
+  skor bulundu. Eski, eşit tarihli ve teknik resmi bulunamayan PDF'ler sınandı.
+- Uygulanan varsayılanlar: yeni kullanıcı seçeneği eklenmedi.
+- Canlı SolidWorks doğrulaması: hesap ve kapak için gerekmez.
+
 ## S1 · Takım ve yedek adedi — bitti
 - Dal / PR: `agent/claude`
 - Plan: ortak hesap `shared/order_quantity.py` (`OrderQuantity`):
