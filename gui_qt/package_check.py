@@ -352,11 +352,12 @@ def check(output):
         assert sketch.isVisible() and not workbench.workspace.isVisible()
         assert not w.property_dock.isVisible() and QApplication.activeModalWidget() is None
         commands = sketch.findChildren(QToolButton)
-        assert len(commands)==11 and not workbench.work_tabs.tabIcon(1).isNull()
+        assert len(commands)==13 and not workbench.work_tabs.tabIcon(1).isNull()
         assert all(control.isVisible() and control.text() and not control.icon().isNull()
                    and sketch.rect().contains(control.mapTo(sketch,control.rect().bottomRight()))
                    for control in commands)
         sketch.ortho.click()
+        sketch.tool_buttons['line'].click()
         sketch.accept_point(0.,0.)
         sketch.view.pointClicked.emit(80.,9.,False)
         assert sketch.entities[-1].end==(80.,0.)
@@ -368,6 +369,12 @@ def check(output):
         sketch.accept_point(0.,0.)
         sketch.tool_buttons['circle'].click()
         sketch.accept_point(30.,20.)
+        sketch.tool_buttons['select'].click()
+        sketch.selection.select(range(len(sketch.entities)))
+        sketch.x.setValue(8.)
+        sketch.y.setValue(6.)
+        sketch.coordinate_button.click()
+        assert sketch.entities[-1].center==(38.,26.)
         from modules.nesting.sketch import save_sketch_dxf
         drawing_dxf = save_sketch_dxf(sketch.entities,Path(folder)/'Drawing.dxf')
         assert len(ezdxf.readfile(drawing_dxf).modelspace().query('ARC CIRCLE'))==2
@@ -541,7 +548,7 @@ def check(output):
                       'irregular remnant / DXF intake, void-aware stock, true area and boundary export',
                       'confirmed cut inventory / atomic stock consumption and recovered material for the next job',
                       'nesting shared parts-and-layout workspace / document plate tabs',
-                      'nesting manual placement / drawing tab / Ortho / analytic DXF and transfer',
+                      'nesting manual placement / drawing edit and Ortho / analytic DXF and transfer',
                       'live press-brake tooling profiles and dimensions',
                       'press-brake workbench / native 2 mm holed L / 120 inside to 60 turn / three phases / operator PDF / no live COM',
                       'quick bolt torque / 51.96 Nm / 25.98 kN / clipboard',

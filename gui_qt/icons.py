@@ -185,6 +185,14 @@ def icon(name, color=ICON_NEUTRAL):
     elif name == 'sketch_ortho':
         painter.drawPolyline([QPointF(10,7), QPointF(10,38), QPointF(41,38)])
         painter.drawRect(10,27,11,11)
+    elif name == 'sketch_select':
+        painter.drawPolygon([QPointF(10,6), QPointF(36,26), QPointF(23,28), QPointF(17,41)])
+    elif name == 'sketch_delete':
+        painter.drawPolyline([QPointF(13,14), QPointF(16,40), QPointF(32,40), QPointF(35,14)])
+        painter.drawLine(8,14,40,14)
+        painter.drawLine(19,8,29,8)
+        painter.drawLine(21,21,21,34)
+        painter.drawLine(27,21,27,34)
     elif name == 'sketch_fit':
         painter.drawRect(16,16,16,16)
         for x,y,dx,dy in ((6,6,1,1),(42,6,-1,1),(6,42,1,-1),(42,42,-1,-1)):
