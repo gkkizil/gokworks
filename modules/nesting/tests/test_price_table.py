@@ -143,7 +143,7 @@ def test_part_columns_add_up_to_the_project_to_the_kurus():
         assert money(x['unit_price']) == money(Decimal(str(x['total']))/x['quantity'])
 
 
-def test_reports_carry_the_price_columns(tmp_path):
+def test_reports_carry_the_price_columns(tmp_path, qapp):   # the Excel sheet picture draws text with Qt
     from openpyxl import load_workbook
     from modules.nesting.report import export_excel
     p, r = project()
