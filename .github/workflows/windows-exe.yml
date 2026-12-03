@@ -241,7 +241,6 @@ jobs:
             windows-previous-failure.log
             dist/windows-smoke*.json
             dist/windows-smoke*.png
-            dist/SHA256.txt
             dist/OKU.txt
             windows-tests.xml
             windows-tests.log

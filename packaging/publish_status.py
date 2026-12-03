@@ -1,6 +1,5 @@
 """Publish build results only to the source branch; never cross-write main."""
 
-import hashlib
 import json
 import os
 from pathlib import Path
@@ -29,7 +28,7 @@ def release_block(report):
             +instructions+'Windows 10/11 x64; Python kurulumu gerekmez.\n\n'+
             f'Uygulama kodu: `{report.get("source_commit", report["commit"])[:7]}` · '
             f'[Derleme kaydı]({report["run_url"]}) · '
-            '[Paket bilgisi ve SHA256](packaging/latest-windows.json)\n'
+            '[Paket bilgisi](packaging/latest-windows.json)\n'
             + package_facts(report) +
             f'{RELEASE_END}')
 
@@ -54,13 +53,9 @@ def package_facts(report):
     if report.get('validation_profile'):
         profile = report['validation_profile']
         lines.append('EXE doğrulaması: ' + VALIDATION_TITLES.get(profile, profile))
-    if report.get('sha256'):
-        lines.append(f'SHA256: `{report["sha256"]}`')
     if not lines:
         return ''
-    sha = [line for line in lines if line.startswith('SHA256')]
-    facts = ' · '.join(line for line in lines if not line.startswith('SHA256'))
-    return ('\n' + facts + '\n' + ''.join('\n' + line + '\n' for line in sha)
+    return ('\n' + ' · '.join(lines) + '\n'
             + '\nEXE, yukarıdaki uygulama kodundan derlenmiştir; kaynak koddaki daha yeni değişiklikleri içermez. '
               'Yeni EXE yalnız derlemesi ve açılış kontrolü başarılı olunca bu bağlantının yerini alır.\n')
 
@@ -81,8 +76,8 @@ def publish(report):
             if report['status'] == 'success':
                 if not report.get('download_url') or report.get('smoke', {}).get('status') != 'passed':
                     raise RuntimeError('Başarılı paket için indirme bağlantısı ve açılış kontrolü gerekli.')
-                if not report.get('sha256') or not report.get('source_commit') or not report.get('validation_profile'):
-                    raise RuntimeError('Başarılı paket kaydı SHA256, kaynak revizyonu ve doğrulama profili içermeli.')
+                if not report.get('source_commit') or not report.get('validation_profile'):
+                    raise RuntimeError('Başarılı paket kaydı kaynak revizyonu ve doğrulama profili içermeli.')
                 readme = git('show', f'{parent}:README.md')
                 pattern = re.escape(RELEASE_START)+r'.*?'+re.escape(RELEASE_END)
                 readme, count = re.subn(pattern, lambda match: release_block(report), readme, flags=re.S)
@@ -150,7 +145,7 @@ def main():
     exe = Path('dist/GOKWORKS.exe')
     if not exe.exists():exe = Path('dist/GOKWORKS/GOKWORKS.exe')
     if exe.exists():
-        report.update(bytes=exe.stat().st_size, sha256=hashlib.sha256(exe.read_bytes()).hexdigest())
+        report['bytes'] = exe.stat().st_size
     smoke = Path('dist/windows-smoke.json')
     if smoke.exists():
         report['smoke'] = json.loads(smoke.read_text(encoding='utf-8'))

@@ -222,8 +222,6 @@ def main():
         native=json.loads(request.with_name('result.json').read_text(encoding='utf-8'))
         if native.get('ok') is not True or len(native.get('placements',[]))!=2:
             raise RuntimeError('Paketlenmiş Sparrow yerleşim kontrolü başarısız.')
-    digest = hashlib.sha256(exe.read_bytes()).hexdigest()
-    (ROOT/'dist/SHA256.txt').write_text(f'{digest}  {exe.relative_to(ROOT/"dist").as_posix()}\n', encoding='utf-8')
     (ROOT/'dist/OKU.txt').write_text(
         'GOKWORKS · Windows 10/11 x64\n\n'+
         ('GOKWORKS klasöründeki GOKWORKS.exe dosyasını _internal ile birlikte taşıyın.\n' if options.onedir else
@@ -252,9 +250,9 @@ def main():
         (f'**GOKWORKS Sürüm {version}**\n\n' if version else '') +
         'Windows 10/11 x64 · Tek dosya GOKWORKS.exe. Yanında klasör veya Python kurulumu gerekmez.\n\n'
         'Uygulama ve geliştirici bilgileri Hakkında ekranındadır. CAD işlemleri kurulu ve açık SolidWorks gerektirir.\n\n'
-        + validation_note + f'SHA256: `{digest}`\n\nDerlenen commit: `{os.environ.get("GITHUB_SHA", "yerel derleme")}`'
+        + validation_note + f'Derlenen commit: `{os.environ.get("GITHUB_SHA", "yerel derleme")}`'
         + (f'\n\nUygulama kodu: `{request["source_commit"]}`' if request.get('source_commit') else '') + '\n', encoding='utf-8')
-    print(json.dumps({'exe': str(exe), 'bytes': exe.stat().st_size, 'sha256': digest, 'smoke': reports}))
+    print(json.dumps({'exe': str(exe), 'bytes': exe.stat().st_size, 'smoke': reports}))
 
 
 if __name__ == '__main__':
