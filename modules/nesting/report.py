@@ -2,7 +2,7 @@
 
 from io import BytesIO
 
-from modules.tolerance_stack.storage import atomic_write
+from shared.files import atomic_write
 from modules.nesting.accounting import calculate, money
 from modules.nesting.dxf_import import check_cancel
 from modules.nesting.render import sheet_png, draw_sheet
@@ -38,6 +38,9 @@ def summary_rows(project, result, totals):
 def time_note(totals):
     """Cutting-time estimate from the price table speeds (M1), or why there is none."""
     if totals.get('cut_minutes') is not None:
+        if totals.get('pierce_time'):
+            return (f"Toplam tahmini kesim süresi {totals['cut_minutes']:.1f} dk (kontur uzunluğu / girilen kesim hızı "
+                    '+ delme sayısı × delme süresi; hızlanma ve boş hareket süresi dahil değil).')
         return (f"Toplam tahmini kesim süresi {totals['cut_minutes']:.1f} dk (kontur uzunluğu / girilen kesim hızı; "
                 'delme, hızlanma ve boş hareket süresi dahil değil).')
     if any(s.get('cut_minutes') is not None for s in totals['sheets']):

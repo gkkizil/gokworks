@@ -1157,6 +1157,9 @@ class NestingPage(BasePage):
             f.text('spare_fixed','Yedek · adet',order.spare_fixed)
             f.form.addRow(label('Toplam adet = adet × takım + % yedek (yukarı yuvarlanır) + yedek adet. '
                                 'Parça listesindeki Adet değerleri değişmez; yerleşim toplam adetle yapılır.','muted'))
+            if getattr(self,'preordered_import',False):
+                f.form.addRow(label('Uyarı: DXF/DWG aktarımından gelen bazı adetlere takım/yedek zaten uygulanmış. '
+                                    'Burada tekrar girilirse o parçalar ikinci kez çarpılır.','warning'))
         def parse(f):
             value = OrderQuantity.parse(f.value('sets'),f.value('spare_percent'),f.value('spare_fixed'))
             trial = replace(self.project,parts=list(self.project.parts)); trial.apply_order(value)
@@ -1374,12 +1377,13 @@ class NestingPage(BasePage):
                         marking_layers=[s.strip() for s in f.value('marking_layers').split(';') if s.strip()],
                         grouped=f.value('grouped'),drawing_layout=f.value('drawing_layout'),bend_marking=f.value('bend_marking')))
         retained = {k:defaults[k] for k in ('thickness','quantity')} if entry else None
-        listed = {}
+        listed, adopt = {}, None
         if entry is None:
             from .transfer_import import listed_values
             from gui_qt.material_map import load as material_map
-            listed, notes, bends = listed_values(files, self.project, material_map(self.settings))
+            listed, notes, bends, adopt = listed_values(files, self.project, material_map(self.settings))
             self.pending_bends = {**getattr(self,'pending_bends',{}), **bends}
+            if any('takım/yedek uygulanmış' in note for note in notes): self.preordered_import = True
             if listed:
                 notes.insert(0, f'{len(listed)} dosyanın kalınlık, adet ve malzemesi aktarım listesinden (GOKWORKS-aktarim.json) alındı.')
             detail = ' '.join(filter(None, (detail, *notes)))
@@ -1387,6 +1391,8 @@ class NestingPage(BasePage):
                               review=entry.get('contour_review') if entry else None,detail=detail,listed=listed)
         try:
             if dialog.exec() == QDialog.Accepted:
+                if adopt is not None and self.project.order.is_default and not self.project.parts:
+                    self.project.apply_order(adopt)   # H1: list counts are assembly counts under its sets/spares
                 self.import_files(files,retry_id=retry_id,per_file=dialog.value)
         finally: dialog.deleteLater()
 
@@ -1454,6 +1460,22 @@ class NestingPage(BasePage):
                        if not any(s.material == part.material and abs(s.thickness-part.thickness) <= 1e-7 and s.stock > 0
                                   for s in self.project.sheets)})
 
+    def merge_alias_materials(self):
+        """H2: offer to join project materials that are the same grade under two names."""
+        from modules.nesting.materials import alias_groups, merge_materials
+        from PySide6.QtWidgets import QMessageBox
+        for group in alias_groups(self.project):
+            keep, others = group[0], group[1:]
+            names = ', '.join(f"'{m.name}'" for m in group)
+            density = '' if len({m.density for m in group}) == 1 else f' Yoğunluk {keep.density:g} kg/m³ kullanılır.'
+            answer = QMessageBox.question(self,'Aynı malzeme',
+                f'{names} aynı malzeme görünüyor. Ayrı kaldıkça bu parçalar öbür malzemenin saclarına yerleşmez. '
+                f"Hepsi '{keep.name}' altında birleştirilsin mi?{density}")
+            if answer == QMessageBox.Yes:
+                merge_materials(self.project,keep.id,[m.id for m in others])
+                self.invalidate(); self.refresh()
+                self.set_status(f"Malzemeler '{keep.name}' altında birleştirildi.")
+
     def start_nest(self):
         if not self.can_start(): return
         if hasattr(self,'inspector') and not self.inspector.apply_sheet(): return
@@ -1464,6 +1486,7 @@ class NestingPage(BasePage):
         try: self.read_parameters(); self.project.validate()
         except ValueError as error:
             self.set_status(error,True); return self.show_settings(error=str(error))
+        self.merge_alias_materials()
         missing = self.missing_stock()
         if missing:
             error = 'Sac tanımı / stok eksik: '+', '.join(f'{self.project.material(material).name} · {thickness:g} mm' for material,thickness in missing)

@@ -111,7 +111,7 @@ def calculate(project, result, *, complete=True, stop=None):
                               sheet=f'{plate}. plaka · {sheet.name}', plate=plate, sheet_id=sheet_id, sheet_number=number,
                               allocation=float(allocation), perimeter=length,
                               outer_perimeter=metric['outer_perimeter'], inner_perimeter=metric['inner_perimeter'],
-                              holes=holes, source=part.source, sha256=part.source_sha256))
+                              holes=holes, piercings=holes+outer_count, source=part.source, sha256=part.source_sha256))
             part_rows[part.id].append(parts[-1])
         if net_area > gross_area+1e-6 or net_mass > gross_mass+1e-9:
             raise ValueError('Brüt / net alan veya ağırlık tutarsızlığı.')
@@ -157,6 +157,8 @@ def calculate(project, result, *, complete=True, stop=None):
             if row is None or not row['speed_m_min']:
                 known = False; break
             minutes += part['perimeter']/1000/row['speed_m_min']
+            if row.get('pierce_seconds'):
+                minutes += part['piercings']*row['pierce_seconds']/60     # H3: time on every pierce
         sheet['cut_minutes'] = minutes if known else None
     setup = money(operations.setup); fixed = money(operations.fixed)
     base = material_total+cut_cost+piercing_cost+bend_total+setup+fixed
@@ -195,6 +197,7 @@ def calculate(project, result, *, complete=True, stop=None):
                 price_rows=price_rows, price_fallback=fallback, bend_cost=float(bend_total),
                 bend_unknown=unknown_bends if (operations.bend_price or operations.bend_setup) else [],
                 cut_minutes=sum(timed) if timed and None not in timed else None,
+                pierce_time=any(row.get('pierce_seconds') for row in operations.price_table),
                 gross_area=gross_area, net_area=net_area, waste_area=gross_area-net_area,
                 gross_weight=gross, net_weight=net, waste_weight=gross-net,
                 efficiency=100*net_area/gross_area if gross_area else 0,

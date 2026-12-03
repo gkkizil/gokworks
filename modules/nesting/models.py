@@ -149,6 +149,9 @@ class Options:
 
 
 PRICE_KEYS = ('material', 'thickness', 'cut_price_m', 'piercing_price', 'speed_m_min')
+# H3: optional seconds per pierce for the time estimate; stored only when entered,
+# so tables without it stay readable by earlier version-2 readers.
+OPTIONAL_PRICE_KEYS = ('pierce_seconds',)
 
 
 @dataclass
@@ -179,7 +182,7 @@ def validate_price_table(rows):
         raise ValueError('Kesim fiyat tablosu geçersiz.')
     result, seen = [], set()
     for row in rows:
-        if not isinstance(row, dict) or set(row) != set(PRICE_KEYS):
+        if not isinstance(row, dict) or not set(PRICE_KEYS) <= set(row) <= {*PRICE_KEYS, *OPTIONAL_PRICE_KEYS}:
             raise ValueError('Kesim fiyat tablosu satırı geçersiz.')
         material = row['material']
         if not isinstance(material, str) or not material.strip():
@@ -194,9 +197,16 @@ def validate_price_table(rows):
             speed = None
         else:
             speed = number(speed, 'Kesim hızı m/dk', positive=True)
-        result.append(dict(material=material.strip(), thickness=thickness,
-                           cut_price_m=number(row['cut_price_m'], 'Kesim TL/m'),
-                           piercing_price=number(row['piercing_price'], 'TL/delme'), speed_m_min=speed))
+        record = dict(material=material.strip(), thickness=thickness,
+                      cut_price_m=number(row['cut_price_m'], 'Kesim TL/m'),
+                      piercing_price=number(row['piercing_price'], 'TL/delme'), speed_m_min=speed)
+        pierce = row.get('pierce_seconds')
+        if pierce not in (None, ''):
+            pierce = number(pierce, 'Delme süresi sn')
+            if pierce > 600:
+                raise ValueError('Delme süresi en fazla 600 sn olabilir.')
+            record['pierce_seconds'] = pierce
+        result.append(record)
     return result
 
 

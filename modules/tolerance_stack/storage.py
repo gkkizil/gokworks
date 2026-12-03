@@ -3,38 +3,16 @@
 from dataclasses import asdict
 import hashlib
 import json
-import os
 from pathlib import Path
-from tempfile import mkstemp
 
 from modules.tolerance_stack.calculator import check_cancel
+from shared.files import atomic_write as _atomic_write
 from modules.tolerance_stack.chain import validate_dimension
 from modules.tolerance_stack.models import Dimension, Project, SourceStamp, Term, number, serializable
 
 
 def atomic_write(path, writer, *, overwrite=False, stop=None):
-    path = Path(path)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    if path.exists() and not overwrite:
-        raise FileExistsError('Çıktı zaten var; başka bir ad seçin.')
-    fd, name = mkstemp(prefix='.gokworks-stack-', suffix=path.suffix, dir=path.parent)
-    os.close(fd)
-    temporary = Path(name)
-    try:
-        check_cancel(stop)
-        writer(temporary)
-        check_cancel(stop)
-        with temporary.open('r+b') as stream:
-            os.fsync(stream.fileno())
-        if overwrite:
-            os.replace(temporary, path)
-        else:
-            # Same-volume hard link publishes a complete file without replacing
-            # a concurrently created destination. Supported by Windows NTFS.
-            os.link(temporary, path)
-    finally:
-        temporary.unlink(missing_ok=True)
-    return path
+    return _atomic_write(path, writer, overwrite=overwrite, stop=stop, prefix='.gokworks-stack-')
 
 
 def fingerprint(path, *, stop=None, **kwargs):

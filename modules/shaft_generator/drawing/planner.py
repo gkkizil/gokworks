@@ -386,7 +386,7 @@ def plan(project, settings=None):
                if not title.get(key)]
     if missing:
         builder.warnings.append('Antette boş kalacak alanlar: ' + ', '.join(missing)
-                                + (' (malzeme SOLIDWORKS parçasından okunabilirse doldurulur)' if 'Malzeme' in missing else '') + '.')
+                                + (' (malzeme SolidWorks parçasından okunabilirse doldurulur)' if 'Malzeme' in missing else '') + '.')
     return dict(
         version=PLAN_VERSION, ready=not builder.errors, part_name=project.name,
         axis=dict(length_mm=project.total_length, max_diameter_mm=project.maximum_diameter),

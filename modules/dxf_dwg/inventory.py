@@ -76,12 +76,10 @@ def plan_destinations(items, source, output, formats, group_by_thickness=False, 
         if identifier in plans:
             raise ValueError('Aynı sac gövdesi tekrar aktarım listesine eklendi.')
         part = Path(item['source']).resolve()
-        outside=False
         try:
             relative = part.relative_to(source)
         except ValueError:
             relative = Path(part.name)
-            outside=True
         chunks = [safe_name(item.get('code') or part.stem) if 'code' in naming else safe_name(part.stem)]
         # A part code that differs from the file name can be shared by two different files.
         borrowed = chunks[0] != safe_name(part.stem)

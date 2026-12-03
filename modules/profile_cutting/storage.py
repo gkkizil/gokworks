@@ -5,8 +5,8 @@ from dataclasses import asdict
 import json
 from pathlib import Path
 
-from modules.tolerance_stack.storage import atomic_write
-from modules.tolerance_stack.calculator import Cancelled as StorageCancelled
+from shared.files import atomic_write
+from shared.files import Cancelled as StorageCancelled
 from .models import Demand, Project, Property, ScanResult, ScanRow, checkpoint, Cancelled, ORDER_KEYS
 
 # Version 2 stores sets and spares; projects without them stay version 1.
@@ -108,7 +108,7 @@ def export_report(project, scan, plan, path, *, stop=None):
                     writer.writerow(["'"+value if isinstance(value,str) and value.lstrip().startswith(('=','+','-','@')) else value for value in values])
             out = SafeWriter()
             out.writerow(['GOKWORKS · Profil kesim / Weldments', 'mm'])
-            out.writerow(['Açı bilgisi', 'SOLIDWORKS property açısıdır; doğrudan testere ayarı değildir.'])
+            out.writerow(['Açı bilgisi', 'SolidWorks property açısıdır; doğrudan testere ayarı değildir.'])
             if scan:
                 out.writerow(['Tarama özeti', json.dumps(scan.summary, ensure_ascii=False)])
                 out.writerow(['Kaynak', 'Konfigürasyon', 'Cut List', 'Profil', 'Malzeme', 'Boy', 'Adet',

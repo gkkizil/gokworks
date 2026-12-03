@@ -1,9 +1,7 @@
 """Strict versioned JSON projects; atomic, no-clobber publication on NTFS/POSIX."""
 from dataclasses import fields
 import json
-import os
 from pathlib import Path
-from tempfile import mkstemp
 from .models import UnfoldRequest,UnfoldProject,ProjectItem,to_data
 from .validation import validate,integer
 
@@ -11,17 +9,9 @@ SCHEMA='gokworks.unfolding.project'
 
 
 def atomic_write(path,writer,overwrite=False):
-    path=Path(path);path.parent.mkdir(parents=True,exist_ok=True)
-    if path.exists() and not overwrite:raise FileExistsError('Çıktı zaten var; üzerine yazma açık değil.')
-    fd,name=mkstemp(prefix='.gokworks-unfold-',suffix=path.suffix,dir=path.parent);os.close(fd)
-    temporary=Path(name)
-    try:
-        writer(temporary)
-        with temporary.open('r+b') as f:os.fsync(f.fileno())
-        if overwrite:os.replace(temporary,path)
-        else:os.link(temporary,path)
-    finally:temporary.unlink(missing_ok=True)
-    return path
+    from shared.files import atomic_write as publish
+    return publish(path,writer,overwrite=overwrite,prefix='.gokworks-unfold-',
+                   exists_message='Çıktı zaten var; üzerine yazma açık değil.')
 
 
 def request_from_dict(data):

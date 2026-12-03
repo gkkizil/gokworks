@@ -26,6 +26,7 @@ def test_export_writes_the_list_with_hash_quantity_and_material(case, tmp_path, 
     entry = next(e for e in data['files'] if e['path'].startswith('ORHAN-01'))
     assert entry['path'] == 'ORHAN-01 - 1 mm - 3 adet.dxf'           # 1 · 2 + 1 = 3
     assert entry['quantity'] == 3 and entry['assembly_quantity'] == 1 and entry['thickness_mm'] == 1
+    assert entry['order'] == OrderQuantity(2, 0, 1).to_data()          # H1: Nesting knows what was applied
     assert entry['material'] == material and entry['catalog_material'] == '1.4301 (AISI 304)'
     assert entry['configuration'] == 'Default' and entry['sha256'] == transfer_list.sha256(out/entry['path'])
     # A second export of one body keeps the other entries.
@@ -54,3 +55,21 @@ def test_list_validation_and_hash_lookup(tmp_path):
                 dict(base, path='a.dxf', sha256='0'*64, quantity=0)):
         with pytest.raises(ValueError):
             transfer_list.write(tmp_path, [bad])
+
+
+def test_second_export_reports_which_files_changed(tmp_path):
+    """Y2: the same assembly exported again lists the changed, new and unchanged files."""
+    (tmp_path/'a.dxf').write_text('x'); (tmp_path/'b.dxf').write_text('y')
+    base = dict(source='s', configuration='c', body='b', code='A', material='S235JR', catalog_material='S235JR',
+                format='dxf', thickness_mm=2, quantity=5, assembly_quantity=5)
+    first = [dict(base, path=name, sha256=transfer_list.sha256(tmp_path/name)) for name in ('a.dxf', 'b.dxf')]
+    assert transfer_list.describe_changes(transfer_list.changes(tmp_path, first)) == ''     # first export
+    transfer_list.write(tmp_path, first)
+    (tmp_path/'b.dxf').write_text('y2'); (tmp_path/'c.dxf').write_text('z')
+    second = [first[0], dict(base, path='b.dxf', sha256=transfer_list.sha256(tmp_path/'b.dxf')),
+              dict(base, path='c.dxf', sha256=transfer_list.sha256(tmp_path/'c.dxf'))]
+    found = transfer_list.changes(tmp_path, second)
+    assert found == dict(new=['c.dxf'], changed=['b.dxf'], same=['a.dxf'])
+    assert transfer_list.describe_changes(found) == ('Önceki aktarıma göre: 1 dosya değişti, 1 yeni, 1 aynı. '
+                                                     'Değişenler: b.dxf')
+    assert transfer_list.changes(tmp_path, [dict(first[0], quantity=6)])['changed'] == ['a.dxf']   # count changed

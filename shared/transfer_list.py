@@ -6,7 +6,9 @@ material, thickness, quantity and SHA-256. Nesting prefers these values over
 the file name; an entry whose SHA-256 no longer matches the file is flagged.
 
 Schema: ``gokworks.sheet_export`` version 1. Paths are relative to the list
-folder with forward slashes. Varsayılan, kullanıcı onayı bekliyor (dosya adı ve şema).
+folder with forward slashes. ``quantity`` is the production count (sets and
+spares applied), ``assembly_quantity`` the count before them and the optional
+``order`` the sets/spares that were applied, so Nesting does not apply them twice. Varsayılan, kullanıcı onayı bekliyor (dosya adı ve şema).
 """
 
 from datetime import datetime, timezone
@@ -57,8 +59,16 @@ def _entry(raw):
     assembly = raw.get('assembly_quantity', quantity)
     if type(assembly) is not int or assembly < 0:
         raise ValueError('Aktarım listesinde montaj adedi geçersiz.')
+    order = raw.get('order')
+    if order is not None:
+        from shared.order_quantity import OrderQuantity
+        try:
+            order = OrderQuantity.from_data(order)
+        except (ValueError, TypeError):
+            raise ValueError('Aktarım listesinde takım/yedek kaydı geçersiz.') from None
+        order = None if order.is_default else order.to_data()
     return dict(entry, thickness_mm=float(thickness), quantity=quantity, assembly_quantity=assembly, sha256=digest,
-                bend_count=bends)
+                bend_count=bends, order=order)
 
 
 def read(folder):
@@ -102,6 +112,43 @@ def write(folder, entries, *, now=None):
     payload = dict(schema=SCHEMA, version=VERSION, unit='mm',
                    created=(now or datetime.now(timezone.utc)).isoformat(), files=kept)
     return write_text_atomic(folder/NAME, json.dumps(payload, ensure_ascii=False, indent=2))
+
+
+def changes(folder, entries):
+    """Y2: how ``entries`` differ from the list already in ``folder``.
+
+    Returns {'new': [...], 'changed': [...], 'same': [...]} of relative paths: an
+    entry is changed when its file's SHA-256, quantity, thickness or material
+    differs from the previous export of the same path. An unreadable old list
+    counts as no list.
+    """
+    try:
+        current = read(folder)
+    except ValueError:
+        current = {}
+    result = dict(new=[], changed=[], same=[])
+    keys = ('sha256', 'quantity', 'assembly_quantity', 'thickness_mm', 'material', 'catalog_material', 'bend_count')
+    for entry in entries:
+        entry = _entry(entry)
+        old = current.get(entry['path'].casefold())
+        if old is None:
+            result['new'].append(entry['path'])
+        elif any(old.get(key) != entry.get(key) for key in keys):
+            result['changed'].append(entry['path'])
+        else:
+            result['same'].append(entry['path'])
+    return result
+
+
+def describe_changes(found, limit=8):
+    """Short Turkish log line for ``changes``; '' on a first export."""
+    if not found['changed'] and not found['same']:
+        return ''
+    text = f"Önceki aktarıma göre: {len(found['changed'])} dosya değişti, {len(found['new'])} yeni, {len(found['same'])} aynı."
+    if found['changed']:
+        names = [Path(path).name for path in found['changed'][:limit]]
+        text += ' Değişenler: ' + ', '.join(names) + (' …' if len(found['changed']) > limit else '')
+    return text
 
 
 def lookup(folder, files):

@@ -69,5 +69,5 @@ def test_transfer_list_carries_the_bend_count(tmp_path):
         transfer_list.write(tmp_path, [dict(entry, bend_count=-2)])
     from modules.nesting.materials import new_project
     from modules.nesting.transfer_import import listed_values
-    _, _, bends = listed_values([str(tmp_path/'a.dxf')], new_project())
+    _, _, bends, _ = listed_values([str(tmp_path/'a.dxf')], new_project())
     assert bends == {str(tmp_path/'a.dxf'): 3}

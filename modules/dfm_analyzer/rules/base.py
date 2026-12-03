@@ -90,7 +90,7 @@ def evaluate(context, progress=None):
         context.checkpoint()
         if progress:
             progress(index, len(enabled), f'{r.id} · {r.name}')
-        limit, reason = None, ''
+        limit = None
         try:
             if r.needs_limit:
                 limit = context.limit(r)
