@@ -75,6 +75,14 @@ def strength_for(metric, grade):
     return LARGE_88 if grade == '8.8' and THREADS[metric][0] > 16 else STRENGTHS[grade]
 
 
+def torque_for_preload(preload_n, diameter_mm, coefficient):
+    """T = K × F × d, with N and mm inputs and an N·m result."""
+    torque = coefficient * (preload_n * diameter_mm / 1000)
+    if not isfinite(torque):
+        raise ValueError('K tork katsayısı hesaplanamayacak kadar büyük.')
+    return torque
+
+
 @dataclass(frozen=True)
 class Result:
     metric: str
@@ -129,11 +137,7 @@ def calculate(*, metric='M10', thread_series='Normal diş', pitch=None,
         'Kaba diş' if thread_series == 'Normal diş' else 'İnce diş', selected_pitch)
     area = pi / 4 * (diameter - .938194 * selected_pitch) ** 2
     preload = area * strength.mpa * (percent / 100)
-    # Multiply the dimensionless lever-arm factor first to avoid an
-    # avoidable overflow for a large, but finite, user-entered coefficient.
-    torque = coefficient * (preload * diameter / 1000)
-    if not isfinite(torque):
-        raise ValueError('K tork katsayısı hesaplanamayacak kadar büyük.')
+    torque = torque_for_preload(preload, diameter, coefficient)
     return Result(metric, diameter, selected_pitch, thread_series, grade, condition,
                   coefficient, percent, area, strength.mpa, strength.symbol,
                   strength.basis, preload, torque)

@@ -3,9 +3,10 @@
 from PySide6.QtCore import Qt, QSignalBlocker
 from PySide6.QtWidgets import QProgressBar
 from modules.bolt import rules as r
+from modules.bolt import preload as tightening
 from modules.bolt.diagram import draw, draw_dimensions
 from gui_qt.calculations import CalculationPage, pane
-from gui_qt.components import Disclosure, label, show_details
+from gui_qt.components import Disclosure, ValueForm, label, show_details
 
 
 METHOD = ('As = π/4 × (d − 0,938194P)²\n'
@@ -15,6 +16,11 @@ METHOD = ('As = π/4 × (d − 0,938194P)²\n'
           'Güvenli: σeş ≤ izin verilen. Sp deney yükü gerilmesidir.\n'
           'Yükler eşit paylaşılır. kg yük × 9,80665 = N.\n'
           'Kaba adım sabittir; ISO 262 etiketi standart seçili ince adımı belirtir.\n\n' + r.SCOPE)
+
+
+def format_range(bounds, divisor=1):
+    low, high = (r.fmt(value/divisor) for value in bounds)
+    return low if low == high else f'{low}–{high}'
 
 
 class BoltPage(CalculationPage):
@@ -73,8 +79,81 @@ class BoltPage(CalculationPage):
         technical.addWidget(label('kg yük × 9,80665 = N. Birim değişince girilen yükler dönüştürülür.', 'muted'))
         self.technical_section = Disclosure('Formüller ve kapsam',technical_card)
         self.extra_layout.addWidget(self.technical_section)
+        self.build_preload_section()
         self.sync_pitch()
         self.update_result()
+
+    def build_preload_section(self):
+        content, layout = pane()
+        self.preload_form = form = ValueForm(self.settings, 'bolt_preload_')
+        form.text('preload_percent', 'Montajda akma kullanımı · %', '70')
+        form.text('mu_thread', 'Diş sürtünmesi μG', '0,12')
+        form.text('mu_bearing', 'Baş altı sürtünmesi μK', '0,12')
+        form.text('bearing_diameter', 'Ortalama sürtünme çapı DKm · mm', '')
+        form.text('alpha_low', 'Alt sıkma faktörü αA', str(tightening.ALPHA_DEFAULT).replace('.', ','))
+        form.text('alpha_high', 'Üst sıkma faktörü αA', '').setPlaceholderText('Boşsa alt faktör')
+        form.text('settlement', 'Oturma miktarı fz · µm', '0')
+        form.text('compliance', 'Toplam esneklik δ · µm/kN', '').setPlaceholderText('Oturma varsa girin')
+        form.text('quick_k', 'Hızlı tork karşılaştırması · K', '0,20')
+        layout.addWidget(form)
+        assumptions = label(tightening.SCOPE+'<br><br>'+tightening.ASSUMPTIONS+'<br><br>'
+                            +f'<a href="{tightening.SOURCE}">Bossard ön yük ve sıkma momenti</a>')
+        assumptions.setTextFormat(Qt.RichText)
+        assumptions.setOpenExternalLinks(True)
+        layout.addWidget(Disclosure('Varsayımlar', assumptions))
+        self.preload_section = Disclosure('Ön yük ve sıkma momenti', content)
+        self.extra_layout.addWidget(self.preload_section)
+        self.preload_summary = label()
+        self.preload_summary.setTextFormat(Qt.PlainText)
+        self.preload_summary.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        self.preload_summary.hide()
+        self.right.insertWidget(self.right.indexOf(self.details), self.preload_summary)
+        form.changed.connect(self.changed)
+        self.preload_section.expandedChanged.connect(lambda _: self.update_result())
+
+    def preload_rows(self, values):
+        expanded = self.preload_section.is_expanded()
+        self.preload_summary.setVisible(expanded)
+        if not expanded:
+            return []
+        metric = values['metric']
+        catalog_diameter = tightening.table_bearing_diameter(metric)
+        self.preload_form.fields['bearing_diameter'].setPlaceholderText(
+            'Ölçülen DKm değerini girin' if catalog_diameter is None else f'Katalog {r.fmt(catalog_diameter)} mm')
+        try:
+            result = tightening.calculate(metric=metric, grade=values['grade'], thread_series=values['thread_series'],
+                                          pitch=values['pitch'], **self.preload_form.values())
+        except ValueError as error:
+            self.preload_summary.setText(f'Ön yük ve sıkma momenti\n{error}')
+            return []
+        minimum = format_range(result.minimum_range_n, 1000)
+        retained = format_range(result.retained_minimum_range_n, 1000)
+        self.preload_summary.setText(
+            f'Ön yük {r.fmt(result.preload_n/1000)} kN · Sıkma momenti {r.fmt(result.torque_nm)} N·m\n'
+            f'Montajda beklenen en düşük ön yük {minimum} kN · Oturma sonrası {retained} kN\n'
+            f'Aynı ön yükte hızlı tork {r.fmt(result.quick_torque_nm)} N·m · K = {r.fmt(result.quick_k, 3)}\n'
+            f'Eşdeğer K = {r.fmt(result.equivalent_k, 4)}\n{tightening.SCOPE}')
+        return [
+            ('Ön yük kapsamı', tightening.SCOPE), ('Ön yük varsayımları', tightening.ASSUMPTIONS),
+            ('Ön yük kaynak tablosu', tightening.SOURCE),
+            ('Ön yük cıvatası', f'{metric} / {values["grade"]} / {values["thread_series"]}'),
+            ('Akma dayanımı · MPa', r.fmt(result.yield_mpa)), ('Montajda akma kullanımı · %', r.fmt(result.preload_percent)),
+            ('Adım / d2 / DKm · mm', ' / '.join(r.fmt(v, 3) for v in
+             (result.pitch_mm, result.pitch_diameter_mm, result.bearing_diameter_mm))),
+            ('DKm kaynağı', 'Bossard F.046' if result.bearing_from_table else 'Kullanıcı girdisi'),
+            ('μG / μK', f'{r.fmt(result.mu_thread, 3)} / {r.fmt(result.mu_bearing, 3)}'),
+            ('Sıkma faktörü αA aralığı', format_range(result.alpha_range)),
+            ('Ön yük Fm · N', r.fmt(result.preload_n)),
+            ('En düşük montaj ön yükü aralığı · kN', minimum),
+            ('Oturma miktarı · µm', r.fmt(result.settlement_um)),
+            ('Toplam esneklik · µm/kN', '—' if result.compliance_um_kn is None else r.fmt(result.compliance_um_kn)),
+            ('Tahmini oturma kaybı · N', r.fmt(result.settlement_loss_n)),
+            ('Oturma sonrası en düşük ön yük aralığı · kN', retained),
+            ('Sıkma momenti Ma · N·m', r.fmt(result.torque_nm)),
+            ('Eşdeğer K', r.fmt(result.equivalent_k, 4)),
+            ('Hızlı tork K', r.fmt(result.quick_k, 4)),
+            ('Hızlı tork, aynı ön yük · N·m', r.fmt(result.quick_torque_nm)),
+        ]
 
     def paint_safety(self, state):
         # Semantic state colour only (theme rules): success / danger / warning. The
@@ -182,6 +261,9 @@ class BoltPage(CalculationPage):
             self.result = result = r.calculate(**values)
         except ValueError as error:
             self.invalid(error)
+            rows = self.preload_rows(values)
+            if rows:
+                self.present(rows)
             return
         verdict = 'Yük yok' if not result.loaded else 'Güvenli' if result.safe else 'Güvensiz'
         capacity = result.tension_capacity_n if mode == 'Çekme' else result.shear_capacity_n
@@ -211,6 +293,7 @@ class BoltPage(CalculationPage):
                  ('Cıvata adedi', result.count), ('Emniyet katsayısı', r.fmt(result.safety_factor)),
                  ('Güvenlik açıklaması', self.safety_usage.text()), ('Taşıma sınırları', self.capacity_text.text())]
         rows += [('Sonuç', verdict), ('Yöntem', METHOD), ('Kapsam', r.SCOPE)]
+        rows += self.preload_rows(values)
         self.present(rows)
         self.diagrams['dimensions'].render_geometry(lambda scene: draw_dimensions(scene, result, self.appearance, 1))
         self.diagrams['load'].render_geometry(lambda scene: draw(scene, result, self.appearance, 1))

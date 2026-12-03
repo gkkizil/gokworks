@@ -578,6 +578,8 @@ olarak kaydedilir. Sonuçlar ön boyutlandırma içindir.
 - **ISO geçme:** Nominal çap ve delik/mil sınıflarını seçin; limitleri ve geçme aralığını okuyun.
 - **Geometrik toleranslar:** Özelliği, değeri ve datumları girin; çerçeveyi ve açıklamayı inceleyin.
 - **Cıvata hesabı:** Çap, sınıf, adet ve yükleri girin; emniyet sonuçlarını inceleyin.
+  **Ön yük ve sıkma momenti** bölümünde sürtünme, sıkma faktörü ve oturma
+  girdileriyle montaj ön yükünü ve momenti tahmin edin.
 - **Hızlı tork:** Çap, sınıf, diş tipi ve bağlantı koşullarını seçin; tork ve ön yükü okuyun.
 - **Kaynak dikişi:** Etkin boğaz ölçüsünü, dikiş boyunu, malzemeyi ve kuvvet
   bileşenlerini girin. İki yöntemin kullanım oranını ve sınır uyarılarını görün.

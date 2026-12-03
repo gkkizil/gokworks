@@ -43,6 +43,7 @@ Kaynak: `7793f30` sonrası `main`.
 **Diğer**
 - Köşe kaynağı için yönsel ve basitleştirilmiş ön boyutlandırma.
 - Rulmanlarda ISO 281 temel nominal ömür, devirden saate dönüşüm ve a1 katsayısı.
+- Cıvata hesabında isteğe bağlı montaj ön yükü, oturma kaybı ve sıkma momenti.
 - Nesting çizim sekmesinde `?` komutu bütün komutları ve kısayolları listeler.
 - Hidrolik ünitede faz basıncı, pompa/yağ dengesi ve sayısal taşma düzeltmeleri.
 - Kullanıcı sayıları için tek kural (`shared/numbers.py`; ağırlık aracı kullanıyor).

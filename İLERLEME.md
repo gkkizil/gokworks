@@ -278,6 +278,22 @@ Test ortamı: Windows, `../gokworks/.venv`, `QT_QPA_PLATFORM=offscreen`,
   makaralı rulman üssü, P=0, n=0, güvenilirlik ve CSV denetlendi.
 - Canlı SolidWorks doğrulaması: gerekmez.
 
+## Codex D5 · Ön yük ve sıkma momenti — bitti
+- Dal / PR: `agent/codex`.
+- Değişen dosyalar: Cıvata `preload.py`, statik sayfanın isteğe bağlı
+  bölümü, Hızlı torkun ortak `T = K × F × d` işlevi, testler ve kılavuz.
+- Ön yükte montajın çekme ve diş burulması hesaba katılır. Diş ve baş
+  altı sürtünmeleri ayrı girilir. Sıkma faktörü aralığı montajın en düşük
+  ön yükünü sınırlar. Girilen oturma ve esneklikten tahmini kayıp
+  çıkarılır. Hızlı tork karşılaştırması aynı ön yükü kullanır.
+- Uygulanan varsayılan: αA = 1,6. **Varsayılan, kullanıcı onayı bekliyor.**
+  DKm boşsa mevcut çapta Bossard F.046 nominal geometrisi kullanılır.
+  Tam VDI 2230 bağlantı rijitliği ve yorulma ekran ve CSV kapsamı dışındadır.
+- Testler: 111 geçti. Bossard M8 ve M12 satırlarının hem ön yükü hem
+  momenti ±%3 içinde kaldı. Statik sonuç, CSV, oturma, αA ve Hızlı tork
+  eşdeğer K karşılaştırması doğrulandı.
+- Canlı SolidWorks doğrulaması: gerekmez.
+
 ## S1 · Takım ve yedek adedi — bitti
 - Dal / PR: `agent/claude`
 - Plan: ortak hesap `shared/order_quantity.py` (`OrderQuantity`):
