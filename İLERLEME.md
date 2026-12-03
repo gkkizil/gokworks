@@ -8,7 +8,30 @@ Test ortamı: Windows, `../gokworks/.venv`, `QT_QPA_PLATFORM=offscreen`,
 `pytest --timeout=120`. Bilinen ortam hatası:
 `test_native_windows_navigation_preserves_the_main_window_handle` (eski kodda da düşer).
 
-## Özet (3 Aralık 2026)
+## Codex teslim özeti · 3 Aralık 2026
+
+- **Tamamlanan 18 madde:** A1–A4, B1–B6, C1–C3 ve D1–D5. Değişiklikler
+  `agent/codex` dalında ayrı commitlerde.
+  [PR #161](https://github.com/gkkizil/gokworks/pull/161)
+- **Kullanıcı onayı bekleyen varsayılanlar:** karışık aktarımda toplam adedi
+  koruma ve uyarı (A1), boş delme süresi 0 sn (A3), üç stok yedeği (A4),
+  A4 3 × 8 etiket ve QR kapalı (D1), γM2 = 1,25 (D3), güvenilirlik %90
+  ve a1 = 1 (D4), αA = 1,6 (D5).
+- **Canlı SolidWorks:** Toolbox, IsWeldment ve özel özellikler, malzeme
+  eşleme, DXF listesi ve Nesting'e gönder, büküm katmanı ve UiBend sayısı,
+  yeni dosyalara Parça No yazımı, ANGLE1/ANGLE2 ve gönye.
+  [Adımlar ve sonuç tablosu](docs/live-checks-2026-12.md)
+- **Testler:** A aşamasında 5815 geçti, 91 atlandı, 17 hata görüldü.
+  B aşamasında Windows yerel tam turunda 5871 geçti, 91 atlandı, 8 hata
+  görüldü. B turundaki yedi hata yeniden çalıştırıldı ve altısı geçti.
+  Sembolik bağlantı testi bu Windows kullanıcısında gereken izni bulamadı.
+  Sparrow zaman aşımı testi yerel tekrar turunda başarısız oldu. B
+  aşamasının GitHub Windows doğrulaması üç parçada geçti. Linux Ruff ve
+  dar PDF kontrolleri iki GitHub turunda geçti.
+  [Windows denetimi](https://github.com/gkkizil/gokworks/actions/runs/47192932086) ·
+  [Linux denetimi](https://github.com/gkkizil/gokworks/actions/runs/47194686361)
+
+## Önceki çalışma özeti (3 Aralık 2026)
 
 - **Biten maddeler (18/18):** S1, M1, M2, S4, K2, K3, A2 · S3, S2, D1, B1 · K1, M3,
   T1, T2, B2, K4, P1. Hepsi main'de (Aşama 1–2 PR #156, Aşama 3 + P1 PR #159).
@@ -125,7 +148,8 @@ Test ortamı: Windows, `../gokworks/.venv`, `QT_QPA_PLATFORM=offscreen`,
   stok/alım maliyeti testiyle birlikte 2 geçti. İlk Linux turunda 1883 test
   geçti, 5 atlandı. Altı hata ayar testlerinin ortak yazıcıya taşınan yeniden
   deneme bağlantısından ve paralel çalışan testlerdeki tanı nesnelerinden
-  kaynaklandı. Test bağlantıları ve tanı etiketleri güncellendi.
+  kaynaklandı. Test bağlantıları ve tanı etiketleri güncellendi. Sonraki
+  GitHub Linux turunda Ruff, taşınabilir testler ve dar PDF kontrolleri geçti.
 - Uygulanan varsayılanlar: yeni kullanıcı seçeneği eklenmedi.
 - Canlı SolidWorks doğrulaması: gerekmez.
 
