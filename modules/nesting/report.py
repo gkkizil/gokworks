@@ -2,7 +2,7 @@
 
 from io import BytesIO
 
-from modules.tolerance_stack.storage import atomic_write
+from shared.files import atomic_write
 from modules.nesting.accounting import calculate, money
 from modules.nesting.dxf_import import check_cancel
 from modules.nesting.render import sheet_png, draw_sheet

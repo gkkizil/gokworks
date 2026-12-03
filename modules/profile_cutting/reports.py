@@ -9,6 +9,7 @@ from decimal import Decimal
 from pathlib import Path
 
 from .inventory.models import IN_STOCK, RESERVED
+from shared.files import atomic_output
 from shared.report_style import day, drop_empty, local_time, table
 
 
@@ -31,23 +32,22 @@ def _write(path, title, headers, rows, *, formats=None, totals=(), keep=(), hidd
     path = Path(path)
     headers, rows, used = drop_empty(headers, rows, keep)
     totals = [[t[i] if i < len(t) else None for i in used] for t in totals]
-    if path.suffix.lower() == '.xlsx':
-        from openpyxl import Workbook
-        from openpyxl.utils import get_column_letter
-        book = Workbook(); sheet = book.active; sheet.title = title[:31]
-        table(sheet, headers, rows, formats=formats, totals=totals, title=title)
-        for name in hidden:
-            if name in headers:
-                sheet.column_dimensions[get_column_letter(headers.index(name) + 1)].hidden = True
-        temporary = path.with_suffix('.tmp.xlsx'); book.save(temporary); temporary.replace(path)
-    else:
-        temporary = path.with_suffix(path.suffix+'.tmp')
-        with open(temporary, 'w', newline='', encoding='utf-8-sig') as handle:
-            writer = csv.writer(handle, delimiter=';')
-            writer.writerow(headers)
-            for row in [*rows, *totals]:
-                writer.writerow([_csv_value(v) for v in row])
-        temporary.replace(path)
+    with atomic_output(path, overwrite=True) as temporary:
+        if path.suffix.lower() == '.xlsx':
+            from openpyxl import Workbook
+            from openpyxl.utils import get_column_letter
+            book = Workbook(); sheet = book.active; sheet.title = title[:31]
+            table(sheet, headers, rows, formats=formats, totals=totals, title=title)
+            for name in hidden:
+                if name in headers:
+                    sheet.column_dimensions[get_column_letter(headers.index(name) + 1)].hidden = True
+            book.save(temporary)
+        else:
+            with temporary.open('w', newline='', encoding='utf-8-sig') as handle:
+                writer = csv.writer(handle, delimiter=';')
+                writer.writerow(headers)
+                for row in [*rows, *totals]:
+                    writer.writerow([_csv_value(v) for v in row])
     return path
 
 

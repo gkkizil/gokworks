@@ -94,6 +94,22 @@ Test ortamı: Windows, `../gokworks/.venv`, `QT_QPA_PLATFORM=offscreen`,
   başarısız yedekte yükseltmenin durması doğrulandı.
 - Canlı SolidWorks doğrulaması: gerekmez.
 
+## Codex B1 · Tek atomik dosya yazıcısı — bitti
+- Dal / PR: `agent/codex`.
+- Değişen dosyalar: `shared/files.py`, `shared/settings.py`,
+  `gui_qt/projects.py`, tolerans ve sac açınımı `storage.py` dosyaları,
+  ağırlık ve hidrolik raporları, DXF/DWG dışa aktarımı, Nesting ve Profil
+  kesimde proje/rapor yazımı, stok veritabanı yedeği ve ortak yazıcı testleri.
+- Davranış: tek yazıcı hedefe kardeş geçici dosyayı tamamlayıp diske yazar,
+  iptali denetler ve sonucu atomik yayımlar. Üzerine yazma kapalıysa araya
+  giren dosya korunur. Mevcut çağrı imzaları ve iptal davranışları korunur.
+- Testler: proje, ayar, DXF, stok ve ortak yazıcı grubunda 141, yerel Windows
+  PDF ve ağırlık/hidrolik raporlarında 24 geçti. Yarım yazımın yeni hedef
+  oluşturmadığı ve var olan hedefi değiştirmediği doğrulandı.
+- Uygulanan varsayılanlar: yeni kullanıcı seçeneği eklenmedi.
+- Canlı SolidWorks doğrulaması: gerekmez. DXF yazıcı sınırı sahte CAD ile
+  doğrulandı.
+
 ## S1 · Takım ve yedek adedi — bitti
 - Dal / PR: `agent/claude`
 - Plan: ortak hesap `shared/order_quantity.py` (`OrderQuantity`):

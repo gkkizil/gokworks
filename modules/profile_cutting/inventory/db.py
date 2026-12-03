@@ -4,7 +4,7 @@ from contextlib import closing, contextmanager
 from pathlib import Path
 import re
 
-from modules.tolerance_stack.storage import atomic_write
+from shared.files import atomic_write
 
 SCHEMA_VERSION = 2
 MAX_SCHEMA_BACKUPS = 3  # Varsayılan, kullanıcı onayı bekliyor.

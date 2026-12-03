@@ -4,7 +4,7 @@ from dataclasses import asdict
 import json
 from pathlib import Path
 
-from modules.tolerance_stack.storage import atomic_write
+from shared.files import atomic_write
 from modules.nesting.models import (Project, Material, Part, Sheet, Options, Operations, Result, Placement, Marking,
                                     number, integer, validate_price_table)
 from modules.nesting.validation import validate_result

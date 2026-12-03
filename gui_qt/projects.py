@@ -18,12 +18,11 @@ a SolidWorks document) and offer it on the next start.
 import hashlib
 import json
 import math
-import os
-import tempfile
 import time
 from pathlib import Path
 
 from PySide6.QtWidgets import QMessageBox, QWidget
+from shared.files import atomic_write
 
 SAVE, DISCARD, CANCEL = 'save', 'discard', 'cancel'
 RECOVERY_FORMAT, RECOVERY_VERSION = 'GOKWORKS-RECOVERY', 1
@@ -152,16 +151,7 @@ def guard(page, action, proceed):
 
 # ----------------------------------------------------------------------------- recovery
 def _atomic_write_text(path, text):
-    path = Path(path); path.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(prefix=path.name + '.', suffix='.tmp', dir=path.parent)
-    try:
-        with os.fdopen(fd, 'w', encoding='utf-8') as stream:
-            stream.write(text); stream.flush(); os.fsync(stream.fileno())
-        os.replace(tmp, path)
-    except BaseException:
-        try: os.unlink(tmp)
-        except OSError: pass
-        raise
+    atomic_write(path, lambda temporary: temporary.write_text(text, encoding='utf-8'), overwrite=True)
 
 
 class Recovery:
@@ -177,16 +167,8 @@ class Recovery:
         if not getattr(page, 'recovery_suffix', None):
             return False
         data = self.folder / f'{key}.recovery{page.recovery_suffix}'
-        self.folder.mkdir(parents=True, exist_ok=True)
-        fd, tmp = tempfile.mkstemp(prefix=data.name + '.', suffix=page.recovery_suffix, dir=self.folder)
-        os.close(fd)
-        try:
-            page.write_recovery(tmp)            # the module's own (validated) project writer
-            os.replace(tmp, data)
-        except BaseException:
-            try: os.unlink(tmp)
-            except OSError: pass
-            raise
+        # Recovery still uses the module's validated project writer.
+        atomic_write(data, lambda temporary: page.write_recovery(str(temporary)), overwrite=True)
         manifest = dict(format=RECOVERY_FORMAT, version=RECOVERY_VERSION, module=key, title=page.project_title,
                         file=data.name, saved_at=time.time(), digest=current_digest(page))
         _atomic_write_text(self._manifest(key), json.dumps(manifest, ensure_ascii=False))

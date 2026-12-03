@@ -8,12 +8,10 @@ Files are written to a temporary sibling and moved into place when complete.
 from html import escape
 import csv
 from datetime import datetime
-import os
-from pathlib import Path
-from tempfile import mkstemp
 
 from modules.weight.rules import fmt_fixed
 from modules.weight.worklist import COST_NOTE, totals
+from shared.files import atomic_write
 from shared.report_style import PDF_CSS, pdf_document, autofit, band, pdf_heading, pdf_note, pdf_pairs, pdf_table, print_setup, style_header
 
 COLUMNS = ('Parça adı', 'Malzeme', 'Yoğunluk (kg/m³)', 'Kesit / profil', 'Ölçüler (mm)', 'Yöntem', 'Boy (mm)',
@@ -39,17 +37,7 @@ def summary(items, scrap, vat):
 
 
 def _atomic(path, write):
-    path = Path(path)
-    fd, name = mkstemp(prefix='.gokworks-weight-', suffix=path.suffix, dir=path.parent)
-    os.close(fd)
-    temporary = Path(name)
-    try:
-        write(temporary)
-        os.replace(temporary, path)
-    finally:
-        if temporary.exists():
-            temporary.unlink()
-    return path
+    return atomic_write(path, write, overwrite=True)
 
 
 def _cell(value, digits):

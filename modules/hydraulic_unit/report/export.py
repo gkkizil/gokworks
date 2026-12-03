@@ -1,13 +1,12 @@
 """Doğrulanmış hesap anlık görüntüsünden atomik PDF/Excel/JSON raporları."""
 import json
-import os
 from dataclasses import asdict
 from datetime import datetime, timezone
 from html import escape
 from pathlib import Path
-from tempfile import mkstemp
 from ..core.service import calculate_project
 from ..presentation import result_rows
+from shared.files import atomic_output, atomic_write
 from shared.report_style import (PDF_CSS, pdf_document, autofit, band, local_time, pdf_heading, pdf_pairs, pdf_table,
                                  print_setup, style_header)
 
@@ -40,15 +39,7 @@ def _cancel(stop):
 
 
 def _atomic(path, writer, stop=None):
-    target = Path(path)
-    fd, name = mkstemp(prefix='.gokworks-hyd-', suffix=target.suffix, dir=target.parent)
-    os.close(fd); temporary = Path(name)
-    try:
-        _cancel(stop); writer(temporary); _cancel(stop)
-        os.replace(temporary, target)
-    finally:
-        temporary.unlink(missing_ok=True)
-    return target
+    return atomic_write(path, writer, overwrite=True, stop=lambda: _cancel(stop))
 
 
 def export_json(project, result, path, stop=None):
@@ -160,44 +151,40 @@ def _pdf_steps(project, result, path, images=None, stop=None):
     if images is None:
         from .plots import cycle_images
         images = cycle_images(project,result)
-    target = Path(path)
-    fd, name = mkstemp(prefix='.gokworks-hyd-', suffix='.pdf', dir=target.parent)
-    os.close(fd); temporary = Path(name)
-    writer = None; painter = None
-    try:
-        writer = QPdfWriter(str(temporary)); writer.setPageSize(QPageSize(QPageSize.A4)); writer.setResolution(96)
-        writer.setPageMargins(QMarginsF(12,12,12,12)); writer.setTitle(project.name)
-        doc = pdf_document()
-        html = content
-        for i, img in enumerate(images or ()):
-            doc.addResource(QTextDocument.ImageResource, QUrl(f'chart://{i}'), img)
-            height = round(620 * img.height() / img.width())
-            title = ('Gerekli basınç','Gerekli debi','Pompa mil gücü')[i] if i < 3 else f'Grafik {i+1}'
-            # The section heading shares the first chart's block, so it never sits alone on a page.
-            heading = ('<span style="font-size:12pt; font-weight:bold">Çevrim grafikleri</span><br><br>' if i == 0 else '')
-            html += ('<p style="page-break-after:always">&nbsp;</p><p>' if i == 0 else '<p>') + \
-                    f'{heading}<b>{title}</b><br><img src="chart://{i}" width="620" height="{height}"></p>'
-        doc.setHtml(html); doc.setPageSize(QSizeF(writer.width(),writer.height()))
-        offsets = range(0, max(1,doc.pageCount()) * writer.height(), writer.height())
-        painter = QPainter(writer)
-        for page, offset in enumerate(offsets, 1):
-            _cancel(stop)
-            if offset and not writer.newPage(): raise RuntimeError('PDF sayfası oluşturulamadı.')
-            painter.save(); painter.setClipRect(QRectF(0,0,writer.width(),writer.height())); painter.translate(0,-offset)
-            ctx = QAbstractTextDocumentLayout.PaintContext(); ctx.clip = QRectF(0,offset,writer.width(),writer.height())
-            for role in (QPalette.Text,QPalette.WindowText): ctx.palette.setColor(role,QColor('#111111'))
-            doc.documentLayout().draw(painter,ctx); painter.restore()
-            yield page, len(offsets)
-        painter.end(); painter = None
-        writer = None
-        data = temporary.read_bytes()
-        if not data.startswith(b'%PDF-') or b'%%EOF' not in data[-1024:]:
-            raise RuntimeError('PDF dosyası doğrulanamadı.')
-        _cancel(stop); os.replace(temporary,target)
-    finally:
-        if painter is not None: painter.end()
-        writer = None
-        temporary.unlink(missing_ok=True)
+    with atomic_output(path, overwrite=True, stop=lambda: _cancel(stop)) as temporary:
+        writer = None; painter = None
+        try:
+            writer = QPdfWriter(str(temporary)); writer.setPageSize(QPageSize(QPageSize.A4)); writer.setResolution(96)
+            writer.setPageMargins(QMarginsF(12,12,12,12)); writer.setTitle(project.name)
+            doc = pdf_document()
+            html = content
+            for i, img in enumerate(images or ()):
+                doc.addResource(QTextDocument.ImageResource, QUrl(f'chart://{i}'), img)
+                height = round(620 * img.height() / img.width())
+                title = ('Gerekli basınç','Gerekli debi','Pompa mil gücü')[i] if i < 3 else f'Grafik {i+1}'
+                # The section heading shares the first chart's block, so it never sits alone on a page.
+                heading = ('<span style="font-size:12pt; font-weight:bold">Çevrim grafikleri</span><br><br>' if i == 0 else '')
+                html += ('<p style="page-break-after:always">&nbsp;</p><p>' if i == 0 else '<p>') + \
+                        f'{heading}<b>{title}</b><br><img src="chart://{i}" width="620" height="{height}"></p>'
+            doc.setHtml(html); doc.setPageSize(QSizeF(writer.width(),writer.height()))
+            offsets = range(0, max(1,doc.pageCount()) * writer.height(), writer.height())
+            painter = QPainter(writer)
+            for page, offset in enumerate(offsets, 1):
+                _cancel(stop)
+                if offset and not writer.newPage(): raise RuntimeError('PDF sayfası oluşturulamadı.')
+                painter.save(); painter.setClipRect(QRectF(0,0,writer.width(),writer.height())); painter.translate(0,-offset)
+                ctx = QAbstractTextDocumentLayout.PaintContext(); ctx.clip = QRectF(0,offset,writer.width(),writer.height())
+                for role in (QPalette.Text,QPalette.WindowText): ctx.palette.setColor(role,QColor('#111111'))
+                doc.documentLayout().draw(painter,ctx); painter.restore()
+                yield page, len(offsets)
+            painter.end(); painter = None
+            writer = None
+            data = temporary.read_bytes()
+            if not data.startswith(b'%PDF-') or b'%%EOF' not in data[-1024:]:
+                raise RuntimeError('PDF dosyası doğrulanamadı.')
+        finally:
+            if painter is not None: painter.end()
+            writer = None
 
 
 def export_pdf(project, result, path, images=None, stop=None):

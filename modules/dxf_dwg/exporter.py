@@ -11,6 +11,7 @@ from contextlib import contextmanager, nullcontext
 
 import importlib
 import importlib.util
+from shared.files import publish_atomic
 
 
 class _LazyEzdxf:
@@ -397,15 +398,7 @@ def _validate_output(path):
 
 
 def _publish(temporary, destination, overwrite):
-    if overwrite:
-        os.replace(temporary, destination)
-    elif os.name == "nt":
-        os.rename(temporary, destination)
-    else:
-        os.link(temporary, destination)
-        # Publishing is complete once the destination link exists. Temporary
-        # cleanup belongs to the caller and must not turn a saved file into a
-        # failed export if unlinking is refused.
+    publish_atomic(temporary, destination, overwrite=overwrite)
 
 
 def _pending_targets(targets, overwrite):
