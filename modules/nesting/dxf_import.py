@@ -20,6 +20,7 @@ from ezdxf.lldxf.tagwriter import TagWriter
 
 from modules.nesting.models import Part, number
 from modules.nesting.marking import layer_names
+from shared.dxf_layers import is_bend_layer
 
 
 class PartDxfWriter:
@@ -323,7 +324,7 @@ def plane_height(vertices, plane, tolerance):
 
 def _read_dxf(filename, *, material='S235JR', thickness=2, quantity=1, unit=None,
               tolerance=.02, join_tolerance=.001, excluded_layers=None, grouped=False, stop=None,
-              marking_layers=None, _document=None):
+              marking_layers=None, bend_marking=False, _document=None):
     check_cancel(stop)
     tolerance = number(tolerance, 'Eğri toleransı', positive=True)
     join_tolerance = number(join_tolerance, 'Uç birleştirme toleransı', positive=True)
@@ -347,6 +348,13 @@ def _read_dxf(filename, *, material='S235JR', thickness=2, quantity=1, unit=None
     excluded = set(excluded_layers or [])
     excluded.update(layer.dxf.name for layer in doc.layers if layer.is_off() or layer.is_frozen())
     active_marks = layer_names(marking_layers)
+    # Bend lines are never cut contours: left out, or engraved when asked (S4).
+    bends = {str(layer.dxf.name).casefold() for layer in doc.layers if is_bend_layer(layer.dxf.name)}
+    bends -= {str(name).casefold() for name in excluded}
+    if bend_marking:
+        active_marks |= bends
+    else:
+        excluded.update(bends)
     mark_lines = []
     records = []; ends = Counter(); curved = False; endpoint_error = 0.; point_count = 0; plane = None
     endpoints = defaultdict(list)
@@ -507,6 +515,8 @@ def _read_dxf(filename, *, material='S235JR', thickness=2, quantity=1, unit=None
                                      f'Birleştirilen uçlarda en büyük hareket: {endpoint_error:g} mm; çarpışma payına eklendi.',
                                      f'Eğriler en fazla {tolerance:g} mm kiriş sapmasıyla düzleştirildi.' if curved else 'Doğrusal kontur.',
                                      'Dışlanan katmanlar: ' + ', '.join(sorted(excluded)),
+                                     *([('Büküm katmanları markalama olarak işlendi: ' if bend_marking else
+                                         'Büküm katmanları kesim konturuna alınmadı: ') + ', '.join(sorted(bends))] if bends else []),
                                      *([f'Çizim Z = {plane:.1f} mm yüksekliğindeydi; Z = 0 düzlemine taşındı.'.replace('.', ',')] if plane else [])]))
     if filename.read_bytes() != before:
         raise ValueError('DXF okunurken değişti; yeniden yükleyin.')

@@ -20,17 +20,12 @@ CUT = {'LINE', 'ARC', 'CIRCLE', 'LWPOLYLINE', 'POLYLINE', 'SPLINE', 'ELLIPSE'}
 ANNOTATION = {'TEXT', 'MTEXT', 'DIMENSION', 'LEADER', 'MLEADER', 'ATTDEF', 'ATTRIB', 'HATCH', 'SOLID',
               'POINT', 'TOLERANCE', 'ARC_DIMENSION', 'WIPEOUT', 'IMAGE', 'VIEWPORT'}
 # Layer names that carry bend lines rather than cuts (SOLIDWORKS, generic CAM, Turkish).
-BEND_LAYER_WORDS = ('BEND', 'BUKUM', 'BÜKÜM', 'BÜKUM', 'BUKÜM')
+from shared.dxf_layers import BEND_LAYER_WORDS, is_bend_layer  # noqa: F401  (one rule for DFM and Nesting)
 UNIT_CODES = {'mm': units.MM, 'cm': units.CM, 'm': units.M, 'inch': units.IN}
 
 
 class MissingUnits(ValueError):
     """The DXF has no $INSUNITS; the caller must choose the unit."""
-
-
-def is_bend_layer(name):
-    upper = str(name).upper()
-    return any(word in upper for word in BEND_LAYER_WORDS)
 
 
 def read(path, *, unit=None, tolerance=.01, excluded_layers=(), stop=None):

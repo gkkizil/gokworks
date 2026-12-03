@@ -147,7 +147,7 @@ def _is_frame(polygon, epsilon):
 
 def read_drawing(filename, *, material='S235JR', thickness=2, quantity=1, unit=None,
                  tolerance=.02, join_tolerance=.001, excluded_layers=None, marking_layers=None,
-                 grouped=False, stop=None):
+                 grouped=False, stop=None, bend_marking=False):
     check_cancel(stop)
     if grouped:
         raise ValueError('Çerçeveli toplu çizimde tek grup seçimini kapatın; her çerçeve ayrı parçadır.')
@@ -294,7 +294,7 @@ def read_drawing(filename, *, material='S235JR', thickness=2, quantity=1, unit=N
         try:
             parts = read_dxf(filename, material=material, thickness=thickness, quantity=selected[i][0],
                              tolerance=tolerance, join_tolerance=join_tolerance, marking_layers=marking_layers,
-                             stop=stop, _document=extracted)
+                             stop=stop, bend_marking=bend_marking, _document=extracted)
         except ValueError as error:
             raise ValueError(f'Çerçeve {n} ({selected[i][1]}): {error}') from error
         if len(parts) != 1:

@@ -1358,13 +1358,15 @@ class NestingPage(BasePage):
             f.text('marking_layers','Markalama katmanları · ; ile ayırın',';'.join(values['marking_layers']))
             f.check('drawing_layout','Çerçeveli toplu çizim · her parçanın adedini çizimden oku',values['drawing_layout'])
             f.check('grouped','Her dosyadaki bağımsız konturları tek grup olarak tut',values['grouped'])
+            f.check('bend_marking','Büküm çizgilerini markalama olarak işle',values['bend_marking']).setToolTip(
+                'BEND / BÜKÜM adlı katmanlar kesim konturuna hiç alınmaz. İşaretliyse markalama izi olarak eklenir.')
         def parse(f):
             return normalize_options(dict(material=self.material_value(f),thickness=f.value('thickness'),
                         quantity=f.value('quantity'),unit=None if f.value('unit') == 'Birim seçilmedi' else f.value('unit'),
                         tolerance=f.value('tolerance'),join_tolerance=f.value('join_tolerance'),
                         excluded_layers=[s.strip() for s in f.value('excluded_layers').split(';') if s.strip()],
                         marking_layers=[s.strip() for s in f.value('marking_layers').split(';') if s.strip()],
-                        grouped=f.value('grouped'),drawing_layout=f.value('drawing_layout')))
+                        grouped=f.value('grouped'),drawing_layout=f.value('drawing_layout'),bend_marking=f.value('bend_marking')))
         retained = {k:defaults[k] for k in ('thickness','quantity')} if entry else None
         dialog = ImportDialog(self,files,defaults,build,parse,retained=retained,
                               review=entry.get('contour_review') if entry else None,detail=detail)

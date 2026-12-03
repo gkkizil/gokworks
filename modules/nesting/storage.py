@@ -69,26 +69,27 @@ def validate_imports(entries):
                     integer(part['quantity'],'Çizimdeki adet')
                     for key in ('width','height'): number(part[key],'Çizimdeki ölçü',positive=True)
         options = entry['options']
-        if set(options)-{'material','thickness','quantity','unit','tolerance','join_tolerance','excluded_layers','marking_layers','grouped','drawing_layout'}:
+        if set(options)-{'material','thickness','quantity','unit','tolerance','join_tolerance','excluded_layers','marking_layers','grouped','drawing_layout','bend_marking'}:
             raise ValueError('DXF yükleme seçenekleri desteklenmiyor.')
         for key in ('thickness','tolerance','join_tolerance'):
             if key in options: options[key] = number(options[key],key,positive=True)
         if 'quantity' in options: options['quantity'] = integer(options['quantity'],'Adet')
         if (options.get('unit') not in (None,'mm','cm','inch') or not isinstance(options.get('material','S235JR'),str)
                 or type(options.get('grouped',False)) is not bool or type(options.get('drawing_layout',False)) is not bool
+                or type(options.get('bend_marking',False)) is not bool
                 or any(not isinstance(options.get(key,[]),list) or not all(isinstance(layer,str) for layer in options.get(key,[]))
                        for key in ('excluded_layers','marking_layers'))):
             raise ValueError('DXF birim, malzeme veya katman seçeneği geçersiz.')
     return entries
 
 
-def load_project(path, *, with_imports=False):
 def operations(raw):
     raw = dict(raw)
     raw['price_table'] = validate_price_table(raw.get('price_table', []))
     return Operations(**raw)
 
 
+def load_project(path, *, with_imports=False):
     path = Path(path)
     if path.stat().st_size > 100*1024*1024:
         raise ValueError('Nesting projesi 100 MB sınırını aşıyor.')
