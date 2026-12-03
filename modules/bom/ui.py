@@ -67,7 +67,9 @@ class BomPage(BasePage):
             'Hızlı liste mevcut bileşen ağacını okur; parça geometrisini çözümlemez ve ağırlık hesaplamaz. '
             'Yüklenmemiş alt montajlar varsa Tam çözümleme seçin.')
         self.form.check('include_excluded', 'BOM dışındakileri dahil et', False)
-        self.form.check('read_attributes', 'Malzeme, özel özellik ve üretim türünü oku', False).setToolTip(
+        # Short label: the source column is 228 px wide in a small window; the detail is in the tooltip.
+        self.form.check('read_attributes', 'Malzeme ve özellikleri oku', False).setToolTip(
+            'Malzeme, özel özellik ve üretim türünü okur.\n'
             'Her parça için malzeme, seçilen özel özellikler ve kanıtıyla tür (sac, profil, satınalma/standart, talaşlı) okunur. '
             'Parça belgeleri çözümlenir; okuma uzar.')
         self.form.text('property_names', 'Özel özellik sütunları · ; ile ayırın', '').setToolTip(
