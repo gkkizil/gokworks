@@ -1,17 +1,21 @@
 """Editor for cut/piercing prices by material and thickness (M1).
 
 Values are parsed with the model's own validation; nothing is priced here.
+The table can be shared between workshops as a semicolon CSV (Y5).
 """
+
+import csv
+from pathlib import Path
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (QDialog, QVBoxLayout, QHBoxLayout, QTableWidget, QTableWidgetItem,
-                               QDialogButtonBox, QHeaderView, QAbstractItemView)
+                               QDialogButtonBox, QHeaderView, QAbstractItemView, QFileDialog)
 
 from gui_qt.components import label, button
 from modules.nesting.models import validate_price_table
 
 COLUMNS = (('material', 'Malzeme'), ('thickness', 'Kalınlık · mm'), ('cut_price_m', 'Kesim · TL/m'),
-           ('piercing_price', 'TL/delme'), ('speed_m_min', 'Kesim hızı · m/dk'))
+           ('piercing_price', 'TL/delme'), ('speed_m_min', 'Kesim hızı · m/dk'), ('pierce_seconds', 'Delme süresi · sn'))
 
 
 def _text(value):
@@ -28,13 +32,44 @@ def parse_rows(cells):
     for values in cells:
         if not any(str(v).strip() for v in values):
             continue
-        record = dict(zip((key for key, _ in COLUMNS), (str(v).strip() for v in values)))
-        for key in ('thickness', 'cut_price_m', 'piercing_price', 'speed_m_min'):
+        record = {key: '' for key, _ in COLUMNS}
+        record.update(zip((key for key, _ in COLUMNS), (str(v).strip() for v in values)))
+        for key in ('thickness', 'cut_price_m', 'piercing_price', 'speed_m_min', 'pierce_seconds'):
             record[key] = record[key].replace(',', '.')
         if not record['speed_m_min']:
             record['speed_m_min'] = None
+        if not record['pierce_seconds']:
+            del record['pierce_seconds']
         rows.append(record)
     return validate_price_table(rows)
+
+
+MAX_CSV_BYTES = 2*1024*1024
+
+
+def write_csv(path, cells):
+    """Table cells (as shown) → Excel-friendly CSV with the column titles."""
+    from shared.files import write_csv_atomic
+    parse_rows(cells)                                   # never share an invalid table
+    return write_csv_atomic(path, [title for _, title in COLUMNS], cells)
+
+
+def read_csv(path):
+    """CSV written by ``write_csv`` (or by hand, same columns) → table cells; validated."""
+    path = Path(path)
+    if path.stat().st_size > MAX_CSV_BYTES:
+        raise ValueError('Fiyat tablosu CSV dosyası 2 MB sınırını aşıyor.')
+    try:
+        text = path.read_text(encoding='utf-8-sig')
+    except UnicodeError:
+        raise ValueError('CSV UTF-8 olmalı (Excel: CSV UTF-8 olarak kaydedin).') from None
+    rows = list(csv.reader(text.splitlines(), delimiter=';' if text.count(';') >= text.count(',') else ','))
+    titles = [title for _, title in COLUMNS]
+    if not rows or [cell.strip() for cell in rows[0][:5]] != titles[:5]:
+        raise ValueError('CSV başlığı fiyat tablosu sütunlarıyla aynı olmalı: ' + '; '.join(titles))
+    cells = [(row + ['']*len(COLUMNS))[:len(COLUMNS)] for row in rows[1:]]
+    parse_rows(cells)
+    return [cells_row for cells_row in cells if any(c.strip() for c in cells_row)]
 
 
 class PriceTableDialog(QDialog):
@@ -46,7 +81,8 @@ class PriceTableDialog(QDialog):
         self.materials, self.thicknesses = list(materials), list(thicknesses)
         layout = QVBoxLayout(self)
         layout.addWidget(label('Her satır bir malzeme ve kalınlık için kesim (TL/m) ve delme (TL/kontur) fiyatıdır. '
-                               'Kesim hızı girilirse raporda plaka başına tahmini kesim süresi gösterilir. '
+                               'Kesim hızı girilirse raporda plaka başına tahmini kesim süresi gösterilir; delme süresi (sn) girilirse '
+                               'her delme bu süreyle eklenir. '
                                'Satırı olmayan parça, maliyet formundaki tek fiyatı kullanır ve raporda belirtilir.', 'muted'))
         self.table = QTableWidget(0, len(COLUMNS))
         self.table.setHorizontalHeaderLabels([title for _, title in COLUMNS])
@@ -57,11 +93,14 @@ class PriceTableDialog(QDialog):
             self.table.horizontalHeaderItem(0).setToolTip('Projedeki malzemeler: ' + ', '.join(self.materials))
         layout.addWidget(self.table, 1)
         for row in rows:
-            self.add_row([_text(row[key]) for key, _ in COLUMNS])
+            self.add_row([_text(row.get(key)) for key, _ in COLUMNS])
         tools = QHBoxLayout()
         self.add_button = button('Satır ekle', self.add_suggested)
         self.remove_button = button('Seçili satırları kaldır', self.remove_selected)
+        self.import_button = button('CSV’den al…', self.import_csv)
+        self.export_button = button('CSV’ye ver…', self.export_csv)
         tools.addWidget(self.add_button); tools.addWidget(self.remove_button); tools.addStretch()
+        tools.addWidget(self.import_button); tools.addWidget(self.export_button)
         layout.addLayout(tools)
         self.error = label('', 'error'); layout.addWidget(self.error)
         buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
@@ -103,6 +142,28 @@ class PriceTableDialog(QDialog):
 
     def cells(self):
         return [[self.cell(row, column) for column in range(len(COLUMNS))] for row in range(self.table.rowCount())]
+
+    def import_csv(self, path=None):
+        """Replace the rows with a shared table; the dialog still needs Uygula."""
+        path = path or QFileDialog.getOpenFileName(self, 'Fiyat tablosu CSV', '', 'CSV (*.csv)')[0]
+        if not path: return
+        try:
+            cells = read_csv(path)
+        except (OSError, ValueError) as error:
+            self.error.setText(str(error)); return
+        self.table.setRowCount(0)
+        for values in cells:
+            self.add_row(values)
+        self.error.setText('')
+
+    def export_csv(self, path=None):
+        path = path or QFileDialog.getSaveFileName(self, 'Fiyat tablosu CSV', 'fiyat-tablosu.csv', 'CSV (*.csv)')[0]
+        if not path: return
+        try:
+            write_csv(path, self.cells())
+        except (OSError, ValueError) as error:
+            self.error.setText(str(error)); return
+        self.error.setText('')
 
     def submit(self):
         try:
