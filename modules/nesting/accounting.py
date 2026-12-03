@@ -148,15 +148,29 @@ def calculate(project, result, *, complete=True, stop=None):
     vat = money((base+profit)*Decimal(str(operations.vat_percent/100)))
     if sum(money(p['allocation']) for p in parts) != material_total:
         raise ValueError('Dağıtılan malzeme maliyetleri toplamı tutarsız.')
+    # M2: setup and fixed costs are shared per placed piece (by quantity); profit
+    # and VAT follow each piece's cost. Every column adds up to the project total.
+    for part, share in zip(parts, _allocate(setup+fixed, [1]*len(parts))):
+        subtotal = money(part['allocation'])+money(part['cut_cost'])+money(part['piercing_cost'])+share
+        part.update(setup_share=float(share), subtotal=float(subtotal))
+    weights = [p['subtotal'] for p in parts]
+    for part, profit_share, vat_share in zip(parts, _allocate(profit, weights), _allocate(vat, weights)):
+        part.update(profit_share=float(profit_share), vat_share=float(vat_share),
+                    total=float(money(part['subtotal'])+profit_share+vat_share))
+    if parts and sum(money(p['total']) for p in parts) != base+profit+vat:
+        raise ValueError('Parça fiyatlarının toplamı proje toplamıyla eşleşmiyor.')
     summaries = []
     for part in project.parts:
         rows = part_rows[part.id]
         if rows:
             metric = details(part.id); bounds = metric['bounds']
+            sums = {key: sum((money(r[key]) for r in rows), Decimal(0))
+                    for key in ('allocation','cut_cost','piercing_cost','setup_share','subtotal','profit_share','vat_share','total')}
             summaries.append(dict(id=part.id,code=part.code,description=part.description,material=rows[0]['material'],
                                   thickness=part.thickness,quantity=len(rows),requested=part.quantity,area=metric['area'],
                                   weight=rows[0]['weight'],total_weight=sum(r['weight'] for r in rows),
-                                  allocation=float(sum(money(r['allocation']) for r in rows)),
+                                  **{key: float(value) for key, value in sums.items()},
+                                  unit_price=float(money(sums['total']/len(rows))),
                                   width=bounds[2]-bounds[0],height=bounds[3]-bounds[1],
                                   sheets=', '.join(dict.fromkeys(r['sheet'] for r in rows))))
     fallback = [r['parts'] for r in price_rows if r['source'] == 'tek fiyat'] if operations.price_table else []

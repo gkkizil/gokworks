@@ -122,3 +122,41 @@ def test_page_dialog_stores_the_table_and_keeps_it_when_single_prices_change(win
     assert '1 satır' in p.price_table_button.text()
     p.cost_form.set_value('cut_price_m', '7'); p.read_parameters()
     assert p.project.operations.cut_price_m == 7 and len(p.project.operations.price_table) == 1
+
+
+# M2 · part unit price
+def test_part_columns_add_up_to_the_project_to_the_kurus():
+    p, r = project()
+    p.operations = replace(p.operations, setup=100, fixed=33.33, profit_percent=17.5, vat_percent=20,
+                           price_table=table((2, 4.37, .55, None)))
+    r = stamp(p, r); totals = calculate(p, r)
+    rows = totals['part_summary']
+    assert [x['quantity'] for x in rows] == [2, 1]
+    # Setup + fixed by quantity: 133.33 over 3 pieces.
+    assert sum(money(x['setup_share']) for x in rows) == money(133.33)
+    assert money(rows[0]['setup_share']) in (money(88.88), money(88.89))
+    for key, project_key in (('allocation', 'material_cost'), ('cut_cost', 'cut_cost'), ('piercing_cost', 'piercing_cost'),
+                             ('profit_share', 'profit'), ('vat_share', 'vat'), ('total', 'total')):
+        assert sum(money(x[key]) for x in rows) == money(totals[project_key]), key
+    for x in rows:
+        assert money(x['total']) == money(x['subtotal'])+money(x['profit_share'])+money(x['vat_share'])
+        assert money(x['unit_price']) == money(Decimal(str(x['total']))/x['quantity'])
+
+
+def test_reports_carry_the_price_columns(tmp_path):
+    from openpyxl import load_workbook
+    from modules.nesting.report import export_excel
+    p, r = project()
+    p.operations = replace(p.operations, setup=10, vat_percent=20); r = stamp(p, r)
+    totals = calculate(p, r)
+    html = report_html(p, r, totals)
+    assert 'Birim fiyat TL' in html and 'Hazırlık ve sabit gider payı TL' in html
+    path = export_excel(p, r, tmp_path/'rapor.xlsx')
+    book = load_workbook(path, read_only=True)
+    try:
+        rows = list(book['Parça özeti'].iter_rows(values_only=True))
+    finally:
+        book.close()
+    header = list(rows[0])
+    assert 'Birim fiyat TL' in header and rows[-1][0] == 'TOPLAM'
+    assert rows[-1][header.index('Toplam TL')] == pytest.approx(totals['total'])

@@ -3,7 +3,7 @@
 from io import BytesIO
 
 from modules.tolerance_stack.storage import atomic_write
-from modules.nesting.accounting import calculate
+from modules.nesting.accounting import calculate, money
 from modules.nesting.dxf_import import check_cancel
 from modules.nesting.render import sheet_png, draw_sheet
 from shared.report_style import autofit, band, local_time, print_setup, style_header
@@ -23,6 +23,8 @@ def summary_rows(project, result, totals):
             ('Kenar payı mm', project.options.margin), ('Bitmiş parça aralığı mm', project.options.gap), ('Kerf mm', project.options.kerf),
             ('Kerf açıklaması', 'Nominal kontur; CAM kesim yolu telafisi uygulanmadı. Mesafe max(aralık, kerf) + eğri hata payları.'),
             ('Maliyet dağıtımı', 'Her levhanın satın alma bedeli, yerleşen parçaların net alanı oranında dağıtılır; toplam kuruşu kuruşuna korunur.'),
+            ('Parça fiyatı', 'Kesim ve delme parçanın kendi kontur ve deliklerinden; hazırlık ve sabit gider yerleşen adet oranında; '
+                             'kâr ve KDV parçanın maliyeti oranında dağıtılır. Parça toplamları genel toplama eşittir; birim fiyat yuvarlanmıştır.'),
             ('Kalıntılar', 'Yerleşen parçalar dışındaki alan fire/kalan alanıdır. Deliklere yerleşen parçalar net alana dahildir; hurda kredisi düşülmedi.'),
             ('Süre tahmini', time_note(totals)),
             *fallback_rows(totals),
@@ -55,6 +57,10 @@ SHEET_COLUMNS = [('Plaka','plate'),('Sac adı','name'),('En mm','width'),('Boy m
                  ('Malzeme','material'),('Yoğunluk kg/m³','density'),('Brüt kg','gross_weight'),('Net kg','net_weight'),
                  ('Fire kg','waste_weight'),('Verim %','efficiency'),('Malzeme TL','material_cost'),('Fiyat modeli','pricing'),('Birim fiyat','price'),
                  ('Tahmini kesim süresi dk','cut_minutes')]
+# M2: per part type; every column (unit price excepted) sums to the project figures.
+PRICE_SUMMARY = [('Malzeme TL','allocation'),('Kesim TL','cut_cost'),('Delme TL','piercing_cost'),
+                 ('Hazırlık ve sabit gider payı TL','setup_share'),('Ara toplam TL','subtotal'),('Kâr TL','profit_share'),
+                 ('KDV TL','vat_share'),('Toplam TL','total'),('Birim fiyat TL','unit_price')]
 PRICE_COLUMNS = [('Malzeme','material'),('Kalınlık mm','thickness'),('Fiyat kaynağı','source'),('Parçalar','parts'),
                  ('Kesim uzunluğu m','cut_length_m'),('Kontur / delme','piercing_count'),('Kesim fiyatı TL/m','cut_price_m'),
                  ('Delme fiyatı TL','piercing_price'),('Kesim hızı m/dk','speed_m_min'),('Kesim TL','cut_cost'),('Delme TL','piercing_cost')]
@@ -82,9 +88,15 @@ def export_excel(project, result, path, *, overwrite=False, stop=None):
         summary.append(['Nesting ve sac maliyeti', 'Değer'])
         for row in summary_rows(project, result, totals): summary.append(row)
         overview = book.create_sheet('Parça özeti')
-        overview.append(['Parça kodu','Açıklama','Malzeme','Kalınlık mm','Adet','Tek parça kg','Toplam kg','Net alan mm²','X mm','Y mm','Levhalar','Dağıtılmış maliyet TL'])
+        overview.append(['Parça kodu','Açıklama','Malzeme','Kalınlık mm','Adet','Tek parça kg','Toplam kg','Net alan mm²','X mm','Y mm','Levhalar',
+                         *(title for title, _ in PRICE_SUMMARY)])
         for p in totals['part_summary']:
-            overview.append([p[k] for k in ('code','description','material','thickness','quantity','weight','total_weight','area','width','height','sheets','allocation')])
+            overview.append([p[k] for k in ('code','description','material','thickness','quantity','weight','total_weight','area','width','height','sheets',
+                                            *(key for _, key in PRICE_SUMMARY))])
+        if totals['part_summary']:
+            overview.append(['TOPLAM','','','','','','','','','','',
+                             *(float(sum(money(p[key]) for p in totals['part_summary'])) if key != 'unit_price' else None
+                               for _, key in PRICE_SUMMARY)])
         for title, columns, rows in [('Parçalar', PART_COLUMNS, totals['parts']), ('Saclar', SHEET_COLUMNS, totals['sheets']),
                                      ('Kesim fiyatları', PRICE_COLUMNS, totals['price_rows'])]:
             sheet = book.create_sheet(title); sheet.append([c[0] for c in columns])

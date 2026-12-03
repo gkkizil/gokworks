@@ -88,7 +88,10 @@ def report_html(project, result, totals):
         text.append(_metrics([
             ('Malzeme / kalınlık', f"{p['material']} / {p['thickness']:g} mm"), ('Adet', p['quantity']),
             ('Tek parça kg', f"{p['weight']:.3f}"), ('Toplam kg', f"{p['total_weight']:.3f}"),
-            ('Net alan mm² / adet', f"{p['area']:.0f}"), ('Dağıtılmış malzeme TL', f"{p['allocation']:.2f}")]))
+            ('Net alan mm² / adet', f"{p['area']:.0f}"), ('Dağıtılmış malzeme TL', f"{p['allocation']:.2f}"),
+            ('Kesim TL', f"{p['cut_cost']:.2f}"), ('Delme TL', f"{p['piercing_cost']:.2f}"),
+            ('Hazırlık ve sabit gider payı TL', f"{p['setup_share']:.2f}"), ('Kâr + KDV TL', f"{p['profit_share']+p['vat_share']:.2f}"),
+            ('Toplam TL', f"{p['total']:.2f}"), ('Birim fiyat TL', f"{p['unit_price']:.2f}")]))
         text.append(f'<p><b>Levhalar:</b> {_text(p["sheets"])}</p>')
 
     text.append('<h2>Yerleşim ayarları ve hesap notları</h2>')
