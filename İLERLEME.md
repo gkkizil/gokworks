@@ -34,3 +34,51 @@ Test ortamı: Windows, `../gokworks/.venv`, `QT_QPA_PLATFORM=offscreen`,
   "Toplam" ile yapılır. DXF dosya adındaki adet toplam adettir; aynı dosyalar
   Nesting'e alınırken Nesting'de ayrıca takım girilirse ikinci kez çarpılır.
 - Canlı SolidWorks doğrulaması: gerekmez (adlandırma COM'dan bağımsız).
+
+## M1 · Kalınlığa göre kesim ve delme fiyatı — bitti
+- Dal / PR: `agent/claude`
+- Değişen dosyalar: `modules/nesting/models.py` (`Operations.price_table`,
+  `validate_price_table`), `accounting.py` (fiyat grupları, parça başı kesim/
+  delme payı, plaka başı tahmini süre), `storage.py`, `report.py` (Excel:
+  Kesim fiyatları sayfası, Saclar'da tahmini süre, tek fiyata düşen parçalar),
+  `pdf_report.py`, `price_table_ui.py` (yeni), `ui.py` (maliyet formunda
+  "Kalınlığa göre kesim fiyatları…").
+- Testler: `modules/nesting/tests/test_price_table.py` 6 geçti; Nesting
+  takımı 710 geçti (tek düşen eski-karma testi, yeni isteğe bağlı alanlar
+  için güncellendi ve geçiyor).
+- Uygulanan varsayılanlar: satır = malzeme, kalınlık mm, TL/m, TL/delme,
+  kesim hızı m/dk (boş olabilir); satır bulunmazsa tek fiyat kullanılır ve
+  raporda yazılır — **varsayılan, kullanıcı onayı bekliyor**.
+- Not: tablosuz projeler kuruşu kuruşuna eski sonucu verir. Tahmini süre
+  yalnız kontur uzunluğu / hızdır (delme, ivmelenme, boş hareket dahil değil).
+- Canlı SolidWorks doğrulaması: gerekmez.
+
+## S4 · Büküm çizgisi katmanı — bitti
+- Dal / PR: `agent/claude`
+- Değişen dosyalar: `shared/dxf_layers.py` (yeni, tek kural),
+  `modules/dfm_analyzer/importers/dxf.py` (ortak kuralı kullanır),
+  `modules/nesting/dxf_import.py`, `drawing_import.py`, `import_plan.py`,
+  `storage.py`, `ui.py` ("Büküm çizgilerini markalama olarak işle").
+- Testler: `modules/nesting/tests/test_bend_layers.py` 5 geçti; DFM testleri geçti.
+- Davranış: BEND/BÜKÜM içeren katmanlar artık Nesting'de varsayılan olarak
+  kesim konturuna alınmaz (önceden açık kontur hatası verirdi); parça notunda yazar.
+- Canlı SolidWorks doğrulaması: gerekmez; SOLIDWORKS'ün gerçek katman adları
+  (ör. BEND_LINES) bir dışa aktarımla görülebilir.
+
+## K2 · Tonaj ve hat yükü — bitti
+- Dal / PR: `agent/claude`
+- Değişen dosyalar: `shared/materials.py` (yeni; S3'ün temeli: ad, eş adlar,
+  yoğunluk, Rm aralığı, kaynak), `modules/press_brake/tonnage.py` (yeni),
+  `cards.py` (tonaj uyarısı durumu ve çipi), `coverage.py` (tonaj "kısmi"),
+  `report.py` (operatör PDF'inde tonaj satırı), `ui.py` (Rm alanı, kartta kN,
+  takım verisinde tonaj/sınır).
+- Formül: F[kN] ≈ 1,42 · Rm · t² · L / (1000 · V); hat yükü F / L[m];
+  sınır = üst bıçak ve alt kalıbın küçük hat yükü beyanı (ton/m → kN/m ×9,80665).
+- Testler: `modules/press_brake/tests/test_tonnage.py` 6, `tests/test_material_catalog.py` 2;
+  abkant takımı geçti (kart durum testi yeni uyarı için güncellendi).
+- Uygulanan varsayılanlar: Rm katalog aralığının üst sınırı (tonaj için
+  ihtiyatlı); katalogda olmayan malzemede kullanıcı Rm girer. Malzeme adları ve
+  Rm aralıkları standart tablolarından — **varsayılan, kullanıcı onayı bekliyor**;
+  sertifika değeri esastır.
+- Canlı SolidWorks doğrulaması: SOLIDWORKS'ten okunan malzeme adının katalogla
+  eşleştiği bir parçada tonaj satırı görülmeli (ör. S235JR).
