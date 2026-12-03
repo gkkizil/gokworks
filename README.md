@@ -78,7 +78,8 @@ EXE, yukarıdaki uygulama kodundan derlenmiştir; kaynak koddaki daha yeni deği
 
 Bu rehber güncel kaynak kodu anlatır. İndirdiğiniz paketin sürümünü uygulamadaki
 **Hakkında** ekranında görebilirsiniz. Daha yeni özellikleri denemek için
-[kaynak koddan çalıştırın](#kaynak-koddan-çalıştırma).
+[kaynak koddan çalıştırın](#kaynak-koddan-çalıştırma). Sürümler arasındaki değişiklikler
+[CHANGELOG.md](CHANGELOG.md) dosyasındadır.
 
 | Yapacağınız işlem | Gerekenler |
 | --- | --- |
@@ -169,6 +170,27 @@ menüden seçin ya da `Ctrl+K` ile adını yazın.
 Her başlığa tıklayarak açın.
 
 <details>
+<summary><b>🔗 Sac hattı: montajdan Nesting maliyetine</b></summary>
+
+Adet, malzeme, kalınlık ve büküm bilgisi araçlar arasında elle yeniden
+girilmeden taşınır:
+
+1. **K faktörü / yarıçap:** Atölyede ölçtüğünüz K, R ve yaylanma değerlerini
+   **Atölye tablosuna yaz** ile kaydedin (bir kez).
+2. **DXF / DWG:** Ana montajı tarayın; *Takım adedi* ve *Yedek* girin,
+   **Malzeme eşleme…** ile SolidWorks malzeme adlarını katalog adlarına bağlayın
+   ve aktarın. Çıktı klasörüne DXF'ler ve `GOKWORKS-aktarim.json` yazılır.
+3. **Nesting'e gönder:** Kalınlık, adet, malzeme, takım/yedek ve büküm sayısı
+   listeden gelir. **Kalınlığa göre kesim fiyatları…** ve büküm fiyatını girip
+   **Yerleştir**'e basın.
+4. **Dışa aktar:** PDF/Excel raporunda plaka maliyeti, kesim süresi tahmini ve
+   parça birim fiyatları bulunur. Kesim onaylanınca levha stoğu güncellenir.
+5. **Abkant simülasyonu:** Aynı parçanın tonajını, yaylanmasını ve önerilen
+   büküm sırasını kontrol edin.
+
+</details>
+
+<details>
 <summary><b>📄 PDF aktarımı</b></summary>
 
 ![PDF aktarımı](docs/readme/pdf.png)
@@ -231,6 +253,19 @@ SOLIDWORKS'te kontrol edin.
 Bu dosyalar doğrudan Nesting'e eklenebilir. Çok gövdeli parçada her gövde ayrı
 dosyaya gider.
 
+**Takım ve yedek:** *Takım adedi*, *Yedek · %* ve *Yedek · adet* alanları montaj
+adedini üretim adedine çevirir (toplam = adet × takım + % yedek, yukarı
+yuvarlanır, + yedek adet). Tabloda *Montaj adedi* ve *Toplam adet* yan yana görünür.
+
+**Malzeme eşleme…** SolidWorks'teki malzeme adını (ör. *Plain Carbon Steel*)
+katalogdaki ada (ör. *S235JR*) bağlar; eşleme bir kez girilir, sonraki
+aktarımlarda kullanılır.
+
+**Aktarım listesi:** Her aktarım çıktı klasörünün köküne `GOKWORKS-aktarim.json`
+yazar: dosya başına kaynak, konfigürasyon, kalınlık, malzeme, montaj adedi,
+toplam adet, uygulanan takım/yedek, büküm sayısı ve SHA-256. **Nesting'e gönder**
+son aktarımı doğrudan Nesting'e açar; Nesting bu listeyi dosya adından önce okur.
+
 Envanter taraması kaynakları kaydetmez. Önizleme ve aktarım, değiştirilmiş açık
 SOLIDWORKS belgelerini ve ilgili montaj parçalarını kaydedebilir; kaydedilemeyen
 belgenin sebebi günlükte yazar.
@@ -267,6 +302,11 @@ pencereler işlem sonunda kapanır; önceden açık pencereleriniz korunur.
 
 Excel, okunan montajın tamamını kapsar; ekrandaki filtreler raporu daraltmaz.
 
+**Malzeme ve özellikleri oku** açıksa her parça için malzeme, istediğiniz özel
+özellikler (*Özel özellik sütunları*, `;` ile ayrılır) ve kanıtıyla üretim türü
+(sac, profil, satınalma/standart, talaşlı) okunur. Excel'de türe göre ayrı
+sayfalar ve *Toplam adet* (takım/yedek uygulanmış) sütunu bulunur.
+
 **Resim seti PDF…** komutu, PDF aktarımıyla oluşturduğunuz teknik resimleri ürün
 ağacı sırasıyla tek PDF'te birleştirir. İlk sayfa içindekiler kapağıdır;
 PDF'i bulunamayan konumlar kapakta “PDF yok” olarak yazılır.
@@ -285,6 +325,12 @@ PDF'i bulunamayan konumlar kapakta “PDF yok” olarak yazılır.
    kurallarını girip önizlemeyi kontrol edin.
 4. **Paketi oluştur** ile montaj ve teknik resim bağlantıları korunmuş yeni
    paketi kaydedin.
+
+**Parça no şablonu** yöntemi parçalara ürün ağacı konumuna göre numara verir;
+varsayılan şablon `{proje}-{montaj:02}-{sira:03}` (ör. `PRJ-01-004`). Toolbox ve
+kütüphane parçaları yeniden adlandırılmaz. **Parça No özelliğine yaz** açıksa
+numara yalnız yeni paketteki dosyaların `Parça No` özelliğine yazılır; kaynak
+dosyalara dokunulmaz.
 
 </details>
 
@@ -308,6 +354,26 @@ Başlangıç planını Sparrow oluşturur, GOKWORKS konturlarla iyileştirir; uy
 küçük parçalar deliklerin içine de yerleştirilir. Çerçeveli toplu çizimlerde
 parçalar ve adetler çizimden okunur. Nesting çıktısı doğrudan makine programı
 değildir; CAM hazırlığında kontrol edin.
+
+- **Takım / yedek…** bütün parçaların adedini takım ve yedekle çarpar; *Adet*
+  talep adedi olarak kalır, yerleşim *Toplam* ile yapılır. DXF/DWG aktarım
+  listesiyle gelen parçalarda takım/yedek ikinci kez uygulanmaz: boş projede
+  listedeki ayar alınır, aksi durumda uyarı verilir.
+- **Kalınlığa göre kesim fiyatları…** her malzeme–kalınlık için TL/m, TL/delme,
+  kesim hızı ve isteğe bağlı delme süresi (sn) tutar. Satırı olmayan parça tek
+  fiyatı kullanır ve raporda belirtilir. Hız girilince plaka başına tahmini
+  kesim süresi raporlanır (hızlanma ve boş hareket dahil değildir).
+- **Büküm · TL/büküm** ve **Abkant kurulumu** girilirse büküm sayısı bilinen
+  parçalara büküm maliyeti eklenir. Raporda her parçanın birim fiyatı vardır;
+  parça fiyatları kuruşu kuruşuna proje toplamını verir.
+- Aynı malzeme iki adla (ör. *304* ve *AISI 304*) projede kalmışsa **Yerleştir**
+  öncesinde birleştirmeyi önerir.
+- **Çizim** sekmesinde komut satırıyla (`L`, `C`, `A`, `REC`, `F`, `@mesafe<açı`)
+  parça çizilir; **F3** nesne yakalama, **F8** Ortho, **F12** dinamik giriştir.
+  Komut satırına `?` yazınca bütün komutlar listelenir. **Elle** ile parçalar
+  plakada fareyle taşınabilir.
+- Levha ve artık stoku profil kesimle aynı stok veritabanında tutulur; kesim
+  onaylanınca kullanılan levhalar ve kalan artıklar deftere işlenir.
 
 </details>
 
@@ -344,6 +410,10 @@ Sonuç geometrik bir ön kontroldür; bağlantı dayanımı hesaplanmaz.
 İlk deneme için **Örnekle dene**: 1200 mm'den 4 ve 800 mm'den 6 adet, 6000 mm
 çubuk ve 3 mm testere payıyla 2 çubuk eder.
 
+*Takım adedi* ve *Yedek* alanları listedeki adetleri çarpar. İki ucu aynı açıda
+gönyeli parçalar ard arda gelince ikinci parça çevrilerek tek testere kesimi
+paylaşılır; kazanç plana ve kesim listesine yazılır, çevrilen parçalar işaretlenir.
+
 </details>
 
 <details>
@@ -369,6 +439,11 @@ Sonuç geometrik bir ön kontroldür; bağlantı dayanımı hesaplanmaz.
 3. **Montajı tara** ile eşleşmeleri kontrol edip **Montaja K/R uygula** ile atayın.
 
 Kaydetme seçeneği başlangıçta kapalıdır; yalnız eşleşen sac parçalar işlenir.
+
+**Atölye tablosuna yaz**, ölçtüğünüz K faktörü, iç yarıçap ve geri yaylanma
+değerini malzeme–kalınlık–V açıklığı için atölye büküm tablosuna kaydeder. Sac
+açınımı ve Abkant simülasyonu aynı tabloyu okur; tabloda satır yoksa
+yaklaşık hesap kullanılır ve bu belirtilir.
 
 </details>
 
@@ -405,6 +480,12 @@ Kaydetme seçeneği başlangıçta kapalıdır; yalnız eşleşen sac parçalar 
 3. **Hareketi kontrol et** ile yaklaşma, büküm ve geri çekilme pozlarını, çarpışmaları inceleyin.
 4. **Büküm Föyü PDF** veya **Video MP4** olarak kaydedin.
 
+Her büküm kartında **tonaj ve hat yükü** (yaklaşık formül; Rm boşsa katalogdaki
+üst sınır) ile **geri yaylanma** tahmini görünür; takım sınırı aşılırsa kart
+uyarı verir. **Sıra öner** takım değişimi ve parça çevirmeye göre adayları
+sıralar, en iyi üçünü çarpışma kontrolünden geçirir; öneri kabul edilmeden
+sıranız değişmez.
+
 </details>
 
 <details>
@@ -415,6 +496,10 @@ Kaydetme seçeneği başlangıçta kapalıdır; yalnız eşleşen sac parçalar 
 1. Kontrol edilecek DXF'i seçin.
 2. Kural profilini ve sac kalınlığını seçip analizi başlatın.
 3. HATA / UYARI / BİLGİ bulgularını çizim üzerinde inceleyin; JSON/CSV rapor alın.
+
+DXF'te büküm katmanı varsa (adında `BEND`/`BÜKÜM` geçen) büküm çizgileri kesim
+konturu sayılmaz; DFM-BUK-001…003 kuralları büküme yakın deliği, kısa flanşı ve
+rahatlatma kesiğini denetler. Sınırlar varsayılandır ve atölyenize göre değiştirilmelidir.
 
 Bu bir 2B geometri kontrolüdür; üretime uygunluk onayı değildir.
 
@@ -510,6 +595,8 @@ Windows hata günlükleri `%LOCALAPPDATA%\GOKWORKS\logs` klasöründedir.
 Hata bildirirken modülü, **Hakkında** ekranındaki sürümü, yaptığınız işlemi ve
 **Ayrıntı / Günlük** metnini [e-postayla](mailto:orhangokkizilwork@gmail.com)
 gönderin.
+**Hakkında → Hata raporu oluştur…** sürüm, açık sayfa, son günlük metni ve günlük dosyalarını tek
+ZIP dosyasında toplar; yollar ve kullanıcı adı varsayılan olarak gizlenir.
 
 ## Kaynak koddan çalıştırma
 
