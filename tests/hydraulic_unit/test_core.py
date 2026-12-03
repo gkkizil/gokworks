@@ -349,3 +349,9 @@ def test_small_gauge_pressure_step_survives_adding_atmosphere():
     # Equivalent closed form for n=1 without subtracting two absolute pressures.
     expected = .001 * (101326.**2) / ((101325.8) * (a.maximum_pressure - a.minimum_pressure))
     assert accumulator_result(a)['required_volume'] == pytest.approx(expected, rel=1e-13)
+
+
+def test_standalone_cylinder_rejects_nonfinite_required_pressure():
+    with pytest.raises(InputError) as error:
+        calculate_cylinder(Cylinder(), CylinderOperatingPoint(force=1e308))
+    assert error.value.field == 'force'

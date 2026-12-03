@@ -10,7 +10,7 @@ Euler kritik kuvveti olduğundan büyük verir; Tetmajer bu bölgeyi sınırlar.
 import math
 from .models import Cylinder, CylinderOperatingPoint
 from .catalogs import BORES_MM, RODS_MM, MOUNT_K, BUCKLING_SAFETY, ROD_YIELD, select_up
-from .validation import number, efficiency, choice, InputError
+from .validation import number, finite, efficiency, choice, InputError
 
 
 def areas(c: Cylinder) -> tuple[float, float, float]:
@@ -56,7 +56,7 @@ def required_pressure(c: Cylinder, force: float, kind: str = 'extend', back_pres
     if kind == 'regenerate' and back_pressure:
         raise InputError('back_pressure', 'İdeal rejeneratif bağlantıda iki oda eş basınçlıdır; ayrı karşı basınç modeli yok.')
     a, b = effective_area(c, kind)
-    return (force / c.efficiency + back_pressure * b) / a
+    return finite((force / c.efficiency + back_pressure * b) / a, 'force')
 
 
 def bore_for_force(force: float, pressure: float, *, rod: float = 0., efficiency_value: float = .95,
@@ -114,7 +114,12 @@ def calculate_cylinder(c: Cylinder, point: CylinderOperatingPoint) -> dict:
         raise InputError('travel', 'Hareket boyu silindir strokunu aşamaz.')
     if (point.speed is None) == (point.duration is None):
         raise InputError('speed', 'Hız veya süreden yalnız birini girin.')
-    speed = number(point.speed, 'speed') if point.speed is not None else point.travel / number(point.duration, 'duration')
+    if point.speed is None:
+        duration = number(point.duration, 'duration')
+        speed = number(point.travel / duration, 'speed')
+    else:
+        speed = number(point.speed, 'speed')
+        duration = number(point.travel / speed, 'duration')
     a, opposite = effective_area(c, point.kind)
     pressure = required_pressure(c, point.force, point.kind, point.back_pressure)
     nominal, theoretical = (None, None) if point.kind == 'regenerate' else bore_for_force(
@@ -122,13 +127,19 @@ def calculate_cylinder(c: Cylinder, point: CylinderOperatingPoint) -> dict:
         efficiency_value=c.efficiency, kind='retract' if point.kind == 'retract' else 'extend')
     # Rejeneratif bağlantıda etkin alan mil alanıdır; D değiştirmek kuvveti
     # artırmaz. İstenen kuvvet için mil serisi ayrıca seçilir.
-    rod_min = math.sqrt(4 * point.force / (math.pi * point.pressure * c.efficiency)) if point.kind == 'regenerate' else None
+    rod_min = None
+    if point.kind == 'regenerate':
+        rod_square = (point.force / point.pressure) / (math.pi * c.efficiency / 4)
+        rod_min = math.sqrt(finite(rod_square, 'force'))
+    if theoretical is not None:
+        finite(theoretical, 'pressure')
     rod_series = tuple(rod for rod in RODS_MM if rod / 1000 < c.bore)
+    force = finite(force_at_pressure(c, point.pressure, point.kind, point.back_pressure), 'pressure')
     rod_nominal = select_up(rod_min * 1000, rod_series) if rod_min is not None else None
     return dict(piston_area=a1, annular_area=a2, area_ratio=ratio, effective_area=a,
-                force=force_at_pressure(c, point.pressure, point.kind, point.back_pressure),
-                required_pressure=pressure, flow=a * speed, return_flow=opposite * speed,
-                speed=speed, duration=point.travel / speed, theoretical_bore=theoretical,
+                force=force, required_pressure=pressure,
+                flow=finite(a * speed, 'speed'), return_flow=finite(opposite * speed, 'speed'),
+                speed=speed, duration=duration, theoretical_bore=theoretical,
                 nominal_bore=nominal, required_regenerative_rod=rod_min,
                 nominal_regenerative_rod=None if rod_nominal is None else rod_nominal / 1000,
                 buckling=buckling(c, point.force if point.kind != 'retract' else 0.))
