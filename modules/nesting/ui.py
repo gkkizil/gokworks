@@ -848,6 +848,9 @@ class NestingPage(BasePage):
         self.cost_form = c = ValueForm(Values(), '')
         for key, title in [('cut_price_m','Kesim · TL/m'),('piercing_price','Piercing · TL/kontur'),('setup','Tezgâh hazırlık · TL'),
                            ('fixed','Sabit gider · TL'),('profit_percent','Kâr · %'),('vat_percent','KDV · %')]: c.text(key,title,0)
+        self.price_table_button = button('Kalınlığa göre kesim fiyatları…', self.edit_price_table)
+        self.price_table_button.setToolTip('Malzeme ve kalınlığa göre TL/m, TL/delme ve kesim hızı. Satırı olmayan parça yukarıdaki tek fiyatı kullanır.')
+        c.form.addRow(self.price_table_button)
         self.cost_toggle = button('Kesim ve ek maliyetler')
         self.cost_toggle.setCheckable(True); self.cost_toggle.toggled.connect(c.setVisible)
         layout.addWidget(self.cost_toggle); layout.addWidget(c); c.hide()
@@ -876,9 +879,27 @@ class NestingPage(BasePage):
                     seconds=self.project.options.seconds if preserve_duration else None,
                     engine=self.project.options.engine)
         operations = Operations(**{key:number(self.cost_form.value(key),self.cost_form.form.labelForField(self.cost_form.fields[key]).text())
-                                   for key in asdict(self.project.operations)})
+                                   for key in asdict(self.project.operations) if key != 'price_table'},
+                                price_table=self.project.operations.price_table)
         if o!=self.project.options: self.project.options = o
         if operations!=self.project.operations: self.project.operations = operations
+
+    def update_price_table_button(self):
+        rows = len(self.project.operations.price_table)
+        self.price_table_button.setText(f'Kalınlığa göre kesim fiyatları · {rows} satır…' if rows else 'Kalınlığa göre kesim fiyatları…')
+
+    def edit_price_table(self, *args):
+        if not self.can_start(): return
+        from .price_table_ui import PriceTableDialog
+        materials = [m.name for m in self.project.materials]
+        thicknesses = sorted({p.thickness for p in self.project.parts} | {s.thickness for s in self.project.sheets})
+        dialog = PriceTableDialog(self, self.project.operations.price_table, materials, thicknesses)
+        try:
+            if dialog.exec() != QDialog.Accepted or dialog.value == self.project.operations.price_table: return
+            self.project.operations = replace(self.project.operations, price_table=dialog.value)
+        finally: dialog.deleteLater()
+        self.update_price_table_button(); self.cost_changed()
+        self.set_status(f'Kesim fiyat tablosu: {len(self.project.operations.price_table)} satır. Satırı olmayan parçalar tek fiyatı kullanır.')
 
     def parameters_changed(self):
         if not self.loading: self.invalidate()
@@ -892,7 +913,9 @@ class NestingPage(BasePage):
             angles = self.project.options.angles
             self.rotation_mode.setCurrentText('Serbest' if angles is None else '90° adımlı' if angles == [0,90,180,270] else 'Özel açılar')
             self.form.set_value('angle_step','')
-            for k,v in asdict(self.project.operations).items(): self.cost_form.set_value(k,v)
+            for k,v in asdict(self.project.operations).items():
+                if k != 'price_table': self.cost_form.set_value(k,v)
+            self.update_price_table_button()
             self.cost_toggle.setChecked(any(asdict(self.project.operations).values()))
         finally: self.loading = False
 

@@ -24,9 +24,27 @@ def summary_rows(project, result, totals):
             ('Kerf açıklaması', 'Nominal kontur; CAM kesim yolu telafisi uygulanmadı. Mesafe max(aralık, kerf) + eğri hata payları.'),
             ('Maliyet dağıtımı', 'Her levhanın satın alma bedeli, yerleşen parçaların net alanı oranında dağıtılır; toplam kuruşu kuruşuna korunur.'),
             ('Kalıntılar', 'Yerleşen parçalar dışındaki alan fire/kalan alanıdır. Deliklere yerleşen parçalar net alana dahildir; hurda kredisi düşülmedi.'),
-            ('Süre tahmini', 'Hesaplanmaz; kesim ve piercing bedelleri girilen birim fiyatlardan gelir.'),
+            ('Süre tahmini', time_note(totals)),
+            *fallback_rows(totals),
             ('Hadde yönü', '0°/180° ile sınırlı' if project.options.grain_locked else 'Parça bazlı / serbest'),
             ('Kesim sırası', 'Önce iç içe küçük konturlar; DXF yanındaki KESIM-SIRASI.csv CAM içinde uygulanmalıdır.')]
+
+
+def time_note(totals):
+    """Cutting-time estimate from the price table speeds (M1), or why there is none."""
+    if totals.get('cut_minutes') is not None:
+        return (f"Toplam tahmini kesim süresi {totals['cut_minutes']:.1f} dk (kontur uzunluğu / girilen kesim hızı; "
+                'delme, hızlanma ve boş hareket süresi dahil değil).')
+    if any(s.get('cut_minutes') is not None for s in totals['sheets']):
+        return 'Yalnız kesim hızı girilen plakalarda hesaplandı (Saclar sayfası); diğer plakalarda hız tanımlı değil.'
+    return 'Hesaplanmaz; kesim hızı girilmedi. Kesim ve piercing bedelleri girilen birim fiyatlardan gelir.'
+
+
+def fallback_rows(totals):
+    if not totals.get('price_fallback'):
+        return []
+    return [('Tek fiyata düşen parçalar', '; '.join(totals['price_fallback'])
+             + ' · kalınlık fiyat tablosunda satırı yok; maliyet formundaki tek fiyat kullanıldı.')]
 
 
 PART_COLUMNS = [('Parça kodu','code'),('Açıklama','description'),('Örnek','instance'),('Malzeme','material'),
@@ -35,7 +53,11 @@ PART_COLUMNS = [('Parça kodu','code'),('Açıklama','description'),('Örnek','i
                 ('Kaynak dosya','source')]
 SHEET_COLUMNS = [('Plaka','plate'),('Sac adı','name'),('En mm','width'),('Boy mm','height'),('Kalınlık mm','thickness'),
                  ('Malzeme','material'),('Yoğunluk kg/m³','density'),('Brüt kg','gross_weight'),('Net kg','net_weight'),
-                 ('Fire kg','waste_weight'),('Verim %','efficiency'),('Malzeme TL','material_cost'),('Fiyat modeli','pricing'),('Birim fiyat','price')]
+                 ('Fire kg','waste_weight'),('Verim %','efficiency'),('Malzeme TL','material_cost'),('Fiyat modeli','pricing'),('Birim fiyat','price'),
+                 ('Tahmini kesim süresi dk','cut_minutes')]
+PRICE_COLUMNS = [('Malzeme','material'),('Kalınlık mm','thickness'),('Fiyat kaynağı','source'),('Parçalar','parts'),
+                 ('Kesim uzunluğu m','cut_length_m'),('Kontur / delme','piercing_count'),('Kesim fiyatı TL/m','cut_price_m'),
+                 ('Delme fiyatı TL','piercing_price'),('Kesim hızı m/dk','speed_m_min'),('Kesim TL','cut_cost'),('Delme TL','piercing_cost')]
 
 
 def number_format(title):
@@ -63,7 +85,8 @@ def export_excel(project, result, path, *, overwrite=False, stop=None):
         overview.append(['Parça kodu','Açıklama','Malzeme','Kalınlık mm','Adet','Tek parça kg','Toplam kg','Net alan mm²','X mm','Y mm','Levhalar','Dağıtılmış maliyet TL'])
         for p in totals['part_summary']:
             overview.append([p[k] for k in ('code','description','material','thickness','quantity','weight','total_weight','area','width','height','sheets','allocation')])
-        for title, columns, rows in [('Parçalar', PART_COLUMNS, totals['parts']), ('Saclar', SHEET_COLUMNS, totals['sheets'])]:
+        for title, columns, rows in [('Parçalar', PART_COLUMNS, totals['parts']), ('Saclar', SHEET_COLUMNS, totals['sheets']),
+                                     ('Kesim fiyatları', PRICE_COLUMNS, totals['price_rows'])]:
             sheet = book.create_sheet(title); sheet.append([c[0] for c in columns])
             for row in rows:
                 check_cancel(stop); sheet.append([row[c[1]] for c in columns])

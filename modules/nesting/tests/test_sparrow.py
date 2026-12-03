@@ -135,7 +135,8 @@ def test_oversized_or_disconnected_parts_do_not_get_resized_or_hulled():
 def test_old_nfp_hashes_and_sparrow_project_results_round_trip(tmp_path):
     p=project(); p.options.engine='GOKWORKS NFP'
     legacy=asdict(p); legacy['options'].pop('engine')
-    legacy.pop('order')                       # sets/spares (version 2) are absent in old files
+    legacy.pop('order')                       # sets/spares and price rows (version 2) are absent in old files
+    legacy['operations'].pop('price_table')
     for part in legacy['parts']:
         part.pop('marking')
         part.pop('source_marking')

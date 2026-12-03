@@ -5,7 +5,8 @@ import json
 from pathlib import Path
 
 from modules.tolerance_stack.storage import atomic_write
-from modules.nesting.models import Project, Material, Part, Sheet, Options, Operations, Result, Placement, Marking, number, integer
+from modules.nesting.models import (Project, Material, Part, Sheet, Options, Operations, Result, Placement, Marking,
+                                    number, integer, validate_price_table)
 from modules.nesting.validation import validate_result
 from shared.order_quantity import OrderQuantity
 
@@ -82,6 +83,12 @@ def validate_imports(entries):
 
 
 def load_project(path, *, with_imports=False):
+def operations(raw):
+    raw = dict(raw)
+    raw['price_table'] = validate_price_table(raw.get('price_table', []))
+    return Operations(**raw)
+
+
     path = Path(path)
     if path.stat().st_size > 100*1024*1024:
         raise ValueError('Nesting projesi 100 MB sınırını aşıyor.')
@@ -102,7 +109,7 @@ def load_project(path, *, with_imports=False):
                 part['marking'] = Marking(**part['marking'])
             parts.append(Part(**part))
         project = Project(raw['name'], [Material(**m) for m in raw['materials']], parts,
-                          [Sheet(**s) for s in raw['sheets']], Options(**options), Operations(**raw['operations']),
+                          [Sheet(**s) for s in raw['sheets']], Options(**options), operations(raw['operations']),
                           OrderQuantity.from_data(raw.get('order')))
         if data['version'] == 1 and project.uses_extended_schema():
             raise ValueError('Sürüm 1 nesting projesinde takım/yedek kaydı olamaz.')

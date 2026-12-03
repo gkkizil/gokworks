@@ -15,6 +15,56 @@ def money(value):
     return Decimal(str(value)).quantize(Decimal('.01'), rounding=ROUND_HALF_UP)
 
 
+def _allocate(total, weights):
+    """Split a rounded amount by weights; the last share takes the remainder (kuruş exact)."""
+    shares, assigned, whole = [], Decimal(0), sum(weights)
+    for index, weight in enumerate(weights):
+        if index == len(weights)-1:
+            share = total-assigned
+        else:
+            share = min(total-assigned, money(total*Decimal(str(weight/whole)))) if whole else Decimal(0)
+        shares.append(share); assigned += share
+    return shares
+
+
+def _price_groups(project, entries):
+    """Cut and piercing costs per price row (M1).
+
+    `entries` are (material, thickness, cut_mm, piercings) per placed instance.
+    Parts without a table row share one group with the single project prices, so a
+    project without a table is priced exactly as before. Returns the group rows and,
+    per entry, its (cut, piercing) share.
+    """
+    operations = project.operations
+    groups = {}
+    for index, (material, thickness, cut_mm, piercings) in enumerate(entries):
+        row = operations.price_row((material.id, material.name), thickness)
+        key = (material.name, row['thickness']) if row else None
+        group = groups.setdefault(key, dict(row=row, members=[], cut_mm=0., piercings=0,
+                                            materials=set()))
+        group['members'].append(index); group['cut_mm'] += cut_mm; group['piercings'] += piercings
+        group['materials'].add(f'{material.name} · {thickness:g} mm')
+    shares = [None]*len(entries); rows = []
+    for key, group in groups.items():
+        row = group['row']
+        cut_rate = row['cut_price_m'] if row else operations.cut_price_m
+        pierce_rate = row['piercing_price'] if row else operations.piercing_price
+        cut_cost = money(group['cut_mm']/1000*cut_rate)
+        piercing_cost = money(group['piercings']*pierce_rate)
+        members = group['members']
+        cuts = _allocate(cut_cost, [entries[i][2] for i in members])
+        pierces = _allocate(piercing_cost, [entries[i][3] for i in members])
+        for index, cut, pierce in zip(members, cuts, pierces):
+            shares[index] = (cut, pierce)
+        rows.append(dict(material=key[0] if key else 'Tek fiyat', thickness=key[1] if key else None,
+                         source='tablo' if row else 'tek fiyat', parts=', '.join(sorted(group['materials'])),
+                         cut_length_m=group['cut_mm']/1000, piercing_count=group['piercings'],
+                         cut_price_m=cut_rate, piercing_price=pierce_rate,
+                         speed_m_min=row['speed_m_min'] if row else None,
+                         cut_cost=float(cut_cost), piercing_cost=float(piercing_cost)))
+    return rows, shares
+
+
 def calculate(project, result, *, complete=True, stop=None):
     validate_result(project, result, complete=complete, stop=stop)
     groups = defaultdict(list)
@@ -37,7 +87,7 @@ def calculate(project, result, *, complete=True, stop=None):
                 inner_perimeter=sum(r.length for p in components for r in p.interiors))
         return metrics[part_id]
     sheets = []; parts = []; material_total = Decimal(0)
-    cut_mm = 0.; piercings = 0
+    cut_mm = 0.; piercings = 0; entries = []
     for plate, ((sheet_id, number), placements) in enumerate(groups.items(),1):
         sheet = sheet_by_id[sheet_id]; material = material_by_id[sheet.material]
         gross_area = sheet.area
@@ -54,6 +104,7 @@ def calculate(project, result, *, complete=True, stop=None):
             length = metric['perimeter']
             holes, outer_count = metric['holes'], metric['outer_count']
             cut_mm += length; piercings += holes+outer_count
+            entries.append((material, part.thickness, length, holes+outer_count))
             parts.append(dict(id=part.id, code=part.code, description=part.description, instance=placement.instance,
                               material=material.name, density=material.density, thickness=part.thickness,
                               area=area, weight=mass(area, part.thickness, material.density),
@@ -76,8 +127,21 @@ def calculate(project, result, *, complete=True, stop=None):
     gross_area = sum(s['gross_area'] for s in sheets); net_area = sum(s['net_area'] for s in sheets)
     gross = sum(s['gross_weight'] for s in sheets); net = sum(s['net_weight'] for s in sheets)
     operations = project.operations
-    cut_cost = money(cut_mm/1000*operations.cut_price_m)
-    piercing_cost = money(piercings*operations.piercing_price)
+    price_rows, shares = _price_groups(project, entries)
+    for part, (cut, pierce) in zip(parts, shares):
+        part.update(cut_cost=float(cut), piercing_cost=float(pierce))
+    cut_cost = sum((money(r['cut_cost']) for r in price_rows), Decimal(0))
+    piercing_cost = sum((money(r['piercing_cost']) for r in price_rows), Decimal(0))
+    # Estimated cutting time per plate where the part's price row has a speed.
+    for sheet in sheets:
+        minutes, known = 0., True
+        for part in parts:
+            if (part['sheet_id'], part['sheet_number']) != (sheet['id'], sheet['number']): continue
+            row = operations.price_row((sheet['material'],), part['thickness'])
+            if row is None or not row['speed_m_min']:
+                known = False; break
+            minutes += part['perimeter']/1000/row['speed_m_min']
+        sheet['cut_minutes'] = minutes if known else None
     setup = money(operations.setup); fixed = money(operations.fixed)
     base = material_total+cut_cost+piercing_cost+setup+fixed
     profit = money(base*Decimal(str(operations.profit_percent/100)))
@@ -95,7 +159,11 @@ def calculate(project, result, *, complete=True, stop=None):
                                   allocation=float(sum(money(r['allocation']) for r in rows)),
                                   width=bounds[2]-bounds[0],height=bounds[3]-bounds[1],
                                   sheets=', '.join(dict.fromkeys(r['sheet'] for r in rows))))
+    fallback = [r['parts'] for r in price_rows if r['source'] == 'tek fiyat'] if operations.price_table else []
+    timed = [s['cut_minutes'] for s in sheets]
     return dict(sheets=sheets, parts=parts, part_summary=summaries, sheet_count=len(sheets), part_count=len(parts), unplaced=len(result.unplaced),
+                price_rows=price_rows, price_fallback=fallback,
+                cut_minutes=sum(timed) if timed and None not in timed else None,
                 gross_area=gross_area, net_area=net_area, waste_area=gross_area-net_area,
                 gross_weight=gross, net_weight=net, waste_weight=gross-net,
                 efficiency=100*net_area/gross_area if gross_area else 0,
