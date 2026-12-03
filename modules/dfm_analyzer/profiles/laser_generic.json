@@ -23,6 +23,9 @@
     "DFM-LAS-005": {"severity": "WARNING", "factor_t": 1.0, "min_mm": 1.0, "reference": "Örnek profil: atölye pratiği ≥ 1 × t (doğrulanmamış)"},
     "DFM-LAS-006": {"severity": "WARNING", "factor_t": 1.0, "min_mm": 1.0, "reference": "Örnek profil: atölye pratiği ≥ 1 × t (doğrulanmamış)"},
     "DFM-LAS-007": {},
-    "DFM-LAS-008": {}
+    "DFM-LAS-008": {},
+    "DFM-BUK-001": {"severity": "WARNING", "factor_t": 2.5, "min_mm": 2.0, "reference": "Örnek profil: delik kenarı büküm çizgisinden ≥ 2,5 × t (doğrulanmamış)"},
+    "DFM-BUK-002": {"severity": "WARNING", "factor_t": 4.0, "min_mm": 4.0, "reference": "Örnek profil: flanş ≥ 4 × t (doğrulanmamış)"},
+    "DFM-BUK-003": {"severity": "WARNING", "factor_t": 0.5, "min_mm": 0.5, "reference": "Örnek profil: rahatlatma kesiği genişliği ≥ 1 × t, yani büküm ucundan iç köşeye ≥ 0,5 × t (doğrulanmamış)"}
   }
 }

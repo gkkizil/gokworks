@@ -166,3 +166,19 @@ Test ortamı: Windows, `../gokworks/.venv`, `QT_QPA_PLATFORM=offscreen`,
   kökü — **varsayılan, kullanıcı onayı bekliyor**.
 - Canlı SolidWorks doğrulaması gerekli: gerçek bir montaj aktarımında listenin
   yazıldığı ve "Nesting'e gönder"in değerleri doğru taşıdığı denenmeli.
+
+## D1 · DFM büküm kuralları — bitti
+- Dal / PR: `agent/claude`
+- Değişen dosyalar: `modules/dfm_analyzer/importers/dxf.py` (büküm katmanı
+  çizgileri atılmaz, `Drawing.bend_lines` olarak saklanır; kesim konturuna
+  yine katılmaz), `models.py`, yeni `rules/bending.py` (DFM-BUK-001 delik–büküm
+  mesafesi, 002 kısa flanş, 003 rahatlatma kesiği), `profiles/laser_generic.json`.
+- Sınırlar profilde `factor_t` / `min_mm`: BUK-001 max(2 mm, 2,5·t),
+  BUK-002 max(4 mm, 4·t), BUK-003 büküm ucundan iç köşeye max(0,5 mm, 0,5·t);
+  örnek profilde "doğrulanmamış" yazar — **varsayılan, kullanıcı onayı bekliyor**.
+- Büküm çizgisi olmayan DXF'te üç kural "Değerlendirilemedi: DXF'te büküm
+  çizgisi yok" der; bulgu uydurulmaz.
+- Testler: `modules/dfm_analyzer/tests/test_bending_rules.py` 8; DFM takımı
+  41 geçti (iki lazer testi yeni "değerlendirilemedi" sonuçları için güncellendi).
+- Canlı SolidWorks doğrulaması: gerekmez; SOLIDWORKS açınım DXF'inin büküm
+  katman adı bir örnekle kontrol edilmeli.

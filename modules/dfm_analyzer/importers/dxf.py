@@ -77,9 +77,9 @@ def read(path, *, unit=None, tolerance=.01, excluded_layers=(), stop=None):
                 key = (kind, layer, 'desteklenmeyen nesne; kontrol edilmedi')
                 unsupported[key] = unsupported.get(key, 0) + 1
                 continue
-            if is_bend_layer(layer):
+            bend = is_bend_layer(layer)
+            if bend:
                 ignored.append((kind, layer, 'büküm katmanı; kesim konturu sayılmadı'))
-                continue
             entity = entity.copy()
             entity.transform(Matrix44.scale(scale))
             try:
@@ -95,6 +95,10 @@ def read(path, *, unit=None, tolerance=.01, excluded_layers=(), stop=None):
                 unsupported[key] = unsupported.get(key, 0) + 1
                 continue
             points = [(float(v.x), float(v.y)) for v in vertices]
+            if bend:
+                # Kept for the bending rules (D1), never as a cut contour.
+                bend_lines.append(dict(handle=handle, layer=str(layer), points=points))
+                continue
             circle = None
             if kind == 'CIRCLE':
                 c = entity.dxf.center
@@ -104,6 +108,7 @@ def read(path, *, unit=None, tolerance=.01, excluded_layers=(), stop=None):
             contours.append(dict(handle=handle, kind=kind, layer=str(layer), points=points, closed=bool(closed),
                                  circle=circle, curved=bool(curved)))
 
+    bend_lines = []
     visit(doc.modelspace())
     xs = [p[0] for c in contours for p in c['points']]
     ys = [p[1] for c in contours for p in c['points']]
@@ -113,5 +118,6 @@ def read(path, *, unit=None, tolerance=.01, excluded_layers=(), stop=None):
     if path.read_bytes() != before:
         raise ValueError('DXF okunurken değişti; yeniden açın.')
     drawing = Drawing(contours=contours, unit='mm', source_unit=source_unit, bounds=bounds,
-                      ignored=ignored, unsupported=[(k, l, r, n) for (k, l, r), n in sorted(unsupported.items())])
+                      ignored=ignored, unsupported=[(k, l, r, n) for (k, l, r), n in sorted(unsupported.items())],
+                      bend_lines=bend_lines)
     return drawing, before

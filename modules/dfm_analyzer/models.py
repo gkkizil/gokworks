@@ -81,6 +81,7 @@ class Drawing:
     bounds: tuple | None
     ignored: list = field(default_factory=list)          # [(kind, layer, reason)]
     unsupported: list = field(default_factory=list)      # [(kind, layer, count)]
+    bend_lines: list = field(default_factory=list)       # [dict(handle, layer, points)] in mm (D1)
 
 
 @dataclass
