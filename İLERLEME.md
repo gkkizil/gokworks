@@ -150,6 +150,30 @@ Test ortamı: Windows, `../gokworks/.venv`, `QT_QPA_PLATFORM=offscreen`,
 - Uygulanan varsayılanlar: yeni kullanıcı seçeneği eklenmedi.
 - Canlı SolidWorks doğrulaması: gerekmez.
 
+## Codex B5 · Ortak sayı ayrıştırıcısı — bitti
+- Dal / PR: `agent/codex`.
+- Taşımadan önce adayların mevcut davranışı karşılaştırıldı. Tablo, kullanıcı
+  metni ile dosya protokolü ve biçimlendirme yollarını ayırır.
+
+| Aday | Mevcut davranış | Bu maddede |
+| --- | --- | --- |
+| `weight/rules.py` | Ondalık virgül/nokta, iç boşlukları kaldırır. `1.500,5` geçerli, `1.500` belirsiz diye reddedilir. | Belirsizlik ve hata mesajları korunur. |
+| `weight/cad.py` | CAD'den sayıya çevrilen değeri doğrular ve SolidWorks alan hatasını bildirir. | CAD sınırı korunur. |
+| `bolt_torque/rules.py` | Kenar boşlukları kırpılır, ondalık virgül/nokta geçerli, binlik gruplama kapalı, sonlu olmayan değer reddedilir. | Ortak varsayılanla aynı, taşınır. |
+| `dfm_analyzer/profiles` | JSON sayı türü ister. Pozitiflik ve sonluluk kuralları var. | Protokol korunur. |
+| `dfm_analyzer/ui.py` ve `reporting` | Sayı biçimlendirir. | Ayrıştırıcı bağlanmaz. |
+| `nesting/pdf_report.py` | Sayı biçimlendirir. | Ayrıştırıcı bağlanmaz. |
+| `nesting/packing_solver.py` | Sertifikada yalnız sonlu JSON sayısı kabul eder. | Protokol korunur. |
+| `profile_cutting/reports.py` | Defter metnini `Decimal` olarak dener. Sayım dosyasında adet ayrı okunur. | Her iki dosya davranışı korunur. |
+| `shaft_generator/drawing/ui.py` | Virgülü noktaya çevirir, geçersiz girdide `None` döner. | Formun mevcut hata akışı korunur. |
+
+- Değişen dosyalar: `shared/numbers.py`, `modules/bolt_torque/rules.py` ve
+  ortak ayrıştırıcı testleri. Noktayla binlik gruplama çağıran açıkça istediğinde
+  etkin olur. Tork girdileri önceki ondalık ve hata davranışını korur.
+- Testler: ortak ayrıştırıcı, tork ve ağırlıkta toplam 208 geçti.
+- Uygulanan varsayılanlar: yeni kullanıcı seçeneği eklenmedi.
+- Canlı SolidWorks doğrulaması: gerekmez.
+
 ## S1 · Takım ve yedek adedi — bitti
 - Dal / PR: `agent/claude`
 - Plan: ortak hesap `shared/order_quantity.py` (`OrderQuantity`):

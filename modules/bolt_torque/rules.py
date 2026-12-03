@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from math import isfinite, pi
 
 from modules.bolt.rules import THREADS, pitch_choices as bolt_pitch_choices, thread_geometry
+from shared.numbers import parse_number
 
 
 METRICS = tuple(name for name, (diameter, _) in THREADS.items() if 3 <= diameter <= 36)
@@ -59,15 +60,7 @@ def _choice(value, choices, title):
 
 
 def _number(value, title):
-    if isinstance(value, bool):
-        raise ValueError(f'{title}: geçerli bir sayı girin.')
-    try:
-        result = float(str(value).strip().replace(',', '.'))
-    except (TypeError, ValueError, OverflowError):
-        raise ValueError(f'{title}: geçerli bir sayı girin.') from None
-    if not isfinite(result):
-        raise ValueError(f'{title}: sonlu bir sayı girin.')
-    return result
+    return parse_number(value, title)
 
 
 def pitch_choices(metric, thread_series='Normal diş'):
