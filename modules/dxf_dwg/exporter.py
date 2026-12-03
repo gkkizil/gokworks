@@ -1016,14 +1016,17 @@ def export_selection(items, source, output, formats, events, stop=None, *, overw
         for result in done:
             if result['status'] != 'success': continue
             try:
-                transfer.append(dict(path=relative(result['path'], output), source=str(item['source']),
+                entry = dict(path=relative(result['path'], output), source=str(item['source']),
                     configuration=str(item.get('configuration','')), body=str(item.get('body_name','')),
                     code=str(item.get('code') or ''), material=str(item.get('material') or ''),
                     catalog_material=str(map_name(item.get('material') or '', material_map) or ''),
                     format=Path(result['path']).suffix.lower().lstrip('.'), thickness_mm=item['thickness_mm'],
                     quantity=item.get('order_quantity', item['quantity']), assembly_quantity=item['quantity'],
                     bend_count=item.get('bend_count') if type(item.get('bend_count')) is int else None,
-                    sha256=sha256(result['path'])))
+                    sha256=sha256(result['path']))
+                if order is not None:
+                    entry['order'] = order.to_data()
+                transfer.append(entry)
             except (OSError, ValueError, KeyError) as error:
                 summary['warnings'].append(f'Aktarım listesine eklenemedi: {result["path"]} ({error})')
     def save_pending(session, model=None):

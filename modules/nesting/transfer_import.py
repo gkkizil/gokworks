@@ -5,12 +5,23 @@ folder supplies thickness, quantity and material ahead of the file name. An
 entry whose SHA-256 no longer matches is not used and is reported.
 """
 
+from dataclasses import dataclass
 from pathlib import Path
 
+from shared.order_quantity import OrderQuantity
 from shared.transfer_list import NAME, lookup
 from .materials import resolve
 
 MAX_DEPTH = 6
+
+
+@dataclass
+class ListedImport:
+    values: dict
+    warnings: list
+    bends: dict
+    order: OrderQuantity | None
+    fixed_totals: set
 
 
 def list_folder(path):
@@ -27,26 +38,48 @@ def list_folder(path):
 
 def listed_values(files, project, mapping=None):
     """({file: import overrides}, [warnings], {file: bends per piece}) from transfer lists."""
+    prepared = prepare_listed_import(files, project, mapping)
+    return prepared.values, prepared.warnings, prepared.bends
+
+
+def prepare_listed_import(files, project, mapping=None):
+    """Resolve matching entries before choosing a project-wide order."""
     groups = {}
     for file in files:
         folder = list_folder(file)
         if folder is not None:
             groups.setdefault(folder, []).append(file)
-    values, warnings, bends = {}, [], {}
+    entries, warnings = {}, []
     for folder, members in groups.items():
         try:
             found, notes = lookup(folder, members)
         except ValueError as error:
             warnings.append(str(error)); continue
         warnings.extend(notes)
-        for file, entry in found.items():
-            options = dict(thickness=entry['thickness_mm'], quantity=entry['quantity'])
-            material = resolve(project, entry['catalog_material'] or entry['material'], mapping)
-            if material is not None:
-                options['material'] = material
-            elif entry['material']:
-                warnings.append(f"{Path(file).name}: malzeme '{entry['material']}' Nesting projesinde yok; varsayılan malzeme kullanılır.")
-            values[str(file)] = options
-            if entry.get('bend_count') is not None:
-                bends[str(file)] = entry['bend_count']
-    return values, warnings, bends
+        entries.update(found)
+
+    orders = {OrderQuantity.from_data(entry['order']) if 'order' in entry else None
+              for entry in entries.values()}
+    order = next(iter(orders)) if len(orders) == 1 else None
+    fixed_totals = set(entries) if len(orders) > 1 else set()
+    if fixed_totals:
+        # Varsayılan, kullanıcı onayı bekliyor (karışık takım/yedek değerleri).
+        warnings.append('Seçilen aktarım satırlarında takım/yedek ayarları farklı veya eksik. '
+                        'Proje ayarı korunur ve bu satırlarda listedeki toplam adetler kullanılır.')
+    elif order is not None and order != project.order:
+        warnings.append(f'Aktarımın takım/yedek ayarı projeye uygulanacak ({order.describe()}). '
+                        'Adet montaj adedidir. Mevcut talep adetlerinin toplamı da yeniden hesaplanır.')
+
+    values, bends = {}, {}
+    for file, entry in entries.items():
+        options = dict(thickness=entry['thickness_mm'],
+                       quantity=entry['assembly_quantity'] if order is not None else entry['quantity'])
+        material = resolve(project, entry['catalog_material'] or entry['material'], mapping)
+        if material is not None:
+            options['material'] = material
+        elif entry['material']:
+            warnings.append(f"{Path(file).name}: malzeme '{entry['material']}' Nesting projesinde yok; varsayılan malzeme kullanılır.")
+        values[file] = options
+        if entry.get('bend_count') is not None:
+            bends[file] = entry['bend_count']
+    return ListedImport(values, warnings, bends, order, fixed_totals)

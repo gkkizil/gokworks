@@ -6,7 +6,9 @@ material, thickness, quantity and SHA-256. Nesting prefers these values over
 the file name; an entry whose SHA-256 no longer matches the file is flagged.
 
 Schema: ``gokworks.sheet_export`` version 1. Paths are relative to the list
-folder with forward slashes. Varsayılan, kullanıcı onayı bekliyor (dosya adı ve şema).
+folder with forward slashes. Entries may include the optional ``order`` data
+used to derive ``quantity`` from ``assembly_quantity``. Older readers ignore it.
+Varsayılan, kullanıcı onayı bekliyor (dosya adı ve şema).
 """
 
 from datetime import datetime, timezone
@@ -14,6 +16,8 @@ import hashlib
 import json
 import math
 from pathlib import Path
+
+from shared.order_quantity import OrderQuantity
 
 NAME = 'GOKWORKS-aktarim.json'
 SCHEMA = 'gokworks.sheet_export'
@@ -57,8 +61,14 @@ def _entry(raw):
     assembly = raw.get('assembly_quantity', quantity)
     if type(assembly) is not int or assembly < 0:
         raise ValueError('Aktarım listesinde montaj adedi geçersiz.')
-    return dict(entry, thickness_mm=float(thickness), quantity=quantity, assembly_quantity=assembly, sha256=digest,
-                bend_count=bends)
+    entry.update(thickness_mm=float(thickness), quantity=quantity, assembly_quantity=assembly,
+                 sha256=digest, bend_count=bends)
+    if raw.get('order') is not None:
+        order = OrderQuantity.from_data(raw['order'])
+        if 'assembly_quantity' not in raw or order.total(assembly) != quantity:
+            raise ValueError('Aktarım listesinde montaj adedi, takım/yedek ve toplam adet uyuşmuyor.')
+        entry['order'] = order.to_data()
+    return entry
 
 
 def read(folder):

@@ -76,6 +76,8 @@ class Part:
     base_quantity: int | None = None
     # Bends per piece (M3), from the DXF/DWG transfer list or typed; None = unknown.
     bend_count: int | None = None
+    # An imported production count with no common project-wide order.
+    quantity_is_total: bool = False
 
     @property
     def polygon(self):
@@ -250,6 +252,8 @@ class Project:
             for key in ('marking','source_marking','base_quantity','bend_count'):
                 if part[key] is None:
                     part.pop(key)
+            if not part['quantity_is_total']:
+                part.pop('quantity_is_total')
         for sheet in data['sheets']:
             if sheet['geometry'] is None:
                 sheet.pop('geometry')
@@ -286,7 +290,7 @@ class Project:
     def ordered(self, part, base):
         """Part with a new demand count under the project's sets and spares."""
         base = integer(base, 'Adet')
-        if self.order.is_default:
+        if self.order.is_default or part.quantity_is_total:
             return replace(part, quantity=base, base_quantity=None)
         return replace(part, quantity=self.order.total(base), base_quantity=base)
 
@@ -296,6 +300,9 @@ class Project:
             raise ValueError('Takım/yedek ayarı geçersiz.')
         parts = []
         for part in self.parts:
+            if part.quantity_is_total:
+                parts.append(part)
+                continue
             base = part.ordered_from
             total = order.total(base)
             parts.append(replace(part, quantity=total, base_quantity=None if order.is_default else base))
@@ -331,7 +338,12 @@ class Project:
             integer(p.quantity, 'Parça adedi')
             if p.bend_count is not None and (type(p.bend_count) is not int or not 0 <= p.bend_count <= 10000):
                 raise ValueError(p.code + ': büküm sayısı 0–10000 arasında tam sayı olmalı.')
-            if p.base_quantity is not None:
+            if type(p.quantity_is_total) is not bool:
+                raise ValueError(p.code + ': toplam adet seçeneği geçersiz.')
+            if p.quantity_is_total:
+                if p.base_quantity is not None:
+                    raise ValueError(p.code + ': doğrudan verilen toplam adedin montaj adedi olamaz.')
+            elif p.base_quantity is not None:
                 if type(p.base_quantity) is not int or self.order.is_default:
                     raise ValueError('Takım/yedek öncesi parça adedi geçersiz.')
                 integer(p.base_quantity, 'Montaj adedi')

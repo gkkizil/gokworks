@@ -1375,11 +1375,12 @@ class NestingPage(BasePage):
                         grouped=f.value('grouped'),drawing_layout=f.value('drawing_layout'),bend_marking=f.value('bend_marking')))
         retained = {k:defaults[k] for k in ('thickness','quantity')} if entry else None
         listed = {}
+        prepared = None
         if entry is None:
-            from .transfer_import import listed_values
+            from .transfer_import import prepare_listed_import
             from gui_qt.material_map import load as material_map
-            listed, notes, bends = listed_values(files, self.project, material_map(self.settings))
-            self.pending_bends = {**getattr(self,'pending_bends',{}), **bends}
+            prepared = prepare_listed_import(files, self.project, material_map(self.settings))
+            listed, notes = prepared.values, prepared.warnings
             if listed:
                 notes.insert(0, f'{len(listed)} dosyanın kalınlık, adet ve malzemesi aktarım listesinden (GOKWORKS-aktarim.json) alındı.')
             detail = ' '.join(filter(None, (detail, *notes)))
@@ -1387,10 +1388,18 @@ class NestingPage(BasePage):
                               review=entry.get('contour_review') if entry else None,detail=detail,listed=listed)
         try:
             if dialog.exec() == QDialog.Accepted:
-                self.import_files(files,retry_id=retry_id,per_file=dialog.value)
+                transfer_order = None
+                if prepared is not None:
+                    self.pending_bends = {**getattr(self,'pending_bends',{}), **prepared.bends}
+                    for plan in dialog.value:
+                        if plan['source'] not in listed or plan['options']['drawing_layout']:
+                            continue
+                        transfer_order = prepared.order
+                        plan['quantity_is_total'] = plan['source'] in prepared.fixed_totals
+                self.import_files(files,retry_id=retry_id,per_file=dialog.value,transfer_order=transfer_order)
         finally: dialog.deleteLater()
 
-    def import_files(self, files, *, retry_id=None, per_file=None, **options):
+    def import_files(self, files, *, retry_id=None, per_file=None, transfer_order=None, **options):
         if not self.can_start(): return
         from .import_plan import normalize_options
         files = list(files)
@@ -1422,29 +1431,36 @@ class NestingPage(BasePage):
                 file_options = normalize_options({**(entry['options'] if entry else {}),**options,**plan.get('options',{})})
                 draft = deepcopy(entry) if entry else dict(id=uid(),source=str(path))
                 draft.update(source=str(path),status='pending',detail='Okuma sırasında.',options=file_options)
-                for metadata_key in ('part_code','contour_approval'):
+                for metadata_key in ('part_code','contour_approval','quantity_is_total'):
                     if metadata_key in plan: draft[metadata_key] = deepcopy(plan[metadata_key])
                 # Preserve successful geometry until replacement has passed all checks.
                 if entry:
                     draft['part_ids'] = [p.id for p in parts_by_source.get(key,[])]
-                old_ids = set(draft.get('part_ids',[]))
-                draft['replace_quantity'] = sum(p.quantity for p in self.project.parts if p.id in old_ids)
                 entries.append(draft)
         except (ValueError,TypeError) as error: return self.set_status(error,True)
         # No live project mutation until every selection option has validated.
         if not entries:
             return self.set_status(f'{skipped} dosya zaten yüklü; tekrar eklenmedi.')
+        if transfer_order is not None and transfer_order != self.project.order:
+            try:
+                self.project.apply_order(transfer_order)
+            except ValueError as error:
+                return self.set_status(error,True)
+        order = self.project.order
+        quantities = {p.id: p.quantity for p in self.project.parts}
+        for draft in entries:
+            draft['replace_quantity'] = sum(quantities.get(key, 0) for key in draft.get('part_ids', []))
         self.search.clear(); self.invalidate(); self.parts_toggle.setChecked(True)
         for draft in entries:
             entry = next((e for e in self.imports if e['id']==draft['id']),None)
             saved = {k:v for k,v in deepcopy(draft).items() if k!='replace_quantity'}
             if entry is not None: entry.update(saved)
             else: self.imports.append(saved)
-        existing_quantity = sum(p.quantity for p in self.project.parts)
+        existing_quantity = sum(quantities.values())
         self.refresh()
         def operation(sink,stop):
             from modules.nesting.batch_import import import_batch
-            import_batch(entries,{},sink,stop,existing_quantity=existing_quantity)
+            import_batch(entries,{},sink,stop,existing_quantity=existing_quantity,order=order)
         self.jobs.start(self,operation)
         self.set_status(f'{len(entries)} DXF/DWG dosyası sıraya eklendi; konturlar okunuyor…'
                         +(f' {skipped} dosya zaten yüklü; tekrar eklenmedi.' if skipped else ''))
@@ -1744,8 +1760,6 @@ class NestingPage(BasePage):
                     if value['parts']:
                         old_ids = set(entry.get('part_ids',[]))
                         self.project.parts = [p for p in self.project.parts if p.id not in old_ids]
-                        # File-name counts are demand counts; sets and spares apply to them.
-                        value['parts'] = [self.project.ordered(p,p.quantity) for p in value['parts']]
                         bends = getattr(self,'pending_bends',{}).get(entry['source'])
                         if bends is not None:
                             value['parts'] = [replace(p,bend_count=bends) for p in value['parts']]

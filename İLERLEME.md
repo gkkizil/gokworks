@@ -26,6 +26,25 @@ Test ortamı: Windows, `../gokworks/.venv`, `QT_QPA_PLATFORM=offscreen`,
   Nesting/Profil kesim proje dosyaları takım/yedek veya fiyat tablosu
   kullanılınca sürüm 2 yazılır (kullanılmıyorsa sürüm 1 kalır).
 
+## Codex A1 · DXF aktarımında takım/yedeğin ikinci kez uygulanması — bitti
+- Dal / PR: `agent/codex`, görev tabanı `887b8ba`.
+- Değişen dosyalar: `shared/transfer_list.py`, `modules/dxf_dwg/exporter.py`
+  ve aktarım testleri; Nesting `transfer_import.py`, `batch_import.py`,
+  `models.py`, `storage.py`, `ui.py` ve aktarım testleri.
+- Davranış: aktarım listesi sürüm 1'de isteğe bağlı `order` yazar. Ortak ayar
+  varsa montaj adedi ve takım/yedek projeye alınır. Eski listeler eskisi gibi
+  okunur. 12 montaj adedi, 2 takım ve %10 yedekle 27 kalır. İçe aktarma sınırı
+  üretim adetleri üzerinden denetlenir.
+- Uygulanan varsayılan: karışık veya eksik takım/yedek satırları birbirine
+  karışmışsa listedeki toplamlar sabit kalır, proje ayarı korunur ve pencere
+  uyarır. **Varsayılan, kullanıcı onayı bekliyor.** Sabit adetli projeler
+  sürüm 3 kaydedilir. Sürüm 1 ve 2 okunmaya devam eder.
+- Testler: Windows ve Qt offscreen, aktarım, takım/yedek, büküm ve üç DXF
+  içe aktarma grubu birlikte 39 geçti. Karışık adetlerin kaydet/aç döngüsü doğrulandı.
+- Canlı SolidWorks doğrulaması: aktarım listesi yazımı sahte CAD nesneleriyle
+  doğrulandı. Gerçek sac parçasında DXF/DWG dışa aktarma ve Nesting'e gönder
+  akışı canlı SolidWorks'te ayrıca denenebilir.
+
 ## S1 · Takım ve yedek adedi — bitti
 - Dal / PR: `agent/claude`
 - Plan: ortak hesap `shared/order_quantity.py` (`OrderQuantity`):
