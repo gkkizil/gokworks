@@ -7,7 +7,8 @@ PROFILE_FIELDS = ('code', 'section', 'kind', 'material', 'surface', 'standard', 
                   'price', 'price_unit', 'supplier', 'min_level', 'min_unit', 'min_offcut', 'note', 'active')
 # Entities whose state a movement records and a reversal restores: table -> stored columns.
 STATEFUL = {'bar': ('bars', ('count', 'location')), 'offcut': ('offcuts', ('status', 'location', 'length')),
-            'reservation': ('reservations', ('status',))}
+            'reservation': ('reservations', ('status',)),
+            'sheet': ('sheets', ('name', 'material', 'thickness', 'width', 'height', 'stock', 'remnant', 'source'))}
 
 
 def profile_by_key(db, key):
@@ -121,6 +122,13 @@ def set_state(db, ref_kind, ref_id, values):
     values = {k: v for k, v in values.items() if k in columns}
     if values:
         db.execute(f'UPDATE {table} SET {", ".join(f"{k}=?" for k in values)} WHERE id=?', list(values.values()) + [ref_id])
+
+
+def insert_sheet(db, key, values, created):
+    columns = ('sheet_key', *values, 'created')
+    cursor = db.execute(f'INSERT INTO sheets({", ".join(columns)}) VALUES ({", ".join("?"*len(columns))})',
+                        (key, *values.values(), created))
+    return cursor.lastrowid
 
 
 def insert_movement(db, **values):

@@ -51,7 +51,25 @@ def decode(value):
 
 
 class StockLibrary:
-    def __init__(self,settings):self.settings=settings
+    def __init__(self,settings,ledger=None):
+        # ledger: callable returning a SheetLedger (T1), opened on first use; None = no mirror.
+        self.settings=settings;self._ledger_factory=ledger;self._ledger=None;self.ledger_error=''
+
+    def ledger(self):
+        if self._ledger is None and self._ledger_factory is not None:
+            self._ledger=self._ledger_factory()
+            try:self._ledger.migrate(self.read())
+            except ValueError:self._ledger.migrate(None)
+        return self._ledger
+
+    def _mirror(self,action):
+        """Write the ledger after the settings commit; a failure is reported, never hidden."""
+        self.ledger_error=''
+        try:
+            ledger=self.ledger()
+            if ledger is not None:action(ledger)
+        except Exception as error:
+            self.ledger_error=f'Sac stok defterine yazılamadı: {error}'
 
     def read(self):
         value=self.settings.current(KEY,_MISSING)
@@ -105,6 +123,7 @@ class StockLibrary:
         self.settings.set(KEY,self._payload(saved,keys))
         if not self.settings.flush():
             raise OSError(self.settings.last_error or 'Ayar dosyası kaydedilemedi.')
+        self._mirror(lambda ledger:ledger.sync(saved.sheets))
 
     def has_cut(self,key,*,refresh=False):
         values = self.settings.current(KEY,{}) if refresh else self.settings.get(KEY,{})
@@ -140,3 +159,6 @@ class StockLibrary:
         updated = self._payload(saved,[*keys,plan.key])
         if not self.settings.commit(KEY,updated):
             raise OSError(self.settings.last_error or 'Kesim stoğa işlenemedi.')
+        consumed=[(project.sheet(sheet_id),quantity) for sheet_id,quantity in plan.consumed]
+        added=[sheet for sheet in plan.remnants if sheet.id in selected]
+        self._mirror(lambda ledger:ledger.record_cut(plan.key,consumed,added,project=project.name))

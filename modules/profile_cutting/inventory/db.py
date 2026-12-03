@@ -2,7 +2,7 @@
 import sqlite3
 from contextlib import contextmanager
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 _SCHEMA_V1 = """
 CREATE TABLE IF NOT EXISTS schema_version (version INTEGER NOT NULL);
@@ -89,7 +89,25 @@ CREATE INDEX IF NOT EXISTS bars_profile ON bars(profile_id);
 CREATE INDEX IF NOT EXISTS offcuts_profile ON offcuts(profile_id, status);
 """
 
-MIGRATIONS = {1: _SCHEMA_V1}   # version -> script that brings version-1 to version
+# T1: Nesting sheet plates and remnants share this database and its movement ledger.
+_SCHEMA_V2 = """
+CREATE TABLE IF NOT EXISTS sheets (
+    id INTEGER PRIMARY KEY,
+    sheet_key TEXT NOT NULL UNIQUE,
+    name TEXT NOT NULL,
+    material TEXT NOT NULL,
+    thickness TEXT NOT NULL,
+    width TEXT NOT NULL,
+    height TEXT NOT NULL,
+    stock INTEGER NOT NULL CHECK (stock >= 0),
+    remnant INTEGER NOT NULL DEFAULT 0,
+    source TEXT NOT NULL DEFAULT '',
+    created TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS sheets_material ON sheets(material, thickness)
+"""
+
+MIGRATIONS = {1: _SCHEMA_V1, 2: _SCHEMA_V2}   # version -> script that brings version-1 to version
 
 
 def connect(path):
