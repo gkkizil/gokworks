@@ -34,8 +34,10 @@ def test_press_brake_coverage_separates_sampled_from_continuous_and_lists_machin
     table = levels(brake.COVERAGE)
     assert table['Sac – takım çarpışması'] == PARTIAL
     for topic in ('Tezgâh gövdesi (üst kiriş, alt ray)', 'Arka dayama', 'Yeniden tutuş / parça çevirme',
-                  'Büküm kuvveti (tonaj)', 'Geri yaylanma', 'CNC strok / eksen değerleri'):
+                  'CNC strok / eksen değerleri'):
         assert table[topic] == UNSUPPORTED, topic
+    # K2/K3: a general force estimate and a springback estimate from user data, never full support.
+    assert table['Büküm kuvveti (tonaj)'] == PARTIAL and table['Geri yaylanma'] == PARTIAL
     assert 'sürekli kanıtlanmaz' in brake.PASS_MEANING
 
 

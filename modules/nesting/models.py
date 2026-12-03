@@ -10,6 +10,8 @@ from shapely import affinity
 from shapely.errors import GEOSException
 from shapely.geometry import box, shape, mapping
 
+from shared.order_quantity import OrderQuantity
+
 
 def uid():
     return uuid.uuid4().hex
@@ -70,10 +72,17 @@ class Part:
     endpoint_error: float = 0
     marking: Marking | None = None
     source_marking: dict | None = None
+    # Count before sets/spares; None when the project has none (quantity is the count).
+    base_quantity: int | None = None
 
     @property
     def polygon(self):
         return shape(self.geometry)
+
+    @property
+    def ordered_from(self):
+        """The assembly/demand count the production quantity was derived from."""
+        return self.quantity if self.base_quantity is None else self.base_quantity
 
     @property
     def area(self):
@@ -137,6 +146,9 @@ class Options:
     engine: str = 'Sparrow + GOKWORKS'
 
 
+PRICE_KEYS = ('material', 'thickness', 'cut_price_m', 'piercing_price', 'speed_m_min')
+
+
 @dataclass
 class Operations:
     cut_price_m: float = 0
@@ -145,6 +157,42 @@ class Operations:
     fixed: float = 0
     profit_percent: float = 0
     vat_percent: float = 0
+    # Rows {material, thickness, cut_price_m, piercing_price, speed_m_min|None} (M1).
+    # A part without a row uses the single prices above.
+    price_table: list[dict] = field(default_factory=list)
+
+    def price_row(self, material, thickness):
+        """Row for a material name/id and thickness (mm), or None."""
+        names = {str(m).casefold() for m in (material if isinstance(material, tuple) else (material,))}
+        return next((row for row in self.price_table if str(row['material']).casefold() in names
+                     and math.isclose(row['thickness'], thickness, rel_tol=0, abs_tol=1e-6)), None)
+
+
+def validate_price_table(rows):
+    """Thickness price rows; returns them normalised (numbers as float, empty speed None)."""
+    if not isinstance(rows, list) or len(rows) > 1000:
+        raise ValueError('Kesim fiyat tablosu geçersiz.')
+    result, seen = [], set()
+    for row in rows:
+        if not isinstance(row, dict) or set(row) != set(PRICE_KEYS):
+            raise ValueError('Kesim fiyat tablosu satırı geçersiz.')
+        material = row['material']
+        if not isinstance(material, str) or not material.strip():
+            raise ValueError('Fiyat tablosunda malzeme adı gerekli.')
+        thickness = number(row['thickness'], 'Fiyat tablosu kalınlığı', positive=True)
+        key = (material.strip().casefold(), round(thickness, 6))
+        if key in seen:
+            raise ValueError(f'Fiyat tablosunda {material} · {thickness:g} mm iki kez var.')
+        seen.add(key)
+        speed = row['speed_m_min']
+        if speed in (None, ''):
+            speed = None
+        else:
+            speed = number(speed, 'Kesim hızı m/dk', positive=True)
+        result.append(dict(material=material.strip(), thickness=thickness,
+                           cut_price_m=number(row['cut_price_m'], 'Kesim TL/m'),
+                           piercing_price=number(row['piercing_price'], 'TL/delme'), speed_m_min=speed))
+    return result
 
 
 @dataclass
@@ -181,11 +229,17 @@ class Project:
     sheets: list[Sheet] = field(default_factory=list)
     options: Options = field(default_factory=Options)
     operations: Operations = field(default_factory=Operations)
+    order: OrderQuantity = field(default_factory=OrderQuantity)
 
     def to_data(self):
         data = asdict(self)
+        # Optional records stay out of old projects, keeping their hashes and version.
+        if self.order.is_default:
+            data.pop('order')
+        if not self.operations.price_table:
+            data['operations'].pop('price_table')
         for part in data['parts']:
-            for key in ('marking','source_marking'):
+            for key in ('marking','source_marking','base_quantity'):
                 if part[key] is None:
                     part.pop(key)
         for sheet in data['sheets']:
@@ -215,6 +269,31 @@ class Project:
                 sheet.pop(key,None)
         return hashlib.sha256(json.dumps(data,sort_keys=True,allow_nan=False).encode()).hexdigest()
 
+    def uses_extended_schema(self):
+        """Records an older GOKWORKS cannot read: saved as format version 2."""
+        return (not self.order.is_default or any(p.base_quantity is not None for p in self.parts)
+                or bool(self.operations.price_table))
+
+    def ordered(self, part, base):
+        """Part with a new demand count under the project's sets and spares."""
+        base = integer(base, 'Adet')
+        if self.order.is_default:
+            return replace(part, quantity=base, base_quantity=None)
+        return replace(part, quantity=self.order.total(base), base_quantity=base)
+
+    def apply_order(self, order):
+        """Change sets/spares; every part keeps its demand count, totals follow."""
+        if not isinstance(order, OrderQuantity):
+            raise ValueError('Takım/yedek ayarı geçersiz.')
+        parts = []
+        for part in self.parts:
+            base = part.ordered_from
+            total = order.total(base)
+            parts.append(replace(part, quantity=total, base_quantity=None if order.is_default else base))
+        if sum(p.quantity for p in parts) > 10000:
+            raise ValueError('Bir projede en fazla 10000 parça örneği desteklenir.')
+        self.order, self.parts = order, parts
+
     def material(self, key):
         return next(m for m in self.materials if m.id == key)
 
@@ -241,6 +320,14 @@ class Project:
             if type(p.quantity) is not int or type(p.grain_locked) is not bool:
                 raise ValueError('Parça adedi tam sayı, hadde kilidi doğru/yanlış olmalı.')
             integer(p.quantity, 'Parça adedi')
+            if p.base_quantity is not None:
+                if type(p.base_quantity) is not int or self.order.is_default:
+                    raise ValueError('Takım/yedek öncesi parça adedi geçersiz.')
+                integer(p.base_quantity, 'Montaj adedi')
+                if p.quantity != self.order.total(p.base_quantity):
+                    raise ValueError(p.code + ': toplam adet takım ve yedek ayarıyla uyuşmuyor.')
+            elif not self.order.is_default and p.quantity != self.order.total(p.quantity):
+                raise ValueError(p.code + ': takım/yedek öncesi adet kaydı eksik.')
             g = p.polygon
             if g.geom_type not in ('Polygon', 'MultiPolygon') or not g.is_valid or g.is_empty or g.area <= 0:
                 raise ValueError(p.code + ': geçerli kapalı kontur gerekli.')
@@ -302,4 +389,7 @@ class Project:
             raise ValueError('1–360 geçerli dönüş açısı tanımlayın.')
         integer(o.seed, 'Deneme sırası kodu', minimum=0, maximum=2**32-1)
         for key, value in asdict(self.operations).items():
-            number(value, key)
+            if key != 'price_table':
+                number(value, key)
+        if validate_price_table(self.operations.price_table) != self.operations.price_table:
+            raise ValueError('Kesim fiyat tablosu normalleştirilmemiş.')

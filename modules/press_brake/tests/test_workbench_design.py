@@ -26,8 +26,11 @@ def finish(w, qtbot, timeout=60000):
 
 
 def test_three_check_results_keep_their_own_words_symbols_and_colours():
-    assert {k: v[1] for k, v in STATES.items() if k} == STATUS          # same texts as the service and the PDF
-    assert len({v[0] for v in STATES.values()}) == 4 and len({v[2] for v in STATES.values()}) == 4
+    checks = {k: v for k, v in STATES.items() if k != 'overload'}
+    assert {k: v[1] for k, v in checks.items() if k} == STATUS          # same texts as the service and the PDF
+    assert len({v[0] for v in checks.values()}) == 4 and len({v[2] for v in checks.values()}) == 4
+    # The tonnage warning (K2) is not a check result: its own symbol and words, warning tone.
+    assert STATES['overload'][0] not in {v[0] for v in checks.values()} and STATES['overload'][2] == 'warning'
 
 
 def test_scene_mouse_leave_and_view_cube_click_do_not_break_the_bend_annotations(window, qtbot):

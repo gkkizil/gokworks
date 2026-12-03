@@ -1,0 +1,126 @@
+"""DXF/DWG → Nesting transfer list (S2), without Qt or CAD.
+
+``GOKWORKS-aktarim.json`` lives in the root of the DXF/DWG output folder. Each
+exported file is one entry with its source, configuration, body, code,
+material, thickness, quantity and SHA-256. Nesting prefers these values over
+the file name; an entry whose SHA-256 no longer matches the file is flagged.
+
+Schema: ``gokworks.sheet_export`` version 1. Paths are relative to the list
+folder with forward slashes. Varsayılan, kullanıcı onayı bekliyor (dosya adı ve şema).
+"""
+
+from datetime import datetime, timezone
+import hashlib
+import json
+import math
+from pathlib import Path
+
+NAME = 'GOKWORKS-aktarim.json'
+SCHEMA = 'gokworks.sheet_export'
+VERSION = 1
+MAX_ENTRIES = 10000
+MAX_BYTES = 20*1024*1024
+TEXT = ('path', 'source', 'configuration', 'body', 'code', 'material', 'catalog_material', 'format')
+
+
+def sha256(path):
+    digest = hashlib.sha256()
+    with open(path, 'rb') as stream:
+        for block in iter(lambda: stream.read(1 << 20), b''):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def relative(path, root):
+    return Path(path).resolve().relative_to(Path(root).resolve()).as_posix()
+
+
+def _entry(raw):
+    if not isinstance(raw, dict):
+        raise ValueError('Aktarım listesi satırı geçersiz.')
+    entry = {key: raw.get(key, '') for key in TEXT}
+    if any(not isinstance(value, str) for value in entry.values()) or not entry['path']:
+        raise ValueError('Aktarım listesi metin alanları geçersiz.')
+    if entry['path'].startswith(('/', '\\')) or '..' in Path(entry['path']).parts or ':' in entry['path']:
+        raise ValueError('Aktarım listesi yolu listenin klasörü dışında.')
+    thickness, quantity = raw.get('thickness_mm'), raw.get('quantity')
+    if isinstance(thickness, bool) or not isinstance(thickness, (int, float)) or not math.isfinite(thickness) or thickness <= 0:
+        raise ValueError('Aktarım listesinde kalınlık geçersiz.')
+    if type(quantity) is not int or not 1 <= quantity <= 10000:
+        raise ValueError('Aktarım listesinde adet geçersiz.')
+    digest = raw.get('sha256')
+    if not isinstance(digest, str) or len(digest) != 64 or any(c not in '0123456789abcdef' for c in digest):
+        raise ValueError('Aktarım listesinde SHA-256 geçersiz.')
+    assembly = raw.get('assembly_quantity', quantity)
+    if type(assembly) is not int or assembly < 0:
+        raise ValueError('Aktarım listesinde montaj adedi geçersiz.')
+    return dict(entry, thickness_mm=float(thickness), quantity=quantity, assembly_quantity=assembly, sha256=digest)
+
+
+def read(folder):
+    """Entries of the list in ``folder`` keyed by relative path; {} when there is none."""
+    path = Path(folder)/NAME
+    if not path.is_file():
+        return {}
+    if path.stat().st_size > MAX_BYTES:
+        raise ValueError('Aktarım listesi 20 MB sınırını aşıyor.')
+    try:
+        data = json.loads(path.read_text(encoding='utf-8'))
+    except (OSError, UnicodeError, ValueError) as error:
+        raise ValueError(f'{NAME} okunamadı: {error}') from None
+    if not isinstance(data, dict) or data.get('schema') != SCHEMA or data.get('version') != VERSION:
+        raise ValueError(f'{NAME}: şema veya sürüm desteklenmiyor.')
+    files = data.get('files')
+    if not isinstance(files, list) or len(files) > MAX_ENTRIES:
+        raise ValueError(f'{NAME}: dosya listesi geçersiz.')
+    entries = {}
+    for raw in files:
+        entry = _entry(raw)
+        entries[entry['path'].casefold()] = entry
+    return entries
+
+
+def write(folder, entries, *, now=None):
+    """Merge ``entries`` into the folder's list (same path replaced) and publish it atomically.
+
+    Entries of files that no longer exist are dropped. Returns the list path.
+    """
+    from shared.files import write_text_atomic
+    folder = Path(folder)
+    try:
+        current = read(folder)
+    except ValueError:
+        current = {}             # a damaged list is rebuilt from this export
+    for entry in entries:
+        entry = _entry(entry)
+        current[entry['path'].casefold()] = entry
+    kept = [entry for key, entry in sorted(current.items()) if (folder/entry['path']).is_file()]
+    payload = dict(schema=SCHEMA, version=VERSION, unit='mm',
+                   created=(now or datetime.now(timezone.utc)).isoformat(), files=kept)
+    return write_text_atomic(folder/NAME, json.dumps(payload, ensure_ascii=False, indent=2))
+
+
+def lookup(folder, files):
+    """For files under ``folder``: ({path: entry} with matching hash, [warnings])."""
+    entries = read(folder)
+    found, warnings = {}, []
+    if not entries:
+        return found, warnings
+    root = Path(folder).resolve()
+    for file in files:
+        try:
+            key = relative(file, root).casefold()
+        except ValueError:
+            continue
+        entry = entries.get(key)
+        if entry is None:
+            continue
+        try:
+            actual = sha256(file)
+        except OSError as error:
+            warnings.append(f'{Path(file).name}: okunamadı ({error}).'); continue
+        if actual != entry['sha256']:
+            warnings.append(f'{Path(file).name}: aktarım listesindeki SHA-256 tutmuyor; dosya adından okundu.')
+            continue
+        found[str(file)] = entry
+    return found, warnings

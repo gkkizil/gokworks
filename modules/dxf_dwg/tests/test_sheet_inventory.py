@@ -1,3 +1,4 @@
+import json
 from copy import deepcopy
 from pathlib import Path
 from queue import Queue
@@ -420,8 +421,12 @@ def test_rebuild_failure_before_export_blocks_only_the_failed_part(env, tmp_path
     summary = events.queue[-1][1]
     assert summary['processed'] == 2 and summary['succeeded'] == summary['failed'] == 1
     assert not broken.export_calls and len(healthy.export_calls) == 2
-    assert {path.suffix for path in (tmp_path / 'out').iterdir()} == {'.dxf', '.dwg'}
-    assert all('Healthy' in path.name for path in (tmp_path / 'out').iterdir())
+    # Drawings plus the transfer list (S2) that names only the exported part.
+    assert {path.suffix for path in (tmp_path / 'out').iterdir() if path.name != 'GOKWORKS-aktarim.json'} == {'.dxf', '.dwg'}
+    assert (tmp_path / 'out' / 'GOKWORKS-aktarim.json').is_file()
+    assert all('Healthy' in path.name for path in (tmp_path / 'out').iterdir() if path.suffix != '.json')
+    listed = json.loads((tmp_path / 'out' / 'GOKWORKS-aktarim.json').read_text(encoding='utf-8'))['files']
+    assert len(listed) == 2 and all('Healthy' in entry['path'] for entry in listed)
     assert app.ActiveDoc is root and not app.saves
     assert before == {model.path: Path(model.path).read_bytes() for model in (broken, healthy)}
 

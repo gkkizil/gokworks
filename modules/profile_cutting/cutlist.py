@@ -127,7 +127,7 @@ def from_scan(scan):
 
 def from_project(project, title='Kesim listesi'):
     entries = [(d.profile, d.material, number(d.length, 'Boy', positive=True), angle(d.angle1), angle(d.angle2),
-                quantity(d.count), d.source if d.source != 'Manuel' else '') for d in project.demands]
+                project.total(d), d.source if d.source != 'Manuel' else '') for d in project.demands]
     return CutList(title, '', _merge(entries), [], 0, _now())
 
 

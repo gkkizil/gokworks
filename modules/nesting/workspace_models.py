@@ -21,6 +21,7 @@ class Node:
     title: str = ''
     count: int = 0
     children: list = field(default_factory=list)
+    total: int = 0
     identifier: str = ''
     is_part: bool = False
 
@@ -52,6 +53,7 @@ class PartTreeModel(QAbstractProxyModel):
             group = groups[key]
             leaf = Node(len(group.children), row, group, identifier=data['id'],is_part=not imported)
             group.children.append(leaf); group.count += data.get('quantity') or 0
+            group.total += data.get('total') or 0
             self.by_source_row[row] = leaf; self.by_id[data['id']] = leaf
         self.groups = list(groups.values())
         self.endResetModel()
@@ -98,10 +100,11 @@ class PartTreeModel(QAbstractProxyModel):
                 return self.thumbnail_provider(node.identifier)
         if node.source_row >= 0: return self.sourceModel().data(self.mapToSource(index), role)
         if role == Qt.DisplayRole:
+            if index.column() == 5: return node.total or None
             return node.title if index.column() == 0 else node.count if index.column() == 1 and node.count else None
         if role == Qt.FontRole:
             font = QFont(); font.setBold(True); return font
-        if role == Qt.ToolTipRole: return f'{node.title}\n{len(node.children)} kayıt · {node.count} kesilecek parça'
+        if role == Qt.ToolTipRole: return f'{node.title}\n{len(node.children)} kayıt · {node.total or node.count} kesilecek parça'
         if role == Qt.UserRole: return dict(kind='group', title=node.title)
         return None
 

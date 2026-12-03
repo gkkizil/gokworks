@@ -87,6 +87,7 @@ class FlatView(QGraphicsView):
 class PreviewPanel(QWidget):
     refreshRequested = Signal()
     meshVisibilityChanged = Signal(bool)
+    flatVisibilityChanged = Signal(bool)
 
     def __init__(self):
         super().__init__()
@@ -107,9 +108,16 @@ class PreviewPanel(QWidget):
         self.mesh_toggle.setChecked(True)
         self.mesh_toggle.setToolTip('3D model önizlemesini göster / gizle (açınım ve parça bilgileri kalır)')
         self.mesh_toggle.setAccessibleName('3D önizlemeyi aç veya kapat')
-        header = QHBoxLayout(); header.setSpacing(6)
-        header.addWidget(self.source_label, 1); header.addWidget(self.mesh_toggle, 0, Qt.AlignTop)
-        body.addLayout(header)
+        # Same for the 2D flat pattern: only its drawing is hidden; the flat is still read,
+        # because the export check and the part data depend on it.
+        self.flat_toggle = QPushButton('2D açınım: Açık'); self.flat_toggle.setCheckable(True)
+        self.flat_toggle.setChecked(True)
+        self.flat_toggle.setToolTip('2D açınım çizimini göster / gizle (açınım yine okunur ve kontrol edilir)')
+        self.flat_toggle.setAccessibleName('2D açınımı aç veya kapat')
+        body.addWidget(self.source_label)
+        toggles = QHBoxLayout(); toggles.setSpacing(6)
+        toggles.addWidget(self.mesh_toggle); toggles.addWidget(self.flat_toggle); toggles.addStretch()
+        body.addLayout(toggles)
         self.splitter = QSplitter(Qt.Vertical)
         self.splitter.setChildrenCollapsible(False)
         upper = QWidget(); layout = QVBoxLayout(upper); layout.setContentsMargins(0, 0, 0, 0); layout.setSpacing(3)
@@ -158,6 +166,7 @@ class PreviewPanel(QWidget):
         self.flat_fit.clicked.connect(self.flat_view.fit)
         self.refresh_button.clicked.connect(self.refreshRequested)
         self.mesh_toggle.toggled.connect(self.set_mesh_visible)
+        self.flat_toggle.toggled.connect(self.set_flat_visible)
         self.perspective.toggled.connect(self.camera_changed)
         self.edges.toggled.connect(self.camera_changed)
 
@@ -175,6 +184,21 @@ class PreviewPanel(QWidget):
 
     def mesh_visible(self):
         return self.mesh_toggle.isChecked()
+
+    def set_flat_visible(self, visible):
+        """Show or hide the 2D flat drawing; the 3D model and part data stay."""
+        visible = bool(visible)
+        if self.flat_toggle.isChecked() != visible:
+            self.flat_toggle.setChecked(visible)       # re-enters through toggled
+            return
+        self.flat_toggle.setText('2D açınım: ' + ('Açık' if visible else 'Kapalı'))
+        self.flat_section.setVisible(visible)
+        if visible:
+            self.flat_view.fit()
+        self.flatVisibilityChanged.emit(visible)
+
+    def flat_visible(self):
+        return self.flat_toggle.isChecked()
 
     def set_appearance(self, appearance):
         """Theme hook: both drawing surfaces use the ``canvas`` token."""
@@ -196,6 +220,8 @@ class PreviewPanel(QWidget):
         self.flat_label.setText('Açınım · henüz okunmadı')
 
     def focus_flat(self):
+        if not self.flat_visible():
+            return                                     # the user chose not to see the 2D drawing
         self.scroll.ensureWidgetVisible(self.flat_section, 0, 8)
         self.flat_view.fit()
 

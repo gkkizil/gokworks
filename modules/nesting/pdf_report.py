@@ -4,6 +4,7 @@ from html import escape
 import re
 
 from shared.report_style import local_time
+from modules.nesting.report import time_note
 
 
 def _text(value):
@@ -67,6 +68,17 @@ def report_html(project, result, totals):
         ('Piercing TL', 'piercing_cost'), ('Hazırlık TL', 'setup'), ('Sabit gider TL', 'fixed'),
         ('Kâr TL', 'profit'), ('KDV TL', 'vat')]]))
     text.append(f'<p class="total">Genel toplam TL: {totals["total"]:.2f}</p>')
+    if any(r['source'] == 'tablo' for r in totals['price_rows']):
+        text.append('<h3>Kalınlığa göre kesim fiyatları</h3>')
+        text.append(_table(['Malzeme / kalınlık', 'Kaynak', 'Kesim m', 'Kontur', 'TL/m', 'TL/delme', 'Kesim TL', 'Delme TL'],
+                           [22, 10, 11, 9, 11, 11, 13, 13],
+                           [(r['parts'] if r['source'] != 'tablo' else f"{r['material']} · {r['thickness']:g} mm",
+                             r['source'], _number(r['cut_length_m'], 2), r['piercing_count'], _number(r['cut_price_m'], 2),
+                             _number(r['piercing_price'], 2), f"{r['cut_cost']:.2f}", f"{r['piercing_cost']:.2f}")
+                            for r in totals['price_rows']]))
+    if totals.get('price_fallback'):
+        text.append('<p><b>Tek fiyata düşen parçalar:</b> ' + _text('; '.join(totals['price_fallback']))
+                    + '. Kalınlık fiyat tablosunda satırı olmadığı için maliyet formundaki tek fiyat kullanıldı.</p>')
 
     text.append('<h2 class="page">Parça özeti</h2>')
     for p in totals['part_summary']:
@@ -76,7 +88,10 @@ def report_html(project, result, totals):
         text.append(_metrics([
             ('Malzeme / kalınlık', f"{p['material']} / {p['thickness']:g} mm"), ('Adet', p['quantity']),
             ('Tek parça kg', f"{p['weight']:.3f}"), ('Toplam kg', f"{p['total_weight']:.3f}"),
-            ('Net alan mm² / adet', f"{p['area']:.0f}"), ('Dağıtılmış malzeme TL', f"{p['allocation']:.2f}")]))
+            ('Net alan mm² / adet', f"{p['area']:.0f}"), ('Dağıtılmış malzeme TL', f"{p['allocation']:.2f}"),
+            ('Kesim TL', f"{p['cut_cost']:.2f}"), ('Delme TL', f"{p['piercing_cost']:.2f}"),
+            ('Hazırlık ve sabit gider payı TL', f"{p['setup_share']:.2f}"), ('Kâr + KDV TL', f"{p['profit_share']+p['vat_share']:.2f}"),
+            ('Toplam TL', f"{p['total']:.2f}"), ('Birim fiyat TL', f"{p['unit_price']:.2f}")]))
         text.append(f'<p><b>Levhalar:</b> {_text(p["sheets"])}</p>')
 
     text.append('<h2>Yerleşim ayarları ve hesap notları</h2>')
@@ -90,7 +105,11 @@ def report_html(project, result, totals):
                 'oranında dağıtılır; toplam kuruşu kuruşuna korunur.</p>'
                 '<p><b>Kalıntılar:</b> Delikler dahil bütün boş alan fire/kalan alanıdır. '
                 'Yeniden kullanım veya hurda kredisi düşülmedi.</p>'
-                '<p><b>Süre tahmini:</b> Hesaplanmaz. Kesim ve piercing bedelleri girilen birim fiyatlardan gelir.</p>')
+                f'<p><b>Süre tahmini:</b> {_text(time_note(totals))}</p>')
+    timed = [s for s in totals['sheets'] if s.get('cut_minutes') is not None]
+    if timed:
+        text.append(_table(['Plaka', 'Tahmini kesim süresi dk'], [50, 50],
+                           [(f"{s['plate']}. plaka", f"{s['cut_minutes']:.1f}") for s in timed]))
 
     text.append('<h2>Malzeme yoğunlukları</h2>')
     used_materials = {project.part(p.part_id).material for p in result.placements}

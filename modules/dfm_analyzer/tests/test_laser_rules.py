@@ -71,14 +71,16 @@ def test_thin_tongue_and_narrow_notch(tmp_path, laser):
 def test_plain_rectangle_corners_are_not_reported(tmp_path, laser):
     result = analyze(dxf(tmp_path / 'r.dxf', lambda doc, msp: rect(msp, 0, 0, 100, 50)), laser, thickness=10)
     assert not result.findings
-    assert all(o.status == PASSED for o in result.outcomes if o.rule_id != 'DFM-LAS-008')
+    assert all(o.status == PASSED for o in result.outcomes if o.rule_id != 'DFM-LAS-008' and o.process != 'bending')
+    # No bend lines in this drawing: the bending rules say so instead of passing (D1).
+    assert all(o.status == NOT_EVALUATED for o in result.outcomes if o.process == 'bending')
 
 
 def test_without_thickness_the_thickness_rules_are_not_evaluated(tmp_path, laser):
     result = analyze(plate(tmp_path, 'n.dxf', lambda msp: msp.add_circle((50, 25), .5)), laser)
     for rid in ('DFM-LAS-001', 'DFM-LAS-002', 'DFM-LAS-003', 'DFM-LAS-004', 'DFM-LAS-005', 'DFM-LAS-006', 'DFM-LAS-007'):
         assert outcome(result, rid).status == NOT_EVALUATED and 'kalınl' in outcome(result, rid).reason
-    assert result.summary()['not_evaluated'] == 7
+    assert result.summary()['not_evaluated'] == 7 + 3          # + DFM-BUK-001…003 without bend lines
 
 
 def test_thickness_outside_the_profile_and_part_larger_than_the_table(tmp_path, laser):

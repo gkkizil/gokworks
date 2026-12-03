@@ -90,11 +90,19 @@ def test_short_cut_line_cannot_make_an_open_contour_valid(tmp_path):
         read_dxf(_gapped(tmp_path / 'open.dxf', 1.000002, short_edge))
 
 
-def test_bend_line_touching_the_outline_names_its_layer_and_reads_once_excluded(tmp_path):
+def test_helper_line_touching_the_outline_names_its_layer_and_reads_once_excluded(tmp_path):
+    def helper(doc, msp):
+        doc.layers.add('YARDIMCI'); msp.add_line((40, 0), (40, 50), dxfattribs={'layer': 'YARDIMCI'})
+    with pytest.raises(ValueError) as error:
+        read_dxf(_gapped(tmp_path / 'p.dxf', 0., helper))
+    # It meets the outline mid-edge, so its two ends are loose: never joined automatically (50 mm apart).
+    assert 'açık uç' in str(error.value) and 'İlgili katmanlar: YARDIMCI' in str(error.value)
+    assert len(read_dxf(tmp_path / 'p.dxf', excluded_layers=['YARDIMCI'])) == 1
+
+
+def test_bend_line_touching_the_outline_is_left_out_of_the_contour(tmp_path):
+    # S4: bend layers (shared rule with DFM) never take part in the cut contour.
     def bend(doc, msp):
         doc.layers.add('BUKUM'); msp.add_line((40, 0), (40, 50), dxfattribs={'layer': 'BUKUM'})
-    with pytest.raises(ValueError) as error:
-        read_dxf(_gapped(tmp_path / 'p.dxf', 0., bend))
-    # It meets the outline mid-edge, so its two ends are loose: never joined automatically (50 mm apart).
-    assert 'açık uç' in str(error.value) and 'İlgili katmanlar: BUKUM' in str(error.value)
-    assert len(read_dxf(tmp_path / 'p.dxf', excluded_layers=['BUKUM'])) == 1
+    parts = read_dxf(_gapped(tmp_path / 'p.dxf', 0., bend))
+    assert len(parts) == 1 and any('kesim konturuna alınmadı: bukum' in note for note in parts[0].notes)

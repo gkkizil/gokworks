@@ -7,7 +7,10 @@ from pathlib import Path
 
 from modules.tolerance_stack.storage import atomic_write
 from modules.tolerance_stack.calculator import Cancelled as StorageCancelled
-from .models import Demand, Project, Property, ScanResult, ScanRow, checkpoint, Cancelled
+from .models import Demand, Project, Property, ScanResult, ScanRow, checkpoint, Cancelled, ORDER_KEYS
+
+# Version 2 stores sets and spares; projects without them stay version 1.
+VERSIONS = (1, 2)
 from .optimizer import validate_plan
 
 
@@ -20,8 +23,12 @@ def save(project, scan, path, *, stop=None):
     checkpoint(stop)
     project.validate()
     if scan is not None: validate_scan(scan)
-    data = dict(format='GOKWORKS-PROFILE-CUTTING', version=1, unit='mm',
-                project=asdict(project), scan=asdict(scan) if scan else None)
+    raw = asdict(project)
+    ordered = not project.order.is_default
+    if not ordered:
+        for key in ORDER_KEYS: raw.pop(key)
+    data = dict(format='GOKWORKS-PROFILE-CUTTING', version=2 if ordered else 1, unit='mm',
+                project=raw, scan=asdict(scan) if scan else None)
     text = json.dumps(data, ensure_ascii=False, allow_nan=False, indent=2)
     if len(text.encode('utf-8')) > 20*1024*1024: raise ValueError('Proje 20 MB sınırını aşıyor.')
     return publish(path, lambda temp: temp.write_text(text, encoding='utf-8'), stop)
@@ -33,10 +40,12 @@ def load(path):
     try:
         def invalid(_): raise ValueError('Proje sonlu olmayan JSON sayısı içeriyor.')
         data = json.loads(path.read_text(encoding='utf-8'), parse_constant=invalid)
-        if data.get('format') != 'GOKWORKS-PROFILE-CUTTING' or type(data.get('version')) is not int or data['version'] != 1 or data.get('unit') != 'mm':
+        if data.get('format') != 'GOKWORKS-PROFILE-CUTTING' or type(data.get('version')) is not int or data['version'] not in VERSIONS or data.get('unit') != 'mm':
             raise ValueError('Profil kesim proje biçimi/sürümü desteklenmiyor.')
         raw = dict(data['project'])
         raw['demands'] = [Demand(**d) for d in raw['demands']]
+        if data['version'] == 1 and any(key in raw for key in ORDER_KEYS):
+            raise ValueError('Sürüm 1 profil projesinde takım/yedek kaydı olamaz.')
         project = Project(**raw); project.validate()
         scan = None
         if data.get('scan'):
@@ -114,7 +123,12 @@ def export_report(project, scan, plan, path, *, stop=None):
                         out.writerow(['PROPERTY', prop.name, prop.raw, prop.evaluated, prop.resolved, prop.linked, prop.status])
                 for diagnostic in scan.diagnostics: out.writerow(['TARAMA NOTU', json.dumps(diagnostic, ensure_ascii=False)])
             out.writerow(['Kesim listesi'])
-            for row in project.demands: out.writerow([row.source, row.profile, row.material, row.length, row.count, row.allowance, row.note])
+            ordered = not project.order.is_default
+            if ordered:
+                out.writerow(['Takım ve yedek', project.order.describe(), 'Son sütun: kesilecek toplam adet'])
+            for row in project.demands:
+                out.writerow([row.source, row.profile, row.material, row.length, row.count, row.allowance, row.note,
+                              *((project.total(row),) if ordered else ())])
             if plan:
                 out.writerow(['Yöntem', plan.method])
                 out.writerow(['Stok boyu', plan.stock_length, 'Testere payı / her kesim', plan.kerf, 'Uç düzeltme / bir uç', plan.trim])

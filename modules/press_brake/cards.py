@@ -9,6 +9,7 @@ CARD = Qt.UserRole + 1
 STATES = {'clear': ('✓', 'Kontrol edilen hareketlerde çarpışma yok', 'success'),
           'collision': ('✕', 'Çarpışma var', 'danger'),
           'unknown': ('?', 'Kontrol edilemedi', 'warning'),
+          'overload': ('!', 'Tonaj takım sınırını aşıyor', 'warning'),
           None: ('○', 'Kontrol bekliyor', 'muted')}
 PAD, BADGE, CHIP_H, BUTTON_H = 10, 24, 20, 24
 # In-card toggles: (field, label, tooltip). Same plan fields as the right panel's combos.
@@ -19,7 +20,8 @@ PROGRESS = {'done': 'oynatıldı', 'current': 'oynatılıyor', 'todo': 'sırada'
 
 
 def chips_of(card):
-    return [text for text, on in (('Takım değişimi', card.get('change')), ('Yeniden tutuş', card.get('regrip'))) if on]
+    return [text for text, on in (('Takım değişimi', card.get('change')), ('Yeniden tutuş', card.get('regrip')),
+                                  ('Tonaj sınırı aşıldı', card.get('overload'))) if on]
 
 
 class StepCardDelegate(QStyledItemDelegate):

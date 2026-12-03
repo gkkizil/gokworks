@@ -6,6 +6,11 @@ import hashlib
 import json
 import re
 
+from shared.order_quantity import OrderQuantity
+
+# Sets and spares (S1); text like the other project fields, defaults mean none.
+ORDER_KEYS = ('sets', 'spare_percent', 'spare_fixed')
+
 
 class Cancelled(Exception): pass
 
@@ -207,12 +212,27 @@ class Project:
     stock_length: str = '6000'
     kerf: str = '3'
     trim: str = '0'
+    sets: str = '1'
+    spare_percent: str = '0'
+    spare_fixed: str = '0'
+
+    @property
+    def order(self):
+        return OrderQuantity.parse(self.sets, self.spare_percent, self.spare_fixed)
+
+    def total(self, demand):
+        """Pieces to cut for one row: its count with sets and spares."""
+        return self.order.total(quantity(demand.count))
 
     def validate(self, *, require_current=False):
         length = number(self.stock_length, 'Stok boyu', positive=True)
         if 2*number(self.trim, 'Uç düzeltme') >= length:
             raise ValueError('İki uç düzeltmesi stok boyundan küçük olmalı.')
         number(self.kerf, 'Testere kesim payı')
+        for key in ORDER_KEYS:
+            if not isinstance(getattr(self, key), str):
+                raise ValueError('Takım/yedek alanları metin olmalı.')
+        self.order
         for demand in self.demands:
             demand.validate()
             if require_current and demand.source_changed:

@@ -28,7 +28,7 @@ def install(p,files):
 
 def test_checkboxes_grouping_preserve_exact_instance_selection(page):
     p,w,files=page;install(p,files)
-    assert p.results.model.rowCount()==3 and p.results.model.columnCount()==8
+    assert p.results.model.rowCount()==3 and p.results.model.columnCount()==9
     assert p.results.model.rows[0]['body_ref']!=p.results.model.rows[1]['body_ref']
     assert p.results.model.data(p.results.model.index(2,0),Qt.CheckStateRole)==Qt.Unchecked
     assert not p.results.model.setData(p.results.model.index(2,0),Qt.Checked,Qt.CheckStateRole)

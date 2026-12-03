@@ -42,6 +42,12 @@ class Part:
     mass_kg: float | None = None
     total_mass_kg: float | None = None
     mass_note: str = ''
+    # B1: read only when requested; empty for older callers.
+    material: str = ''
+    part_type: str = ''      # production type (Sac, Profil, …); 'kind' is the tree's Parça/Montaj
+    evidence: str = ''
+    properties: tuple = ()
+    attribute_note: str = ''
 
 
 @dataclass(frozen=True)
@@ -68,6 +74,7 @@ class Result:
     excluded: int
     include_excluded: bool
     mass_included: bool = True
+    property_names: tuple = ()
 
     @property
     def total_parts(self):
@@ -200,7 +207,7 @@ def _excluded(component):
 
 
 def collect(app, stop_event=None, *, include_excluded=False, progress=None,
-            include_mass=True, resolve_lightweight=True):
+            include_mass=True, resolve_lightweight=True, read_attributes=False, property_names=()):
     """Count each physical occurrence; never deduplicate subassembly traversal.
 
     Hidden components are included; suppressed branches are omitted. Excluded
@@ -209,7 +216,7 @@ def collect(app, stop_event=None, *, include_excluded=False, progress=None,
     """
     _check_cancel(stop_event)
     # Mass calculation needs resolved geometry; the metadata-only path does not.
-    resolve_lightweight = resolve_lightweight or include_mass
+    resolve_lightweight = resolve_lightweight or include_mass or read_attributes
     last_progress = 0.0
     def report(text, *, force=False):
         nonlocal last_progress
@@ -232,7 +239,7 @@ def collect(app, stop_event=None, *, include_excluded=False, progress=None,
         raise RuntimeError('Montaj bileşen ağacı okunamadı. Okuma modu olarak “Tam çözümleme · ağırlıksız” seçin.')
     configuration = str(sw._value(config, 'Name'))
     assembly_name = str(sw._document_name(assembly))
-    masses, originals, tree = {}, {}, []
+    masses, originals, tree, components = {}, {}, [], {}
     reader = _MassReader(assembly) if include_mass else None
     suppressed = excluded = visited = inspected = 0
     root_key = sw._part_key(assembly_name, configuration)
@@ -283,6 +290,7 @@ def collect(app, stop_event=None, *, include_excluded=False, progress=None,
             tree.append(Node(number, parent, level, name, instance, kind, path, ref, mass, note))
             masses.setdefault(key, []).append((mass, note))
             originals.setdefault(key, (name, path, ref))
+            components.setdefault(key, component)
         else:
             tree.append(Node(number, parent, level, name, instance, kind, path, ref))
             if key in ancestors:
@@ -295,14 +303,22 @@ def collect(app, stop_event=None, *, include_excluded=False, progress=None,
                          for index, record in reversed(list(enumerate(children(component), 1))))
         visited += 1
     _check_cancel(stop_event)
-    parts = tuple(sorted((_weighted_part(originals[key], values) for key, values in masses.items()),
-                         key=lambda p: (name_key(p.name), name_key(p.configuration), p.path)))
+    weighted = {key: _weighted_part(originals[key], values) for key, values in masses.items()}
+    if read_attributes:
+        from .attributes import read as read_part
+        for index, key in enumerate(weighted, 1):
+            report(f'Malzeme, özel özellik ve üretim türü okunuyor · {index}/{len(weighted)}')
+            found = read_part(components[key], originals[key][2], property_names, stop_event)
+            weighted[key] = replace(weighted[key], material=found.material, part_type=found.kind, evidence=found.evidence,
+                                    properties=found.properties, attribute_note=found.note)
+    parts = tuple(sorted(weighted.values(), key=lambda p: (name_key(p.name), name_key(p.configuration), p.path)))
     tree = _roll_up_mass(tree) if include_mass else tuple(
         replace(node, mass_note='Ağırlık hesaplanmadı.') for node in tree)
-    return Result(assembly_name, configuration, parts, tree, suppressed, excluded, include_excluded, include_mass)
+    return Result(assembly_name, configuration, parts, tree, suppressed, excluded, include_excluded, include_mass,
+                  tuple(property_names) if read_attributes else ())
 
 
-def export_excel(result, destination, stop_event=None, *, previews=None):
+def export_excel(result, destination, stop_event=None, *, previews=None, order=None):
     """Write literal strings and numeric quantities; replace only after success."""
     from openpyxl import Workbook
     from openpyxl.styles import Alignment, Font, PatternFill
@@ -358,6 +374,35 @@ def export_excel(result, destination, stop_event=None, *, previews=None):
                 p.total_mass_kg if p.total_mass_kg is not None else unknown_mass,
                 p.mass_note or (unknown_mass if p.total_mass_kg is None else 'Okundu')]
                for i, p in enumerate(result.parts, 1)), (8, 34, 10, 28, 40, 80, 22, 22, 65)+image_widths)
+        attributes = any(p.part_type for p in result.parts)
+        ordered = order is not None and not order.is_default
+        extra_headers = (['Toplam adet'] if ordered else []) + (
+            ['Malzeme', 'Üretim türü', 'Tür kanıtı', *result.property_names] if attributes else [])
+        def extra(p):
+            return ([order.total(p.quantity)] if ordered else []) + (
+                [p.material, p.part_type, p.evidence or p.attribute_note, *(dict(p.properties).get(n, '') for n in result.property_names)]
+                if attributes else [])
+        if extra_headers:
+            # After the image column, which keeps its place for older readers of the file.
+            first = part_sheet.max_column+1 if previews is None else 11
+            for offset, title in enumerate(extra_headers):
+                part_sheet.cell(4, first+offset, title)
+            for row, p in enumerate(result.parts, 5):
+                for offset, value in enumerate(extra(p)):
+                    part_sheet.cell(row, first+offset, value)
+            style_header(part_sheet, 4)
+        if ordered:
+            part_sheet.cell(2, 4, f'Takım ve yedek: {order.describe()}; Toplam adet sütunu kesilecek/alınacak adettir.')
+        if attributes:
+            from .attributes import KINDS
+            for kind in KINDS:
+                rows = [p for p in result.parts if p.part_type == kind]
+                if rows:
+                    sheet(kind[:31].replace('/', '-'), ['Sıra', 'Parça adı', 'Adet', *(['Toplam adet'] if ordered else []),
+                          'Konfigürasyon', 'Malzeme', 'Tür kanıtı', *result.property_names, 'Dosya yolu'],
+                          ([i, p.name, p.quantity, *([order.total(p.quantity)] if ordered else []), p.configuration,
+                            p.material, p.evidence or p.attribute_note, *(dict(p.properties).get(n, '') for n in result.property_names),
+                            p.path] for i, p in enumerate(rows, 1)), ())
         tree_sheet = sheet('Ürün ağacı', ['Pozisyon', 'Üst pozisyon', 'Seviye', 'Parça / montaj adı',
                             'Bileşen örneği', 'Tür', 'Adet', 'Konfigürasyon', 'Dosya yolu',
                             'Ağırlık (kg)', 'Ağırlık durumu']+image_headers,
@@ -432,7 +477,7 @@ def export_excel(result, destination, stop_event=None, *, previews=None):
             temporary.unlink(missing_ok=True)
 
 
-def export_worker(result, destination, events, stop_event, *, include_images=True):
+def export_worker(result, destination, events, stop_event, *, include_images=True, order=None):
     """Write the complete BOM, optionally capturing CAD images in this worker."""
     try:
         _check_cancel(stop_event)
@@ -443,7 +488,7 @@ def export_worker(result, destination, events, stop_event, *, include_images=Tru
                                         progress=lambda text: events.put(('bom_phase', text)))
         events.put(('bom_phase', 'İzometrik görseller Excel dosyasına yerleştiriliyor…'
                     if include_images else 'Excel dosyası hazırlanıyor…'))
-        export_excel(result, destination, stop_event, previews=previews)
+        export_excel(result, destination, stop_event, previews=previews, order=order)
         outcome = dict(state='exported', path=str(destination))
         if previews is not None:
             images = sum(bool(previews.get(sw._part_key(part.path, part.configuration))
@@ -456,7 +501,8 @@ def export_worker(result, destination, events, stop_event, *, include_images=Tru
     events.put(('bom_done', outcome))
 
 
-def scan_worker(events, stop_event, *, include_excluded=False, include_mass=True, resolve_lightweight=True):
+def scan_worker(events, stop_event, *, include_excluded=False, include_mass=True, resolve_lightweight=True,
+                read_attributes=False, property_names=()):
     initialized = False
     def phase(text):
         events.put(('bom_phase', text))
@@ -470,7 +516,8 @@ def scan_worker(events, stop_event, *, include_excluded=False, include_mass=True
         initialized = True
         phase('Açık SolidWorks oturumuna bağlanılıyor…')
         result = collect(connect_to_solidworks(), stop_event, include_excluded=include_excluded,
-                         progress=phase, include_mass=include_mass, resolve_lightweight=resolve_lightweight)
+                         progress=phase, include_mass=include_mass, resolve_lightweight=resolve_lightweight,
+                         read_attributes=read_attributes, property_names=property_names)
         outcome = dict(state='completed', result=result)
     except Cancelled:
         outcome = dict(state='cancelled')

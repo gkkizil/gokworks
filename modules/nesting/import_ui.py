@@ -87,10 +87,11 @@ class ImportPreviewModel(QAbstractTableModel):
 
 
 class ImportDialog(Editor):
-    def __init__(self, parent, files, defaults, build, parse, *, retained=None, review=None, detail=''):
+    def __init__(self, parent, files, defaults, build, parse, *, retained=None, review=None, detail='', listed=None):
         self.parse_options = parse; self.build_options = build
         self.review = review
-        self.drafts = [ImportDraft.create(path,retained=retained) for path in files]
+        # Transfer-list values (S2) come before the file name, as if typed for that file.
+        self.drafts = [ImportDraft.create(path,retained=(listed or {}).get(str(path),retained)) for path in files]
         super().__init__(parent,'DXF/DWG dosyalarını kontrol et',lambda f:build(f,defaults),self.make_plan)
         available = self.screen().availableGeometry()
         self.resize(min(1000,available.width()-48),min(790,available.height()-48))

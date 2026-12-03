@@ -67,6 +67,13 @@ class BomPage(BasePage):
             'Hızlı liste mevcut bileşen ağacını okur; parça geometrisini çözümlemez ve ağırlık hesaplamaz. '
             'Yüklenmemiş alt montajlar varsa Tam çözümleme seçin.')
         self.form.check('include_excluded', 'BOM dışındakileri dahil et', False)
+        # Short label: the source column is 228 px wide in a small window; the detail is in the tooltip.
+        self.form.check('read_attributes', 'Malzeme ve özellikleri oku', False).setToolTip(
+            'Malzeme, özel özellik ve üretim türünü okur.\n'
+            'Her parça için malzeme, seçilen özel özellikler ve kanıtıyla tür (sac, profil, satınalma/standart, talaşlı) okunur. '
+            'Parça belgeleri çözümlenir; okuma uzar.')
+        self.form.text('property_names', 'Özel özellik sütunları · ; ile ayırın', '').setToolTip(
+            'Örnek: Malzeme Kodu; Tedarikçi. Konfigürasyon özelliği yoksa dosya özelliği okunur.')
         self.form.stack_fields()
         self.options = Disclosure('Okuma seçenekleri', self.form, expanded=True)
         self.options.layout().setSpacing(SPACING['xs'])
@@ -83,6 +90,11 @@ class BomPage(BasePage):
         self.include_images.setToolTip(
             'İzometrik görselleri her iki Excel sayfasına ekler. '
             'Kapalıyken görseller alınmaz ve görsel sütunu eklenmez.')
+        for key, title, default in (('order_sets', 'Takım adedi', '1'), ('order_spare_percent', 'Yedek · %', '0'),
+                                    ('order_spare_fixed', 'Yedek · adet', '0')):
+            self.export_form.text(key, title, default)
+        self.export_form.form.addRow(label('Takım veya yedek girilirse Excel’e Toplam adet sütunu eklenir.', 'muted'))
+        self.export_form.stack_fields()
         source_layout.addWidget(section_header('Excel'))
         source_layout.addWidget(self.export_form)
         source_layout.addWidget(separator())
@@ -209,10 +221,17 @@ class BomPage(BasePage):
         self.clear()
         include = self.form.value('include_excluded')
         mode = self.form.value('read_mode')
+        from .attributes import parse_names
+        try:
+            names = parse_names(self.form.value('property_names'))
+        except ValueError as error:
+            return self.set_status(str(error), True)
+        attributes = self.form.value('read_attributes')
         include_mass = mode == 'Ağırlıklarla birlikte'
         resolve = mode != 'Hızlı liste · ağırlıksız'
+        extra = dict(read_attributes=True, property_names=names) if attributes else {}
         self.jobs.start(self, lambda sink, stop: scan_worker(sink, stop, include_excluded=include,
-                        include_mass=include_mass, resolve_lightweight=resolve))
+                        include_mass=include_mass, resolve_lightweight=resolve, **extra))
         self.set_status('Montaj, alt parçalar ve ağırlıkları okunuyor…' if include_mass
                         else 'Parça listesi ve adetler okunuyor; ağırlık hesabı yapılmıyor…')
 
@@ -227,7 +246,8 @@ class BomPage(BasePage):
         weight = f'Toplam: {mass(result.total_mass_kg)} kg' if result.mass_included else 'Ağırlık hesaplanmadı'
         self.summary.setText(f'{PureWindowsPath(result.assembly).name} · {result.configuration}\n'
             f'{len(result.parts)} farklı parça · {result.total_parts} adet · {weight} · '
-            f'Bastırılmış: {result.suppressed} · BOM dışı: {result.excluded}')
+            f'Bastırılmış: {result.suppressed} · BOM dışı: {result.excluded}'
+            + self.kind_summary(result))
         self.export_button.setEnabled(not self.busy)
 
     def filter(self):
@@ -286,16 +306,33 @@ class BomPage(BasePage):
             QApplication.clipboard().setText(row.get('path', ''))
             self.set_status('Dosya yolu panoya kopyalandı.')
 
+    @staticmethod
+    def kind_summary(result):
+        from .attributes import KINDS
+        counts = [(kind, sum(p.quantity for p in result.parts if p.part_type == kind)) for kind in KINDS]
+        counts = [f'{kind}: {count}' for kind, count in counts if count]
+        return ('\nTür: ' + ' · '.join(counts)) if counts else ''
+
+    def order(self):
+        from shared.order_quantity import OrderQuantity
+        return OrderQuantity.parse(self.export_form.value('order_sets'), self.export_form.value('order_spare_percent'),
+                                   self.export_form.value('order_spare_fixed'))
+
     def export(self):
         if self.result is None or not self.can_start():
             return
+        try:
+            order = self.order()
+        except ValueError as error:
+            return self.set_status(str(error), True)
         path, _ = QFileDialog.getSaveFileName(self, 'Ürün ağacını Excel dosyasına kaydet',
             PureWindowsPath(self.result.assembly).stem + '_BOM.xlsx', 'Excel (*.xlsx)')
         if path:
             result = self.result
             include_images = self.include_images.isChecked()
+            extra = {} if order.is_default else dict(order=order)
             self.jobs.start(self, lambda sink, stop: export_worker(
-                result, path, sink, stop, include_images=include_images))
+                result, path, sink, stop, include_images=include_images, **extra))
             self.set_status('Parçaların izometrik görselleri ve Excel dosyası hazırlanıyor…'
                             if include_images else 'Excel dosyası hazırlanıyor…')
 
