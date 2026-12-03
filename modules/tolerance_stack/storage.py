@@ -1,6 +1,5 @@
 """Atomic project files and conservative source revision detection."""
 
-from dataclasses import asdict
 import hashlib
 import json
 from pathlib import Path

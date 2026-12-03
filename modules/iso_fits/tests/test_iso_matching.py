@@ -9,8 +9,6 @@ from decimal import Decimal
 
 
 from modules.iso_fits.manual import closest_classes, manual_band
-from modules.iso_fits.rules import PRESETS
-from modules.iso_fits.ui import BASES
 
 HOLES_50 = {'H6': (0, 16), 'H7': (0, 25), 'H8': (0, 39), 'H9': (0, 62),
             'H11': (0, 160), 'F8': (25, 64), 'G7': (9, 34),

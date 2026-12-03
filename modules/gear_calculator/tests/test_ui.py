@@ -1,9 +1,7 @@
 import gc
-from pathlib import Path
-from math import radians
 
 import pytest
-from PySide6.QtCore import Qt,QCoreApplication,QEvent
+from PySide6.QtCore import QCoreApplication,QEvent
 from gui_qt.app import MainWindow,create_application
 from modules.gear_calculator.ui import number
 

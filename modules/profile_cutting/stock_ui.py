@@ -1,20 +1,19 @@
 """Stock, ledger and catalogue tabs of the profile-cutting page (inventory backed by SQLite)."""
-from datetime import date, datetime, timedelta
+from datetime import date
 from decimal import Decimal
 
 from PySide6.QtCore import Qt, QDate, QTimer
-from PySide6.QtGui import QColor, QPalette, QKeySequence, QShortcut
+from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QGridLayout, QTabWidget, QTableView, QSplitter,
                                QLineEdit, QComboBox, QCheckBox, QMenu, QMessageBox, QInputDialog, QFileDialog,
-                               QStyledItemDelegate, QAbstractItemView, QDateEdit, QFrame, QLabel, QSizePolicy, QSpinBox)
+                               QAbstractItemView, QDateEdit, QFrame, QSizePolicy, QSpinBox)
 
-from gui_qt.components import (label, button, card, configure_view, fit_columns, empty_state, StableScrollArea)
+from gui_qt.components import (label, button, configure_view, fit_columns, empty_state, StableScrollArea)
 from gui_qt.models import TableModel, FilterProxy, Column
-from gui_qt.theme import COLORS
 from .fmt import tr, money, length_mm
 from .inventory.models import IN_STOCK, RESERVED, PURCHASE, CUT_OUT, OFFCUT_CREATED, SCRAP, COUNT, TRANSFER, \
     RESERVE, RELEASE, MIGRATED, REVERSAL
-from .inventory.service import InventoryError, ReversalConflict
+from .inventory.service import InventoryError
 from .stock_dialogs import PurchaseDialog, ProfileDialog, CountDialog
 from .design import (Kpi, kpi_row, StateDelegate, STATE_TOKENS, KeyValues, ItemList, caption, frame, rule,  # noqa: F401
                      vrule, headline, count_chip, badge, set_badge, state_token, tab_header)

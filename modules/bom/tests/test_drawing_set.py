@@ -1,5 +1,4 @@
 """P1: drawing PDFs merged in BOM order behind a cover page (pypdf)."""
-from pathlib import Path
 
 import pytest
 from pypdf import PdfReader, PdfWriter

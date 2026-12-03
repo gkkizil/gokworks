@@ -2,7 +2,6 @@
 
 import os
 import sys
-from pathlib import Path
 from PySide6.QtCore import Qt, QTimer, QEvent, QPoint
 from PySide6.QtGui import QIcon, QKeySequence, QShortcut, QGuiApplication, QSurfaceFormat
 from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QHBoxLayout, QLabel,

@@ -6,7 +6,7 @@ from types import SimpleNamespace as NS
 
 import pytest
 
-from .test_converter import setup, run
+from .test_converter import setup as setup, run
 from modules.cad_converter.models import Source
 from .fakes import C, Component
 

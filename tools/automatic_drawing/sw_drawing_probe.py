@@ -118,7 +118,7 @@ def main():
     views = {}
     for wanted in ('*Front', '*Ön', *(view_names or ())[:1]):
         v = step(f'CreateDrawViewFromModelView3[{wanted}]',
-                 lambda: drawing.CreateDrawViewFromModelView3(args.source, wanted, .12, .18, 0.))
+                 lambda *, wanted=wanted: drawing.CreateDrawViewFromModelView3(args.source, wanted, .12, .18, 0.))
         if v is not None:
             views['main'] = v
             break
@@ -128,7 +128,7 @@ def main():
         print('Ana görünüş adı:', vname)
         step('ActivateView', lambda: drawing.ActivateView(vname))
         step('SelectByID2', lambda: model.Extension.SelectByID2(vname, 'DRAWINGVIEW', 0., 0., 0., False, 0, NULL, 0))
-        top = step('CreateUnfoldedViewAt3', lambda: drawing.CreateUnfoldedViewAt3(.12, .26, 0., False))
+        step('CreateUnfoldedViewAt3', lambda: drawing.CreateUnfoldedViewAt3(.12, .26, 0., False))
         mask = c['swInsertDimensionsMarkedForDrawing']
         for k in ('swInsertHoleWizardProfileDimensions', 'swInsertHoleWizardLocationDimensions'):
             mask |= c.get(k, 0)
@@ -155,7 +155,7 @@ def main():
         path = os.path.join(args.output, 'probe.' + ext)
         e, w = out_int(), out_int()
         flags = c['swSaveAsOptions_Silent'] | (c['swSaveAsOptions_Copy'] if ext == 'PDF' else 0)
-        r = step(f'Extension.SaveAs[{ext}]', lambda: model.Extension.SaveAs(
+        step(f'Extension.SaveAs[{ext}]', lambda *, e=e, flags=flags, path=path, w=w: model.Extension.SaveAs(
             path, c['swSaveAsCurrentVersion'], flags, NULL, e, w))
         print('      errors', e.value, 'warnings', w.value, 'dosya:', os.path.isfile(path))
 

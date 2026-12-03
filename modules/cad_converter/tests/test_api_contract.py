@@ -7,9 +7,7 @@ from types import SimpleNamespace, ModuleType
 import pytest
 
 from modules.cad_converter import api
-from modules.cad_converter.exporter import convert
-from modules.cad_converter.models import Source
-from .test_converter import setup, run
+from .test_converter import setup as setup, run
 from .fakes import C, FakeSession
 
 

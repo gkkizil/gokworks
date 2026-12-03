@@ -1,11 +1,11 @@
 """Three linked native Qt panes: folded mesh / native flat output / properties."""
 
 from gui_qt.components import fit_columns
-from PySide6.QtCore import Qt, QRectF, Signal
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QPainterPath, QPen, QColor, QPainter
 from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QSplitter, QLabel,
     QComboBox, QCheckBox, QPushButton, QGraphicsView, QGraphicsScene, QTableWidget,
-    QTableWidgetItem, QHeaderView, QAbstractItemView, QScrollArea, QFrame)
+    QTableWidgetItem, QAbstractItemView, QScrollArea, QFrame)
 
 from gui_qt.theme import COLORS, ROW_HEIGHT
 from .viewer import MeshView, VIEWS

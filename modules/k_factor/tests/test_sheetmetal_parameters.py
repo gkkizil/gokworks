@@ -9,7 +9,7 @@ from modules.k_factor import apply as ap
 from modules.k_factor import sheetmetal_parameters as sm
 from modules.k_factor.rules import AssignmentTable, ManualAssignment
 from support.fixtures import KApplyTestCase
-from support.solidworks import Definition, FakeFeature, SheetFeature, Variant
+from support.solidworks import FakeFeature, Variant
 from modules.k_factor.tests.test_parent_k_radius import ParentDefinition, ParentFeature
 from modules.k_factor.tests.test_power_sm_k_radius import BendFeature
 
@@ -291,7 +291,7 @@ class DirectParameterTests(KApplyTestCase):
         inventories = (None, (), (SimpleNamespace(IsSheetMetal=lambda: None),))
         for bodies in inventories:
             with self.subTest(bodies=bodies):
-                self.model.GetBodies2 = lambda *args: bodies
+                self.model.GetBodies2 = lambda *args, bodies=bodies: bodies
                 status, detail, _ = self.process(save=True)
                 self.assertEqual(status, 'error', detail)
                 self.assertEqual(self.model.feature.modify_count, 0)

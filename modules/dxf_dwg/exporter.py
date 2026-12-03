@@ -861,7 +861,7 @@ def export_parts(source_folder, output_folder, include_subfolders, overwrite_exi
             targets, metadata, outputs = [], {}, []
             active_part = part
             events.put(("current", part))
-            def build_targets(model, configuration):
+            def build_targets(model, configuration, *, metadata=metadata, part=part):
                 quantity = quantities.get(_part_key(part, configuration), 0)
                 if not quantity:
                     raise ValueError(f"Parçanın '{configuration}' konfigürasyonu aktif montajda bulunamadı. Montajdaki konfigürasyonu parçada etkinleştirin.")
@@ -1055,13 +1055,13 @@ def export_selection(items, source, output, formats, events, stop=None, *, overw
                 validated = False
                 finished = []          # (item, status, detail, outputs, metadata) awaiting the part's save
                 published = set()
-                def downgrade(error):
+                def downgrade(error, *, finished=finished):
                     # Outputs already written stay; the bodies are reported partial with the reason.
                     for entry in finished:
                         wrote = any(r['status'] == 'success' for r in entry[3])
                         entry[1] = 'partial' if wrote else 'error'
                         entry[2] = '; '.join(filter(None, (entry[2], str(error))))
-                def publish(entry):
+                def publish(entry, *, published=published):
                     item, status, detail, done, data = entry
                     published.add(item['sheet_id'])
                     listed(item, done)

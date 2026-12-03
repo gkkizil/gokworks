@@ -1,11 +1,8 @@
-from dataclasses import replace
 from math import pi
 from pathlib import Path
 from threading import Event
-import time
 import sys
 import subprocess
-import json
 
 import ezdxf
 import pytest
@@ -15,7 +12,6 @@ from modules.gear_calculator import GearSpecification,GearPairSpecification
 from modules.gear_calculator.export import export_cad
 from modules.gear_calculator.geometry import polygon
 from modules.gear_calculator import cad,service
-from modules.gear_calculator.serialization import to_dict
 
 
 @pytest.mark.parametrize('target,count',[('pinion',1),('wheel',1),('pair',2)])

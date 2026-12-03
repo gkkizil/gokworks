@@ -12,7 +12,7 @@ import time
 import traceback
 
 from PySide6 import __version__ as pyside_version
-from PySide6.QtCore import qVersion, QLibraryInfo
+from PySide6.QtCore import qVersion
 from PySide6.QtWidgets import QApplication, QToolButton
 
 
@@ -503,7 +503,8 @@ def check(output):
             assert version.returncode == 0 and LIBREDWG_VERSION in (version.stdout + version.stderr), version
             bundled_dwg = 'passed'
         if os.name == 'nt':
-            import pythoncom, win32com.client
+            import pythoncom
+            import win32com.client  # noqa: F401  (verify packaged COM import)
             pythoncom.CoInitialize()
             pythoncom.CoUninitialize()
         # The actual packaged workbench runs its normal worker pipeline with

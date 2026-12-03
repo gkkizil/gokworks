@@ -1,12 +1,10 @@
 """Independent interval arithmetic and positive/negative clearance GUI audit."""
 
-import csv
 import json
 import unittest
 from fractions import Fraction
 from itertools import product
 from pathlib import Path
-from unittest.mock import patch
 
 
 from modules.iso_fits import rules

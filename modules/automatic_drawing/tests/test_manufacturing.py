@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from modules.cad_converter.api import ApiError, RestoreError
+from modules.cad_converter.api import ApiError
 from modules.automatic_drawing.models import DrawingResult, ModelInfo, Node, Options, Source
 from modules.automatic_drawing.manufacturing import bom_page, flat_page
 from .test_native_boundary import RawDispatch

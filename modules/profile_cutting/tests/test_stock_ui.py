@@ -1,7 +1,6 @@
 """Stock, ledger and catalogue tabs and the reserve → cut → reverse flow on the real page."""
 import json
 import time
-from decimal import Decimal
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QMessageBox, QInputDialog

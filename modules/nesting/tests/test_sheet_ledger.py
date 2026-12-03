@@ -2,7 +2,6 @@
 from contextlib import closing
 from dataclasses import replace
 import sqlite3
-from types import SimpleNamespace
 
 import pytest
 

@@ -66,7 +66,7 @@ def _entities(entities, excluded, stop, depth=0, inherited=None, _budget=None):
                 raise ValueError('DXF BLOCK tekrar sınırı aşıldı (1000).')
             for insert in entity.multi_insert() if entity.mcount > 1 else [entity]:
                 skipped = []
-                virtual = insert.virtual_entities(skipped_entity_callback=lambda e, reason: skipped.append(reason))
+                virtual = insert.virtual_entities(skipped_entity_callback=lambda e, reason: skipped.append(reason))  # noqa: B023
                 if _view_heading(insert):
                     virtual = [e for e in virtual if e.dxftype()!='LINE']
                 yield from _entities(chain(virtual, insert.attribs), excluded, stop, depth+1, layer, budget)

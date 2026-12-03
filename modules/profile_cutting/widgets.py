@@ -4,8 +4,7 @@ from gui_qt.components import fit_columns
 from decimal import Decimal
 from itertools import groupby
 
-from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QWidget, QVBoxLayout, QTableView, QHeaderView
+from PySide6.QtWidgets import QWidget, QVBoxLayout, QTableView
 
 from gui_qt.components import label, configure_view
 from gui_qt.diagrams import EngineeringDiagram, palette

@@ -361,7 +361,7 @@ class PdfTests(unittest.TestCase):
                 self.model.calls.clear()
                 other = FakeDrawing(self.root/'other.slddrw')
                 self.app.ActiveDoc = other
-                def activate(name, preferences, rebuild, errors):
+                def activate(name, preferences, rebuild, errors, *, other=other, wrong_return=wrong_return):
                     self.app.ActiveDoc = self.model if wrong_return else other
                     return other if wrong_return else self.model
                 self.app.ActivateDoc3 = activate

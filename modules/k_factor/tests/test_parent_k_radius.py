@@ -139,9 +139,9 @@ class ParentApplyTests(KApplyTestCase):
             original = self.model.feature.GetDefinition
             for code in (1, 2, 3, 4):
                 with self.subTest(code=code):
-                    def child_definition():
+                    def child_definition(*, return_code=code):
                         data = original()
-                        data.GetUseGaugeTable = lambda used, filename: code
+                        data.GetUseGaugeTable = lambda used, filename: return_code
                         return data
                     self.model.feature.GetDefinition = child_definition
                     status, detail, _ = self.process(save=True)
@@ -187,9 +187,9 @@ class ParentApplyTests(KApplyTestCase):
             for overrides in ((False, False), (True, False), (False, True)):
                 with self.subTest(code=code, overrides=overrides):
                     self.model.overrides = dict(enumerate(overrides))
-                    def body_definition():
+                    def body_definition(*, return_code=code):
                         data = original()
-                        data.GetUseGaugeTable = lambda used, filename: code
+                        data.GetUseGaugeTable = lambda used, filename: return_code
                         return data
                     self.model.feature.GetDefinition = body_definition
                     status, detail, _ = ap.process_part(self.app, self.model.path, 'Default',
@@ -631,10 +631,10 @@ class ParentApplyTests(KApplyTestCase):
 
     def test_suppressed_or_errored_parent_stops_before_writing(self):
         for failure in ('suppressed', 'error', 'suppression_api'):
-            def lookup():
+            def lookup(*, failure=failure):
                 parent = self.parent()
                 parent.suppressed = failure == 'suppressed'
-                parent.GetErrorCode = lambda: 7 if failure == 'error' else 0
+                parent.GetErrorCode = lambda *, failure=failure: 7 if failure == 'error' else 0
                 if failure == 'suppression_api':
                     parent.IsSuppressed2 = lambda *args: None
                 return parent

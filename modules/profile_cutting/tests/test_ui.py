@@ -5,7 +5,7 @@ import pytest
 from PySide6.QtCore import QCoreApplication,QEvent,Qt
 
 from gui_qt.app import MainWindow,create_application
-from modules.profile_cutting.models import Demand,Project,ScanResult
+from modules.profile_cutting.models import Demand,ScanResult
 from modules.profile_cutting.scanner import scan as real_scan
 from modules.profile_cutting.dialogs import MappingDialog
 from .fakes import Model,Folder,factory

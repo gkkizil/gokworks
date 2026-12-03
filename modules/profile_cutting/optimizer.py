@@ -5,7 +5,7 @@ from bisect import bisect_left, insort
 from decimal import Decimal, ROUND_CEILING
 import time
 
-from .models import number, quantity, checkpoint
+from .models import number, checkpoint
 
 
 @dataclass
@@ -194,13 +194,13 @@ def optimize(project, *, seconds=2, stop=None, stock_items=(), purchase_lengths=
         lower = int((sum((p[0] for p in pieces), Decimal(0))/capacity).to_integral_value(rounding=ROUND_CEILING))
         proven = len(bins) == lower
         if not proven and len(pieces) <= 22:
-            def search(target):
+            def search(target, *, group_pieces=pieces):
                 spaces, allocation = [capacity]*target, [[] for _ in range(target)]
                 def place(index):
                     checkpoint(stop)
                     if time.monotonic() >= deadline: raise TimeoutError()
-                    if index == len(pieces): return True
-                    size, row = pieces[index]
+                    if index == len(group_pieces): return True
+                    size, row = group_pieces[index]
                     tried = set()
                     for b in sorted(range(target), key=lambda i: spaces[i]):
                         if spaces[b] < size or spaces[b] in tried: continue

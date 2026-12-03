@@ -110,6 +110,20 @@ Test ortamı: Windows, `../gokworks/.venv`, `QT_QPA_PLATFORM=offscreen`,
 - Canlı SolidWorks doğrulaması: gerekmez. DXF yazıcı sınırı sahte CAD ile
   doğrulandı.
 
+## Codex B2 · Ruff hata kuralları ve Linux doğrulaması — CI bekliyor
+- Dal / PR: `agent/codex`.
+- Değişen dosyalar: `ruff.toml`, `.github/workflows/linux-checks.yml` ve
+  Ruff uyarısı veren uygulama/test dosyaları. Agent integration akışı
+  değiştirilmedi.
+- Davranış: F821, F841, F811, F401, B023 ve E9 açık. Testlerde F811 kapalı.
+  Anında tüketilen kimi kapanışlar işaretlendi, saklanabilen kapanışlar ilgili
+  döngüye bağlandı. Dışarı açılan adlar ve pytest fixture'ları korundu.
+- Testler: tüm depo `ruff check .` temiz. Önceki büküm adımına ait örnekleme
+  işlevi sonradan çağrıldığında kendi adım ve fazını koruyor. Profil planının
+  stok/alım maliyeti testiyle birlikte 2 geçti. Linux işinin yeşil sonucu bekleniyor.
+- Uygulanan varsayılanlar: yeni kullanıcı seçeneği eklenmedi.
+- Canlı SolidWorks doğrulaması: gerekmez.
+
 ## S1 · Takım ve yedek adedi — bitti
 - Dal / PR: `agent/claude`
 - Plan: ortak hesap `shared/order_quantity.py` (`OrderQuantity`):

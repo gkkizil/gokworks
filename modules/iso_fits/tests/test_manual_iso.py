@@ -1,11 +1,8 @@
-import csv
 import unittest
 from decimal import Decimal
-from unittest.mock import patch
 
 
 from modules.iso_fits.manual import (
-    TARGETS,
     calculate_manual,
     closest_pair,
     closest_preset,

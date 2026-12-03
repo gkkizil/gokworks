@@ -262,7 +262,7 @@ class ExportTests(unittest.TestCase):
                 self.app.open_error = open_error
                 self.model.Visible = False
                 open_doc = self.app.OpenDoc6
-                def already_open(path, kind, options, configuration, errors, warnings):
+                def already_open(path, kind, options, configuration, errors, warnings, *, open_doc=open_doc):
                     model = open_doc(path, kind, options, configuration, errors, warnings)
                     warnings.value = 128 | 4
                     return model

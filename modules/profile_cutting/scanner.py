@@ -53,7 +53,7 @@ def read_part(session, model, path, configuration, options, mapping, stop):
                 if needs_rebuild is not False:
                     row.issues.append('Model yeniden oluşturma bekliyor veya durumu okunamadı; SolidWorks’te rebuild yapın.')
                 row.properties = session.properties(feature)
-                def read(field):
+                def read(field, *, row=row):
                     try:
                         value = evaluated(row.properties, mapping[field])
                     except ValueError:

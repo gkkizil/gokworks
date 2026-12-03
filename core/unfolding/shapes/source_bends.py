@@ -83,7 +83,7 @@ def build_segmented(m,n,material,options,token):
             if k:
                 part,e=cone_segment(ident,origin,axis,rx,ry,r0+k*distance,k,length,lo,hi,start+j*math.tau/split,math.tau/split,n,material,options,token)
             else:
-                part,e=extrude(ident,profile,lambda x,y:plane_height(origin,axis,rx,ry,lo,x,y),lambda x,y:plane_height(origin,axis,rx,ry,hi,x,y),
+                part,e=extrude(ident,profile,lambda x,y:plane_height(origin,axis,rx,ry,lo,x,y),lambda x,y:plane_height(origin,axis,rx,ry,hi,x,y),  # noqa: B023
                     n,material,options,token,start=(start/math.tau+j/split)*profile.perimeter,span=profile.perimeter/split,
                     origin=origin,axis=axis,radial_x=rx,radial_y=ry)
             out.append(part);residual=max(residual,e)

@@ -1,7 +1,5 @@
 """Controlled CAD transaction doubles. These are not live SolidWorks tests."""
 
-from copy import deepcopy
-from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace as NS
 from unittest.mock import patch
@@ -9,8 +7,8 @@ import threading
 
 import pytest
 
-from modules.tolerance_stack.tests.test_tolerance_stack_com import Drawing,View,Display,Sheet,Annotation
-from modules.tolerance_stack import com,storage,solidworks_reader as reader,drawing_writer as writer
+from modules.tolerance_stack.tests.test_tolerance_stack_com import Drawing,View,Sheet,Annotation
+from modules.tolerance_stack import com,solidworks_reader as reader,drawing_writer as writer
 from modules.tolerance_stack.models import Project,Term
 from modules.tolerance_stack.calculator import calculate,Cancelled
 

@@ -5,7 +5,6 @@ settings.json is written first. A ``migrated`` marker prevents a second import.
 """
 from datetime import datetime
 from decimal import Decimal
-import json
 from pathlib import Path
 import shutil
 

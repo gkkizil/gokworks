@@ -21,7 +21,7 @@ from modules.shaft_generator.drawing.layout import Box, SCALES, build as build_l
 from modules.shaft_generator.drawing.models import (Datum, DrawingSettings, FinishSpec, GeometricTolerance,
                                                      ToleranceSpec)
 from modules.shaft_generator.drawing.planner import plan, segments
-from modules.shaft_generator.drawing.targets import dimension_targets, surface_targets, thread_designation
+from modules.shaft_generator.drawing.targets import surface_targets, thread_designation
 from modules.shaft_generator.drawing.tolerances import resolve
 
 

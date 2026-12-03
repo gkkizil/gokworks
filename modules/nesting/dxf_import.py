@@ -233,7 +233,7 @@ def _entities(entities, excluded, marking_layers, stop, depth=0, inherited=None,
             skipped = []
             inserts = e.multi_insert() if e.mcount > 1 else [e]
             for insert in inserts:
-                virtual = insert.virtual_entities(skipped_entity_callback=lambda entity, reason: skipped.append(reason))
+                virtual = insert.virtual_entities(skipped_entity_callback=lambda entity, reason: skipped.append(reason))  # noqa: B023
                 yield from _entities(virtual, excluded, marking_layers, stop, depth+1, layer, budget)
                 if skipped:
                     raise ValueError('BLOCK dönüşümü okunamadı: ' + '; '.join(skipped))

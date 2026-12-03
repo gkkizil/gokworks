@@ -21,10 +21,10 @@ def build_plate_pipe(m,n,material,options,token):
         out=[];error=0.
         for i,a in enumerate(axes):
             a,rx,ry=basis(a);other=axes[1-i]
-            def lower(x,y):
+            def lower(x,y, *, a=a, other=other, rx=rx, ry=ry):
                 v=add(mul(rx,x),mul(ry,y));plane=-v[2]/a[2];bisector=dot(v,sub(other,a))/(1-dot(a,other))
                 return max(plane,bisector)
-            part,e=extrude(f'{s}-{i+1}',circle(2*r),lower,lambda x,y:lengths[i],n,material,options,token,axis=a,radial_x=rx,radial_y=ry)
+            part,e=extrude(f'{s}-{i+1}',circle(2*r),lower,lambda x,y:lengths[i],n,material,options,token,axis=a,radial_x=rx,radial_y=ry)  # noqa: B023
             out.append(part);error=max(error,e)
         return tuple(out),dict(measured_curve_residual_mm=error,real_pipe_count=2)
     if 'X' in p:axis=unit((p['X'],p['Y'],p['H']));length=math.sqrt(p['X']**2+p['Y']**2+p['H']**2)

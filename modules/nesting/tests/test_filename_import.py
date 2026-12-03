@@ -7,12 +7,11 @@ from threading import Event
 
 import ezdxf
 import pytest
-from shapely.geometry import box
 
 from modules.nesting.batch_import import import_batch
 from modules.nesting.import_plan import ImportDraft, normalize_options
 from modules.nesting.materials import new_project
-from modules.nesting.models import Part, Sheet, uid
+from modules.nesting.models import Sheet, uid
 from modules.nesting.storage import load_project, save_project
 
 

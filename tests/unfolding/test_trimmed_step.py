@@ -4,7 +4,7 @@ import math
 import pytest
 
 from core.unfolding import UnfoldService
-from core.unfolding.cad import build_patch,surface_stats,write_step,read_step
+from core.unfolding.cad import build_patch,write_step,read_step
 from .test_source_models import request
 
 pytest.importorskip('OCP')

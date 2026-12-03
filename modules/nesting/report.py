@@ -87,7 +87,6 @@ def export_excel(project, result, path, *, overwrite=False, stop=None):
     totals = calculate(project, result, stop=stop)
     def write(temporary):
         from openpyxl import Workbook, load_workbook
-        from openpyxl.styles import Font, PatternFill
         from openpyxl.drawing.image import Image
         book = Workbook(); summary = book.active; summary.title = 'Özet'
         summary.append(['Nesting ve sac maliyeti', 'Değer'])

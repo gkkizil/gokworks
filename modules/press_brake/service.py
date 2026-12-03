@@ -131,7 +131,8 @@ def run(plan, stop=None, progress=None, *, max_angle=6., min_angle=2., travel_st
         phase_cache = {}
         collision_cache = {}
 
-        def sample(phase, value):
+        def sample(phase, value, *,
+                bend=bend, checked_pairs=checked_pairs, collision_cache=collision_cache, index=index, phase_cache=phase_cache, turn=turn):
             nonlocal samples, first_hit
             key = phase, round(value, 9)
             if key in phase_cache:
@@ -173,7 +174,9 @@ def run(plan, stop=None, progress=None, *, max_angle=6., min_angle=2., travel_st
         try:
             step_frames = []
             for phase, a, b, limit in (('approach', 15., 0., travel_step), ('bend', 0., turn, max_angle), ('retract', 0., 15., travel_step)):
-                sampled = sample_interval(lambda value: sample(phase, value), a, b, maximum=limit, minimum=min_angle if phase == 'bend' else .5)
+                sampled = sample_interval(
+                    lambda value, *, phase=phase, sample=sample: sample(phase, value),
+                    a, b, maximum=limit, minimum=min_angle if phase == 'bend' else .5)
                 if phase == 'bend':
                     minimum = min(abs(b.angle-a.angle) for a, b in zip(sampled, sampled[1:]))
                 step_frames.extend(sampled)

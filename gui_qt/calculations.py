@@ -3,9 +3,9 @@
 from shared.files import write_csv_atomic
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QKeySequence, QShortcut
-from PySide6.QtWidgets import (QWidget, QFrame, QVBoxLayout, QSplitter, QTabWidget,
+from PySide6.QtWidgets import (QWidget, QVBoxLayout, QSplitter, QTabWidget,
     QTableView, QFileDialog, QApplication, QStackedWidget, QMenu, QSizePolicy, QToolButton)
-from gui_qt.components import BasePage, ValueForm, label, scroll, separator, configure_view, show_details
+from gui_qt.components import BasePage, ValueForm, label, scroll, separator, configure_view
 from gui_qt.components import Disclosure, pane  # noqa: F401  (pane re-exported)
 from gui_qt.diagrams import EngineeringDiagram
 from gui_qt.models import Column, TableModel

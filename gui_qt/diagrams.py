@@ -4,8 +4,8 @@ The drawing protocol retains geometry and engineering labels independently of
 the UI toolkit. There are no Tk widgets, Tcl calls, bitmap screenshots or web views.
 """
 
-from math import atan2, cos, sin, pi
-from PySide6.QtCore import Qt, QRectF, QPointF, QTimer
+from math import atan2, cos, sin
+from PySide6.QtCore import Qt, QRectF, QPointF
 from PySide6.QtGui import QColor, QPen, QBrush, QPolygonF, QPainterPath, QFont, QPainter
 from PySide6.QtWidgets import QGraphicsScene, QGraphicsView, QGraphicsTextItem
 

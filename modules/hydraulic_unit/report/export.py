@@ -7,7 +7,7 @@ from pathlib import Path
 from ..core.service import calculate_project
 from ..presentation import result_rows
 from shared.files import atomic_output, atomic_write
-from shared.report_style import (PDF_CSS, pdf_document, autofit, band, local_time, pdf_heading, pdf_pairs, pdf_table,
+from shared.report_style import (pdf_document, autofit, band, local_time, pdf_heading, pdf_pairs, pdf_table,
                                  print_setup, style_header)
 
 PHASE_LABELS = {'extend':'İtme','retract':'Çekme','regenerate':'Rejeneratif itme',
@@ -140,7 +140,7 @@ def report_html(project, result):
 
 def _pdf_steps(project, result, path, images=None, stop=None):
     """Her sayfada kontrolü çağırana bırakan atomik PDF üreticisi."""
-    from PySide6.QtGui import QPdfWriter, QTextDocument, QPainter, QPageSize, QFont, QPalette, QColor, QAbstractTextDocumentLayout
+    from PySide6.QtGui import QPdfWriter, QTextDocument, QPainter, QPageSize, QPalette, QColor, QAbstractTextDocumentLayout
     from PySide6.QtCore import QRectF, QMarginsF, QUrl, QThread, QSizeF
     from PySide6.QtGui import QGuiApplication
     app = QGuiApplication.instance()

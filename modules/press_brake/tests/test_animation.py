@@ -1,5 +1,4 @@
 """Smooth playback: display-only poses on a real-time line; the result stays with the checked frames."""
-from dataclasses import replace
 import threading
 import pytest
 from modules.press_brake.animation import (APPROACH, BEND_SPEED, FPS, TRAVEL_SPEED, Builder, Timeline, build,

@@ -4,7 +4,6 @@ Stored in the application settings; Nesting import and the DXF → Nesting
 transfer list resolve names through it before catalog aliases.
 """
 
-from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (QDialog, QVBoxLayout, QHBoxLayout, QTableWidget, QTableWidgetItem, QDialogButtonBox,
                                QHeaderView, QAbstractItemView, QComboBox)
 

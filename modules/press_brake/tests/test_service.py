@@ -50,6 +50,25 @@ def test_target_angle_drives_the_motion_and_keeps_the_cad_bend_zone():
     assert any('Hedef iç açı' in note for note in result.steps[0].notes)
 
 
+def test_retained_motion_callbacks_keep_their_step_and_phase(monkeypatch):
+    from modules.press_brake import service
+
+    callbacks = []
+
+    def endpoints(sample, start, end, *, maximum, minimum):
+        callbacks.append((sample, start))
+        return [sample(start)[0], sample(end)[0]]
+
+    monkeypatch.setattr(service, 'sample_interval', endpoints)
+    plan = load_demo('U')
+    run(plan)
+    frames = [callback(start)[0] for callback, start in callbacks]
+    assert len(plan.steps) == 2
+    assert [(frame.step, frame.phase) for frame in frames] == [
+        (step, phase) for step in range(2) for phase in ('approach', 'bend', 'retract')
+    ]
+
+
 @pytest.mark.parametrize('value', [0, 180, float('nan')])
 def test_target_angle_outside_the_supported_range_is_rejected(value):
     plan = load_demo('L120')

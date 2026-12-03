@@ -4,7 +4,7 @@ from dataclasses import replace
 from PySide6.QtWidgets import QDialog,QVBoxLayout,QDialogButtonBox,QMessageBox,QWidget,QApplication
 from gui_qt.components import ValueForm,label,scroll
 from modules.tolerance_stack.ui_widgets import Disclosure,short_name,compact
-from modules.tolerance_stack.models import manual_dimension,iso_dimension,Term,UNITS,length,number
+from modules.tolerance_stack.models import manual_dimension,iso_dimension,UNITS,length,number
 
 KINDS={'Doğrusal':'linear','Yatay (görünüm)':'horizontal','Düşey (görünüm)':'vertical','Ordinat':'ordinate','Çap':'diameter','Radyüs':'radius'}
 KIND_TITLES={**{key:title for title,key in KINDS.items()},'reference':'Referans ölçü','basic':'Temel (BASIC)',

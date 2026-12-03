@@ -1,13 +1,12 @@
 """Unicode PDF and XLSX reports with source provenance and explicit assumptions."""
 
-from html import escape
 from pathlib import Path
 
 from modules.tolerance_stack.calculator import check_cancel
-from modules.tolerance_stack.models import fmt, serializable
+from modules.tolerance_stack.models import fmt
 from modules.tolerance_stack.storage import atomic_write, check_sources
 from shared.report_style import (autofit, band, drop_empty, local_time, pdf_heading, pdf_note, pdf_pairs, pdf_table,
-                                 print_setup, style_header, yes_no, PDF_CSS, pdf_document)
+                                 print_setup, style_header, yes_no, pdf_document)
 
 
 CODES={'linear':'Doğrusal','horizontal':'Yatay','vertical':'Dikey','ordinate':'Ordinat','diameter':'Çap',
@@ -158,7 +157,7 @@ def export_pdf(project,result,path,*,overwrite=False,stop=None):
     assert_current(project,result,stop=stop)
     def write(temporary):
         from PySide6.QtCore import QRectF, QMarginsF, QSizeF, Qt
-        from PySide6.QtGui import QPdfWriter,QPageSize,QPainter,QTextDocument,QPageLayout,QFont
+        from PySide6.QtGui import QPdfWriter,QPageSize,QPainter,QPageLayout,QFont
         html=report_html(project,result,stop)
         writer=QPdfWriter(str(temporary));writer.setResolution(96);writer.setPageSize(QPageSize(QPageSize.A4))
         writer.setPageMargins(QMarginsF(14,14,14,14),QPageLayout.Millimeter)

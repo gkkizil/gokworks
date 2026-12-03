@@ -7,7 +7,6 @@ from .calculation import calculate
 def build(s):
     from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeEdge,BRepBuilderAPI_MakeWire,BRepBuilderAPI_MakeFace
     from OCP.BRepPrimAPI import BRepPrimAPI_MakePrism,BRepPrimAPI_MakeCylinder
-    from OCP.BRepAlgoAPI import BRepAlgoAPI_Fuse,BRepAlgoAPI_Cut
     from OCP.gp import gp_Circ,gp_Ax2,gp_Pnt,gp_Dir,gp_Vec
     from OCP.TopoDS import TopoDS
     with kernel._kernel_lock:

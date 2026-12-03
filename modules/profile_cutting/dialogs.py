@@ -1,6 +1,5 @@
 """Small native dialogs for mapping, manual demands and explicit source review."""
 
-from copy import deepcopy
 from dataclasses import replace
 from uuid import uuid4
 

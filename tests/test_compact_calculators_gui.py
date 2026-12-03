@@ -87,7 +87,7 @@ def test_weight_switches_units_material_and_catalogue_without_losing_dimensions(
     mass = page.result.total_mass_kg
     for unit in ('cm', 'm', 'mm'):
         form.set_value('unit', unit)
-        qtbot.waitUntil(lambda: page.result.unit == unit)
+        qtbot.waitUntil(lambda: page.result.unit == unit)  # noqa: B023
         assert page.result.total_mass_kg == pytest.approx(mass)
         assert page.result.dimensions_mm['b'] == pytest.approx(125)
         assert page.result.dimensions_mm['t'] == pytest.approx(6)

@@ -1,9 +1,9 @@
 """Nominal geometry and ideal kinematics; no inferred hypoid tooth geometry."""
 from math import atan, atan2, cos, degrees, isfinite, pi, radians, sin, sqrt, tan
 from .models import CATALOG, MechanismSpecification, MechanismResult
-from ..models import GearSpecification, GearPairSpecification
+from ..models import GearPairSpecification
 from ..validation import finite, pair_issues, require_valid
-from ..calculation import calculate_pair, TORQUE_POWER_FACTOR
+from ..calculation import TORQUE_POWER_FACTOR
 
 
 def validate(s):

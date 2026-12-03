@@ -5,14 +5,13 @@ decimal comma), CSV uses ';' and a decimal comma as Turkish Excel expects.
 Files are written to a temporary sibling and moved into place when complete.
 """
 
-from html import escape
 import csv
 from datetime import datetime
 
 from modules.weight.rules import fmt_fixed
 from modules.weight.worklist import COST_NOTE, totals
 from shared.files import atomic_write
-from shared.report_style import PDF_CSS, pdf_document, autofit, band, pdf_heading, pdf_note, pdf_pairs, pdf_table, print_setup, style_header
+from shared.report_style import pdf_document, autofit, band, pdf_heading, pdf_note, pdf_pairs, pdf_table, print_setup, style_header
 
 COLUMNS = ('Parça adı', 'Malzeme', 'Yoğunluk (kg/m³)', 'Kesit / profil', 'Ölçüler (mm)', 'Yöntem', 'Boy (mm)',
            'Adet', 'kg/m', 'Birim ağırlık (kg)', 'Toplam ağırlık (kg)', 'Birim fiyat (TL/kg)', 'Toplam tutar (TL)',
@@ -69,7 +68,7 @@ def export_xlsx(items, path, scrap=0, vat=0):
 
     def write(temporary):
         from openpyxl import Workbook
-        from openpyxl.styles import Alignment, Font, PatternFill
+        from openpyxl.styles import Font
         book = Workbook()
         sheet = book.active
         sheet.title = 'Ağırlık listesi'

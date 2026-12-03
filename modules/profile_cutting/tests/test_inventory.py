@@ -8,11 +8,11 @@ import pytest
 from modules.profile_cutting.inventory import Inventory, InventoryError
 from modules.profile_cutting.inventory.service import AlreadyCut, ReversalConflict, VOIDED
 from modules.profile_cutting.inventory.migrate_settings import migrate, describe, already_migrated
-from modules.profile_cutting.inventory.models import estimate_kg_per_m, guess_kind, IN_STOCK, RESERVED, USED, SCRAPPED
+from modules.profile_cutting.inventory.models import estimate_kg_per_m, guess_kind, IN_STOCK, SCRAPPED
 from modules.profile_cutting.inventory import db as database
 from modules.profile_cutting.models import Demand, Project
 from modules.profile_cutting.optimizer import optimize, validate_plan
-from modules.profile_cutting.stock import Stock, FULL, OFFCUT, SETTINGS_KEY, LOG_KEY
+from modules.profile_cutting.stock import FULL, OFFCUT, SETTINGS_KEY, LOG_KEY
 
 
 class Settings(dict):
@@ -256,7 +256,6 @@ def test_writes_are_atomic(inv, monkeypatch):
     plan = optimize(project(('40x40x2', 'S235JR', '1000', 3)), stock_items=inv.stock_items())
     import modules.profile_cutting.inventory.repository as repo
     calls = {'n': 0}
-    original = repo.insert_offcut
     def failing(*args, **kwargs):
         calls['n'] += 1
         raise OSError('disk full')

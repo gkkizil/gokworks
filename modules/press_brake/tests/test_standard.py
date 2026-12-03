@@ -1,9 +1,7 @@
 """Generic market-standard tools: drawn from shared dimensions, labelled, usable in the check."""
-import threading
 from dataclasses import replace
 import pytest
 from modules.press_brake.demo import load_demo
-from modules.press_brake.service import run
 from modules.press_brake.standard import (NOTE, SECTIONED, V_SERIES, default_segments, is_generic, recommended_v,
                                           single_v_die, standard_tools, station, straight_punch)
 

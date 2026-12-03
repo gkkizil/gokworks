@@ -1,5 +1,4 @@
 """Akıllı bölme ekranı: sıralı adımlar, okunur sonuçlar, dar pencerede kesilmeyen form."""
-from pathlib import Path
 
 import pytest
 from PySide6.QtCore import QCoreApplication, QEvent

@@ -316,7 +316,7 @@ def nest(project, *, stop=None, progress=None, initial=None, budget=None, native
                         if anchors:
                             points.update((x,y) for x in edge_x for y in (above,below))
                             points.update((x,y) for x in (after,before) for y in edge_y)
-                def compact_key(xy):
+                def compact_key(xy, *, x0=x0, x1=x1, y0=y0, y1=y1):
                     x,y = xy
                     right_extent,top_extent = max(used_right,x+x1),max(used_top,y+y1)
                     return (min(sheet.height*right_extent,sheet.width*top_extent),
@@ -526,7 +526,7 @@ def nest(project, *, stop=None, progress=None, initial=None, budget=None, native
                 used = {(p.part_id,p.instance) for p in placements}
                 missing = [(p,i) for p,i in order if (p.id,i) not in used]
                 sheets,counts = refine_stock(project,sheets,place,bounds,checkpoint,
-                                             lambda plates: remember(plates,missing),pending=missing)
+                                             lambda plates, *, missing=missing: remember(plates,missing),pending=missing)
                 placements = [p for _,_,rows in sheets for p in rows]
                 remaining = [p.id for p,_ in missing]
         except IncumbentUpdated:
