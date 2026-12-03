@@ -122,7 +122,10 @@ Test ortamı: Windows, `../gokworks/.venv`, `QT_QPA_PLATFORM=offscreen`,
   döngüye bağlandı. Dışarı açılan adlar ve pytest fixture'ları korundu.
 - Testler: tüm depo `ruff check .` temiz. Önceki büküm adımına ait örnekleme
   işlevi sonradan çağrıldığında kendi adım ve fazını koruyor. Profil planının
-  stok/alım maliyeti testiyle birlikte 2 geçti. Linux işinin yeşil sonucu bekleniyor.
+  stok/alım maliyeti testiyle birlikte 2 geçti. İlk Linux turunda 1883 test
+  geçti, 5 atlandı. Altı hata ayar testlerinin ortak yazıcıya taşınan yeniden
+  deneme bağlantısından ve paralel çalışan testlerdeki tanı nesnelerinden
+  kaynaklandı. Test bağlantıları ve tanı etiketleri güncellendi.
 - Uygulanan varsayılanlar: yeni kullanıcı seçeneği eklenmedi.
 - Canlı SolidWorks doğrulaması: gerekmez.
 

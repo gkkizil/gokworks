@@ -56,4 +56,5 @@ def load_settings(path=SETTINGS_PATH):
 def save_settings(data, path=SETTINGS_PATH):
     # Serialize before touching disk, and never claim an unrelated *.tmp file.
     content = json.dumps(data, ensure_ascii=False, indent=2, allow_nan=False)
-    atomic_write(path, lambda temporary: temporary.write_text(content, encoding='utf-8'), overwrite=True)
+    atomic_write(path, lambda temporary: temporary.write_text(content, encoding='utf-8'),
+                 overwrite=True, prefix='.gokworks-settings-')

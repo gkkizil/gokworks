@@ -227,11 +227,13 @@ class ExportTests(unittest.TestCase):
         self.assertIn('DXF:', detail)
 
     def test_windows_publish_uses_rename_without_overwrite(self):
+        from shared import files
+
         temporary, target = self.root/'temp.dxf', self.root/'target.dxf'
         temporary.write_bytes(DXF)
         native_os = Mock(wraps=ex.os)
         native_os.name = 'nt'
-        with patch.object(ex, 'os', native_os):
+        with patch.object(files, 'os', native_os):
             ex._publish(temporary, target, False)
         native_os.rename.assert_called_once_with(temporary, target)
         native_os.link.assert_not_called()
@@ -249,8 +251,12 @@ class ExportTests(unittest.TestCase):
             ex.assembly_quantities(self.app)
 
     def test_non_sheet_metal_and_multi_body_rejected(self):
-        for model in (FakePart(self.part, sheet=False), FakePart(self.part, bodies=2), FakePart(self.part, bodies=0)):
-            with self.subTest(model=model):
+        for case, model in (
+            ('non-sheet', FakePart(self.part, sheet=False)),
+            ('multi-body', FakePart(self.part, bodies=2)),
+            ('empty', FakePart(self.part, bodies=0)),
+        ):
+            with self.subTest(case=case):
                 status, _ = ex.export_one_part(FakeApp(model), str(self.part), self.targets)
                 self.assertEqual(status, 'error')
                 self.assertFalse(model.calls)
@@ -576,7 +582,7 @@ class ExportTests(unittest.TestCase):
     def test_count_requires_active_assembly(self):
         for active in (None, self.model):
             self.app.ActiveDoc = active
-            with self.subTest(active=active), self.assertRaisesRegex(RuntimeError, 'ana montaj'):
+            with self.subTest(has_active=active is not None), self.assertRaisesRegex(RuntimeError, 'ana montaj'):
                 ex.assembly_quantities(self.app)
 
     def test_assembly_interface_cast(self):
@@ -609,7 +615,7 @@ class ExportTests(unittest.TestCase):
             ex.assembly_quantities(self.app)
         for path, config in (('', 'Default'), (self.part, ''), (self.root/'other.step', 'Default')):
             self.assembly.root.children = [FakeComponent(path, config)]
-            with self.subTest(path=path, config=config), self.assertRaises(RuntimeError):
+            with self.subTest(path=str(path), config=config), self.assertRaises(RuntimeError):
                 ex.assembly_quantities(self.app)
 
     def test_unloaded_or_speedpak_subassembly_rejects_incomplete_count(self):
@@ -705,7 +711,7 @@ class ExportTests(unittest.TestCase):
                         FakeFeature(thickness=float('nan')), FakeFeature(thickness=-.001),
                         FakeFeature(next_feature=FakeFeature('Other', thickness=.003))):
             self.model.feature = feature
-            with self.subTest(feature=feature), self.assertRaises(RuntimeError):
+            with self.subTest(feature=repr(feature)), self.assertRaises(RuntimeError):
                 ex.sheet_thickness_mm(self.model)
 
     def test_named_destinations_keep_decimals_and_subdirectories(self):
@@ -735,7 +741,7 @@ class ExportTests(unittest.TestCase):
                         FakeFeature(thickness=.0000000001),
                         FakeFeature(next_feature=FakeFeature('Other', thickness=.003))):
             self.model.feature = feature
-            with self.subTest(feature=feature):
+            with self.subTest(feature=repr(feature)):
                 messages = self.run_batch(group_by_thickness=True)
                 self.assertEqual(messages[-1][1]['failed'], 1)
                 result = next(value for kind, value in messages if kind == 'result')

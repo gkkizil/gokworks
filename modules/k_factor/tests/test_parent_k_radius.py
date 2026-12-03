@@ -615,8 +615,8 @@ class ParentApplyTests(KApplyTestCase):
     def test_parent_lookup_errors_null_folder_feature_and_wrong_types_fail_closed(self):
         def broken():
             raise RuntimeError('lookup failed')
-        for lookup in (broken, lambda: self.model.feature):
-            with self.subTest(lookup=lookup):
+        for case, lookup in (('broken', broken), ('wrong feature', lambda: self.model.feature)):
+            with self.subTest(case=case):
                 self.model.Extension.GetTemplateSheetMetal = lookup
                 status, detail, _ = self.process(save=True)
                 self.assertEqual(status, 'error', detail)

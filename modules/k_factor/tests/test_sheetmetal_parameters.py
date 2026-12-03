@@ -288,9 +288,10 @@ class DirectParameterTests(KApplyTestCase):
         self.assertEqual(self.model.save_count, 0)
 
     def test_unreadable_or_empty_body_inventory_stops_before_writing(self):
-        inventories = (None, (), (SimpleNamespace(IsSheetMetal=lambda: None),))
-        for bodies in inventories:
-            with self.subTest(bodies=bodies):
+        inventories = (('unavailable', None), ('empty', ()),
+                       ('unreadable sheet flag', (SimpleNamespace(IsSheetMetal=lambda: None),)))
+        for case, bodies in inventories:
+            with self.subTest(case=case):
                 self.model.GetBodies2 = lambda *args, bodies=bodies: bodies
                 status, detail, _ = self.process(save=True)
                 self.assertEqual(status, 'error', detail)

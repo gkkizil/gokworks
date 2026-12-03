@@ -52,7 +52,7 @@ def test_unique_temporary_preserves_unrelated_file_and_cleans_up_on_failure(tmp_
     path = tmp_path/'settings.json'; path.write_text('{"old":true}')
     unrelated = path.with_suffix('.tmp'); unrelated.write_text('user data')
     def fail(*args): raise OSError('disk unavailable')
-    monkeypatch.setattr('shared.settings.os.replace', fail)
+    monkeypatch.setattr('shared.files.os.replace', fail)
     with pytest.raises(OSError): save_settings({'new': 'İmalat'}, path)
     assert json.loads(path.read_text()) == {'old': True}
     assert unrelated.read_text() == 'user data'
@@ -70,8 +70,8 @@ def test_concurrent_writers_publish_only_complete_independent_files(tmp_path, mo
         # MoveFileEx calls simultaneously is itself invalid on Windows.
         gate.wait(timeout=5)
         fsync(fd)
-    monkeypatch.setattr('shared.settings.os.fsync', flush)
-    monkeypatch.setattr('shared.settings.os.replace', publish)
+    monkeypatch.setattr('shared.files.os.fsync', flush)
+    monkeypatch.setattr('shared.files.os.replace', publish)
     values = [{'value': 'A'*10000}, {'value': 'B'*10000}]
     with ThreadPoolExecutor(max_workers=2) as pool:
         list(pool.map(lambda data: save_settings(data, path), values))
@@ -88,8 +88,8 @@ def test_windows_transient_sharing_error_retries_complete_settings(tmp_path, mon
         if len(calls)<3:
             error=PermissionError('sharing violation');error.winerror=winerror;raise error
         replace(source,target)
-    monkeypatch.setattr('shared.settings.os.replace',publish)
-    monkeypatch.setattr('shared.settings.time.sleep',lambda _:None)
+    monkeypatch.setattr('shared.files.os.replace',publish)
+    monkeypatch.setattr('shared.files.time.sleep',lambda _:None)
     save_settings({'new':'İmalat'},path)
     assert len(calls)==3 and json.loads(path.read_text())=={'new':'İmalat'}
 
@@ -98,8 +98,8 @@ def test_permanent_windows_denial_is_bounded_and_preserves_existing_settings(tmp
     path=tmp_path/'settings.json';save_settings({'old':1},path);calls=[]
     def fail(*args):
         calls.append(1);error=PermissionError('denied');error.winerror=5;raise error
-    monkeypatch.setattr('shared.settings.os.replace',fail)
-    monkeypatch.setattr('shared.settings.time.sleep',lambda _:None)
+    monkeypatch.setattr('shared.files.os.replace',fail)
+    monkeypatch.setattr('shared.files.time.sleep',lambda _:None)
     with pytest.raises(PermissionError):save_settings({'new':2},path)
     assert len(calls)==5 and json.loads(path.read_text())=={'old':1}
     assert not list(tmp_path.glob('.gokworks-settings-*'))

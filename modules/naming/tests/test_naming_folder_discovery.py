@@ -47,7 +47,7 @@ class NamingFolderDiscoveryTests(unittest.TestCase):
         self.make_file('Alt/Parca.sldprt')
         self.assertEqual(discover_assemblies(self.folder), ())
         for invalid in ('', None, self.folder / 'yok', self.folder / 'Alt/Parca.sldprt'):
-            with self.subTest(folder=invalid), self.assertRaisesRegex(ValueError, 'klasör'):
+            with self.subTest(folder=repr(invalid)), self.assertRaisesRegex(ValueError, 'klasör'):
                 discover_assemblies(invalid)
 
     def test_cancellation_before_and_during_scan_uses_existing_cancelled_exception(self):
