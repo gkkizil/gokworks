@@ -23,7 +23,7 @@ def test_readme_download_block_is_generated_from_the_last_good_package_record():
     block = re.search(re.escape(module.RELEASE_START)+r'.*?'+re.escape(module.RELEASE_END), readme, flags=re.S).group(0)
     assert block == module.release_block(record)
     assert record['status'] == 'success' and record['smoke']['status'] == 'passed'
-    assert re.fullmatch(r'[0-9a-f]{64}', record['sha256']) and record['sha256'] in block
+    assert 'sha256' not in record and 'SHA256' not in block          # checksums are not published
     assert record['source_commit'][:7] in block and record['download_url'] in block
     assert f"Paketteki araç sayısı: {len(record['smoke']['pages'])}" in block
     assert 'regresyon test paketi bu EXE üzerinde çalıştırılmadı' in block       # package-only, said plainly

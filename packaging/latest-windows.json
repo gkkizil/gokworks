@@ -109,7 +109,6 @@
     ]
   },
   "bytes": 169702364,
-  "sha256": "7ec002b0991a81d32f134cbe6f4665179335ce79ce14f567ea793cdbdd9b471c",
   "smoke": {
     "status": "passed",
     "framework": "PySide6 / Qt Widgets",
