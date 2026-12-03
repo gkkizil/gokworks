@@ -1,9 +1,8 @@
 name: Linux checks
 
 on:
-  pull_request:
   push:
-    branches: [main]
+    branches: [main, agent/codex, agent/claude]
   workflow_dispatch:
 
 permissions:
