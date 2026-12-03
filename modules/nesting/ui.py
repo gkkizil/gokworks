@@ -1368,8 +1368,16 @@ class NestingPage(BasePage):
                         marking_layers=[s.strip() for s in f.value('marking_layers').split(';') if s.strip()],
                         grouped=f.value('grouped'),drawing_layout=f.value('drawing_layout'),bend_marking=f.value('bend_marking')))
         retained = {k:defaults[k] for k in ('thickness','quantity')} if entry else None
+        listed = {}
+        if entry is None:
+            from .transfer_import import listed_values
+            from gui_qt.material_map import load as material_map
+            listed, notes = listed_values(files, self.project, material_map(self.settings))
+            if listed:
+                notes.insert(0, f'{len(listed)} dosyanın kalınlık, adet ve malzemesi aktarım listesinden (GOKWORKS-aktarim.json) alındı.')
+            detail = ' '.join(filter(None, (detail, *notes)))
         dialog = ImportDialog(self,files,defaults,build,parse,retained=retained,
-                              review=entry.get('contour_review') if entry else None,detail=detail)
+                              review=entry.get('contour_review') if entry else None,detail=detail,listed=listed)
         try:
             if dialog.exec() == QDialog.Accepted:
                 self.import_files(files,retry_id=retry_id,per_file=dialog.value)

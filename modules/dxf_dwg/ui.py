@@ -143,6 +143,9 @@ class DxfDwgPage(ExportPage):
             control = self.naming_form.check('name_'+option,title,False)
             self.form.fields['name_'+option] = control
         self.naming_form.changed.connect(self.form.changed)
+        self.material_map_button = button('Malzeme eşleme…', self.edit_material_map)
+        self.material_map_button.setToolTip('SOLIDWORKS malzeme adlarını katalog adlarına eşler; Nesting aktarım listesi bu eşlemeyi kullanır.')
+        self.naming_form.form.addRow(self.material_map_button); self.controls.append(self.material_map_button)
         self.naming_options=Disclosure('Dosya adlandırma',self.naming_form,expanded=False)
         self.options_form.form.addRow(self.naming_options)
         self.preview_before_export = self.options_form.check(
@@ -190,6 +193,10 @@ class DxfDwgPage(ExportPage):
         self.preview_timer.setTimerType(Qt.PreciseTimer)
         self.preview_timer.timeout.connect(self.start_preview)
         self.preview_button = self.action('Önizleme', self.show_preview, locked=False)
+        self.last_transfer = None
+        self.nesting_button = self.action("Nesting'e gönder", self.send_to_nesting, locked=False)
+        self.nesting_button.setToolTip('Son aktarımın dosyalarını kalınlık, adet ve malzemesiyle Nesting içe aktarma penceresinde açar.')
+        self.nesting_button.setEnabled(False)
         self.stop_button.clicked.connect(self.cancel_pending_preview)
         self.preview.refreshRequested.connect(self.refresh_preview)
         self.preview_splitter = QSplitter(Qt.Horizontal)
@@ -377,6 +384,36 @@ class DxfDwgPage(ExportPage):
             self.checked_instances[row['sheet_id']] = set(row['instances']) if checked and row.get('exportable') else set()
         self.render_inventory()
 
+    def send_to_nesting(self):
+        """Open the last export in Nesting's import dialog, values from the transfer list (S2)."""
+        from shared.transfer_list import read
+        if self.jobs.busy or not self.last_transfer:
+            return
+        folder = Path(self.last_transfer).parent
+        try:
+            entries = read(folder)
+        except ValueError as error:
+            return self.set_status(str(error), True)
+        files = [folder/entry['path'] for entry in entries.values() if (folder/entry['path']).is_file()]
+        # A part exported as both DXF and DWG is sent once, as DXF (same rule as folder import).
+        drawings = {str(f.with_suffix('')).casefold() for f in files if f.suffix.lower() == '.dxf'}
+        files = [str(f) for f in files if f.suffix.lower() == '.dxf' or str(f.with_suffix('')).casefold() not in drawings]
+        if not files:
+            return self.set_status('Aktarım listesinde gönderilecek dosya kalmadı.', True)
+        if 'nesting' not in self.context.pages:
+            return self.set_status('Nesting modülü bu pakette yok.', True)
+        nesting = self.context.pages['nesting']
+        navigate = getattr(self.context, 'navigate', None)
+        if navigate is not None: navigate('nesting')
+        nesting.configure_import(files, detail=f'{len(files)} dosya DXF / DWG aktarımından geldi.')
+
+    def edit_material_map(self):
+        from gui_qt.material_map import edit
+        names = sorted({row.get('material') for row in self.inventory or () if row.get('material')})
+        mapping = edit(self, self.settings, names)
+        if mapping is not None:
+            self.set_status(f'Malzeme eşleme kaydedildi · {len(mapping)} satır.')
+
     def order_quantity(self, *, strict=True):
         """Sets and spares from the options; invalid input raises, or is None when not strict."""
         try:
@@ -394,10 +431,11 @@ class DxfDwgPage(ExportPage):
     def export_arguments(self):
         if self.inventory is None:
             return {}  # Compatibility for integrations supplying legacy result rows.
+        from gui_qt.material_map import load as material_map
         order = self.order_quantity()
         return dict(items=selected_items(self.inventory,self.checked_instances),
                     naming=tuple(k for k in ('code','body','configuration','material') if self.form.value('name_'+k)),
-                    order=None if order.is_default else order)
+                    order=None if order.is_default else order, material_map=material_map(self.settings))
 
     def prepare_export_results(self):
         if self.inventory is None:
@@ -823,6 +861,8 @@ class DxfDwgPage(ExportPage):
 
     def set_busy(self, busy):
         super().set_busy(busy)
+        if hasattr(self, 'nesting_button'):
+            self.nesting_button.setEnabled(not busy and bool(self.last_transfer))
         if hasattr(self, 'preview'):
             self.results.model.locked = busy
             self.preview.refresh_button.setEnabled(not busy)
@@ -860,6 +900,9 @@ class DxfDwgPage(ExportPage):
                 continue
             if kind == 'done' and value.get('state') == 'preview' and not self._preview_cancelled:
                 self._preview_after_scan |= self.preview_before_export.isChecked()
+            if kind == 'done' and value.get('transfer_list'):
+                self.last_transfer = value['transfer_list']
+                self.results.append_log('Aktarım listesi: '+value['transfer_list'])
             if kind == 'done' and value.get('native_restore_failed'):
                 self._preview_restore_failed = True
                 self._preview_restore_detail = value.get('error', '') or self._preview_restore_detail

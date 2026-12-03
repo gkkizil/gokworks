@@ -322,7 +322,8 @@ def named_destinations(part, source, output, formats, thickness_mm, quantity,
     stem = f"{name} - {thickness} mm - {quantity} adet"
     folder = Path(output)
     if group_by_thickness:
-        folder /= f"{thickness.replace('.', ',')} mm"
+        # Same spelling as the file name (1.5 mm), so folder and name never disagree (S2).
+        folder /= f"{thickness} mm"
     return [folder / relative.parent / f"{stem}.{kind}"
             for kind in normalize_formats(formats)]
 
@@ -804,13 +805,13 @@ def export_one_part(app, part, targets, overwrite=False, bend_lines=False,
 
 def export_parts(source_folder, output_folder, include_subfolders, overwrite_existing,
                  events, stop_event=None, formats=("dxf",), bend_lines=False,
-                 group_by_thickness=False, *, items=None, naming=(), order=None):
+                 group_by_thickness=False, *, items=None, naming=(), order=None, material_map=None):
     """Dosya bazında olaylar gönder; sayaçlar çıktı biçimlerini değil parçaları sayar."""
     if items is not None:
         return export_selection(items, source_folder, output_folder, formats, events, stop_event,
                                 overwrite=overwrite_existing, bend_lines=bend_lines,
                                 group_by_thickness=group_by_thickness, naming=naming, save_modified=True,
-                                order=order)
+                                order=order, material_map=material_map)
     summary = {"state": "completed", "total": 0, "processed": 0,
                "succeeded": 0, "partial": 0, "skipped": 0, "failed": 0, "error": "", "warnings": [],
                "unexported_configurations": 0}
@@ -859,7 +860,7 @@ def export_parts(source_folder, output_folder, include_subfolders, overwrite_exi
         events.put(("log", f"Adet kaynağı: {assembly_name} · Konfigürasyon: {assembly_config} · Alt montajlar dahil."))
         events.put(("log", "Dosya adı: PARÇAADI - kalınlık mm - toplam adet. Aynı parça/konfigürasyon sayılır; bastırılmış bileşenler sayılmaz."))
         if group_by_thickness:
-            events.put(("log", "Çıktılar sac kalınlığına göre klasörlenir (örn. 1,5 mm); kaynak alt klasörleri korunur."))
+            events.put(("log", "Çıktılar sac kalınlığına göre klasörlenir (örn. 1.5 mm); kaynak alt klasörleri korunur."))
         for index, part in enumerate(parts, 1):
             if stop_event is not None and stop_event.is_set():
                 summary["state"] = "cancelled"
@@ -995,7 +996,7 @@ def _part_in_front(session, model):
 
 def export_selection(items, source, output, formats, events, stop=None, *, overwrite=False,
                      bend_lines=False, group_by_thickness=False, naming=(), session_factory=None, save_modified=False,
-                     order=None):
+                     order=None, material_map=None):
     """Body-specific exports; production callers explicitly enable native saves.
 
     Preserve the old callable export_parts signature for script callers. The
@@ -1008,6 +1009,22 @@ def export_selection(items, source, output, formats, events, stop=None, *, overw
     summary = dict(state='completed', total=len(items), processed=0, succeeded=0,
                    partial=0, skipped=0, failed=0, warnings=[], error='')
     active_item=None;outputs=[];metadata={}
+    transfer=[]   # S2: GOKWORKS-aktarim.json entries of the files written in this run
+    def listed(item, done):
+        from shared.materials import map_name
+        from shared.transfer_list import relative, sha256
+        for result in done:
+            if result['status'] != 'success': continue
+            try:
+                transfer.append(dict(path=relative(result['path'], output), source=str(item['source']),
+                    configuration=str(item.get('configuration','')), body=str(item.get('body_name','')),
+                    code=str(item.get('code') or ''), material=str(item.get('material') or ''),
+                    catalog_material=str(map_name(item.get('material') or '', material_map) or ''),
+                    format=Path(result['path']).suffix.lower().lstrip('.'), thickness_mm=item['thickness_mm'],
+                    quantity=item.get('order_quantity', item['quantity']), assembly_quantity=item['quantity'],
+                    sha256=sha256(result['path'])))
+            except (OSError, ValueError, KeyError) as error:
+                summary['warnings'].append(f'Aktarım listesine eklenemedi: {result["path"]} ({error})')
     def save_pending(session, model=None):
         saved, warnings = session.save_pending(extra=(model,) if model is not None else ())
         summary['warnings'].extend(warnings)
@@ -1050,6 +1067,7 @@ def export_selection(items, source, output, formats, events, stop=None, *, overw
                 def publish(entry):
                     item, status, detail, done, data = entry
                     published.add(item['sheet_id'])
+                    listed(item, done)
                     summary['processed'] += 1
                     summary[dict(success='succeeded',partial='partial',skipped='skipped',error='failed')[status]] += 1
                     available = [r['path'] for r in done if r['status'] in ('success','skipped')]
@@ -1146,4 +1164,10 @@ def export_selection(items, source, output, formats, events, stop=None, *, overw
     except Exception as error:
         summary.update(state='error', error=str(error))
     finally:
+        if transfer:
+            from shared.transfer_list import write as write_transfer
+            try:
+                summary['transfer_list'] = str(write_transfer(output, transfer))
+            except (OSError, ValueError) as error:
+                summary['warnings'].append(f'Aktarım listesi yazılamadı: {error}')
         events.put(('done',summary))

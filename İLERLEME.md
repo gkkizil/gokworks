@@ -122,3 +122,47 @@ Test ortamı: Windows, `../gokworks/.venv`, `QT_QPA_PLATFORM=offscreen`,
   `<EV>`, Windows kullanıcı adı `<KULLANICI>`.
 - Testler: `tests/test_error_report.py` 4, Hakkında testleri 4 geçti.
 - Canlı SolidWorks doğrulaması: gerekmez.
+
+## S3 · Tek malzeme kataloğu — bitti
+- Dal / PR: `agent/claude`
+- Değişen dosyalar: `shared/materials.py` (EN ana ad, eş adlar, yoğunluk, Rm
+  aralığı, kaynak, K faktörü ailesi; `map_name`, `same_material`,
+  kullanıcı eşleme anahtarı `material_map`), `gui_qt/material_map.py` (yeni
+  eşleme tablosu penceresi; DXF/DWG sayfasında "Malzeme eşleme…"),
+  `modules/nesting/materials.py` (`resolve`: dosya/SOLIDWORKS adını projedeki
+  malzeme kimliğine eş adlarla çözer; EN AW-5754 yeni projelerde 2700 kg/m³),
+  `modules/k_factor/rules.py` (`material_for`), `modules/profile_cutting/stock_ui.py`
+  (öneri listesi katalogdan).
+- Testler: `tests/test_material_mapping.py` 6, `tests/test_material_catalog.py` 2.
+- Uygulanan varsayılanlar: EN adı ana ad (`S235JR`, `S355JR`, `DX51D+Z`,
+  `1.4301 (AISI 304)`, `1.4401 (AISI 316)`, `EN AW-5754`); eski adlar eş ad;
+  yoğunlukta ağırlık modülü esas, farklı değer kayıtta kaynağıyla not edildi —
+  **varsayılan, kullanıcı onayı bekliyor**.
+- Geri uyumluluk: kayıtlı projelerdeki malzeme kimlikleri ve yoğunlukları
+  değiştirilmez (karma ve sonuç aynı; test var). Eş ad eşleştirmesi yeni gelen
+  parçalarda (içe aktarma, aktarım listesi) kimlik çözülerek yapılır; yerleşim
+  motorundaki ~20 kimlik karşılaştırmasına dokunulmadı.
+- Canlı SolidWorks doğrulaması: SOLIDWORKS'teki gerçek malzeme adları
+  (ör. "Plain Carbon Steel") eşleme tablosuna girilip aktarım listesinde
+  `catalog_material` alanında görülmeli.
+
+## S2 · DXF → Nesting aktarım listesi — bitti
+- Dal / PR: `agent/claude`
+- Değişen dosyalar: `shared/transfer_list.py` (yeni; şema
+  `gokworks.sheet_export` sürüm 1), `modules/dxf_dwg/exporter.py` (her
+  aktarımda `GOKWORKS-aktarim.json`, eski satırlarla birleştirilir; kalınlık
+  klasörü artık dosya adıyla aynı yazım: `1.5 mm`), `modules/dxf_dwg/ui.py`
+  ("Nesting'e gönder"), `modules/nesting/transfer_import.py` (yeni),
+  `import_ui.py`, `ui.py` (içe aktarma penceresi listeyi dosya adının önüne alır).
+- Satır alanları: yol, kaynak, konfigürasyon, gövde, kod, malzeme, katalog
+  malzemesi, biçim, kalınlık, toplam adet, montaj adedi, SHA-256.
+- Testler: `modules/dxf_dwg/tests/test_transfer_list.py` 3,
+  `modules/nesting/tests/test_transfer_import.py` 3.
+- Davranış: SHA-256 tutmayan satır kullanılmaz, pencerede uyarı olarak yazılır
+  ve değer dosya adından okunur. Listede olmayan dosyalar eskisi gibi dosya
+  adından okunur. Nesting'in eski "1,5 mm" klasör/dosya adlarını okuması
+  değişmedi (ayrıştırıcıya dokunulmadı).
+- Uygulanan varsayılanlar: dosya adı `GOKWORKS-aktarim.json`, çıktı klasörünün
+  kökü — **varsayılan, kullanıcı onayı bekliyor**.
+- Canlı SolidWorks doğrulaması gerekli: gerçek bir montaj aktarımında listenin
+  yazıldığı ve "Nesting'e gönder"in değerleri doğru taşıdığı denenmeli.

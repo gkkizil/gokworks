@@ -677,7 +677,7 @@ class ExportTests(unittest.TestCase):
             path.touch()
             model = FakePart(path)
             model.feature.thickness = .0015
-            models.append((model, Path('1,5 mm')/folder, quantity, 1.5))
+            models.append((model, Path('1.5 mm')/folder, quantity, 1.5))
         self.assembly.root.children = [FakeComponent(model.path)
                                        for model, _, quantity, _ in models
                                        for _ in range(quantity)]
@@ -728,7 +728,7 @@ class ExportTests(unittest.TestCase):
                     [self.output/'sub'/filename])
                 self.assertEqual(ex.named_destinations(
                     part, self.source, self.output, ('dxf',), thickness, 12, True),
-                    [self.output/f"{label.replace('.', ',')} mm"/'sub'/filename])
+                    [self.output/f'{label} mm'/'sub'/filename])
 
     def test_grouped_batch_rejects_missing_invalid_and_multiple_thicknesses(self):
         for feature in (None, FakeFeature(thickness=0), FakeFeature(thickness=float('nan')),
