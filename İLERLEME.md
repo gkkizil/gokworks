@@ -108,3 +108,17 @@ Test ortamı: Windows, `../gokworks/.venv`, `QT_QPA_PLATFORM=offscreen`,
   Katalogda E/akma değeri tutulmaz; standarttaki asgari akma değeri gerçek
   yaylanmayı olduğundan küçük gösterirdi.
 - Canlı SolidWorks doğrulaması: gerekmez; tezgâhta ölçülen açıyla karşılaştırma önerilir.
+
+## A2 · Hata raporu paketi — bitti
+- Dal / PR: `agent/claude`
+- Değişen dosyalar: `shared/error_report.py` (yeni, Qt'siz), `gui_qt/about.py`
+  ("Hata raporu oluştur…" ve "Kullanıcı adı ve dosya yollarını maskele").
+- İçerik: `bilgi.json` (sürüm, kaynak revizyonu, açık sayfa, Python/Windows,
+  günlük listesi), `son-gunluk.txt` (açık sayfanın durum ve Günlük metni),
+  `gunlukler/` (`%LOCALAPPDATA%\GOKWORKS\logs` içindeki en yeni 10 günlüğün
+  son 1 MB'ı), `BENİOKU.txt`. ZIP önce aynı klasörde geçici dosyaya yazılır,
+  tamamlanınca yerine taşınır.
+- Maskeleme (varsayılan açık): mutlak yollar `<YOL>/dosya-adı`, ev klasörü
+  `<EV>`, Windows kullanıcı adı `<KULLANICI>`.
+- Testler: `tests/test_error_report.py` 4, Hakkında testleri 4 geçti.
+- Canlı SolidWorks doğrulaması: gerekmez.

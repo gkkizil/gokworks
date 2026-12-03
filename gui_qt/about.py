@@ -3,7 +3,7 @@ from html import escape
 
 from PySide6.QtCore import Qt,QUrl
 from PySide6.QtGui import QDesktopServices
-from PySide6.QtWidgets import QDialog,QVBoxLayout,QHBoxLayout,QFormLayout,QWidget
+from PySide6.QtWidgets import QDialog,QVBoxLayout,QHBoxLayout,QFormLayout,QWidget,QCheckBox,QFileDialog
 
 from shared.app_info import AUTHOR,GITHUB_URL,EMAIL,LINKEDIN_URL,COPYRIGHT,DISCLAIMER,version_text,revision_text
 from .components import button,label,scroll
@@ -41,9 +41,45 @@ class AboutDialog(QDialog):
         self.disclaimer.setTextInteractionFlags(Qt.TextSelectableByMouse);body.addWidget(self.disclaimer)
         body.addWidget(label(COPYRIGHT,'muted'));body.addStretch()
         outer.addWidget(scroll(content),1)
+        self.mask_report=QCheckBox('Kullanıcı adı ve dosya yollarını maskele');self.mask_report.setChecked(True)
+        self.report_button=button('Hata raporu oluştur…',self.create_report)
+        self.report_button.setToolTip('Sürüm, açık sayfa, son günlük metni ve günlük dosyalarını tek ZIP dosyasına kaydeder.')
+        self.report_status=label('','muted')
         actions=QHBoxLayout()
+        actions.addWidget(self.report_button);actions.addWidget(self.mask_report)
         actions.addStretch();actions.addWidget(button('Kapat',self.accept))
-        outer.addLayout(actions)
+        outer.addWidget(self.report_status);outer.addLayout(actions)
+
+    def report_context(self):
+        """Open page, its title and its status/log text from the main window (if any)."""
+        window=self.parent();mode=getattr(window,'mode','') or ''
+        pages=getattr(window,'pages',None);page=None
+        if pages is not None and mode:
+            try:page=pages[mode]
+            except (KeyError,TypeError):page=None
+        from .app import MODULES
+        title=next((name for key,name,_ in MODULES if key==mode),mode)
+        lines=[]
+        if page is not None:
+            lines.append('Durum: '+str(getattr(page,'status_text','')))
+            log=getattr(getattr(page,'results',None),'log',None)
+            if log is not None and hasattr(log,'toPlainText'):lines.append(log.toPlainText())
+        return mode,title,'\n'.join(lines)
+
+    def create_report(self,path=None):
+        from shared.error_report import build_report
+        from datetime import datetime
+        if not path:
+            default=f'GOKWORKS-hata-raporu-{datetime.now():%Y%m%d-%H%M}.zip'
+            path,_=QFileDialog.getSaveFileName(self,'Hata raporunu kaydet',default,'ZIP (*.zip)')
+            if not path:return None
+        mode,title,text=self.report_context()
+        try:
+            output=build_report(path,page=mode,page_title=title,last_text=text,mask=self.mask_report.isChecked())
+        except (OSError,ValueError) as error:
+            self.report_status.setText(f'Hata raporu kaydedilemedi: {error}');return None
+        self.report_status.setText(f'Hata raporu kaydedildi: {output}')
+        return output
 
 
 class ContactDialog(QDialog):
