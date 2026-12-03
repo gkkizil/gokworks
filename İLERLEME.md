@@ -249,6 +249,21 @@ Test ortamı: Windows, `../gokworks/.venv`, `QT_QPA_PLATFORM=offscreen`,
   kapalıyken Segno'nun içe aktarılmadığı doğrulandı.
 - Canlı SolidWorks doğrulaması: gerekmez.
 
+## Codex D3 · Kaynak dikişi hesabı — bitti
+- Dal / PR: `agent/codex`.
+- Değişen dosyalar: `modules/weld` hesap, arayüz ve testleri, menü kaydı,
+  Linux doğrulaması, README ve sürüm notları.
+- Hesaplar'daki bağımsız sayfa EN 1993-1-8:2005 §4.5 yönsel ve basit
+  yöntemlerini, ayrı dik çekme gerilmesi sınırını ve iki kullanım oranını
+  gösterir. S235JR, S275JR ve S355JR ortak katalogdan gelir. Etkin boy,
+  3 mm boğaz alt sınırı ve eş kollu kaynak üst sınırı ayrıntıda görünür.
+- Uygulanan varsayılan: γM2 = 1,25. **Varsayılan, kullanıcı onayı bekliyor.**
+  Sertifika değeri boşsa katalog alt sınırı alınır. Girilen boy etkin
+  dikiş boyudur. Sonuç ekranı ve CSV kapsamı açıkça gösterir.
+- Testler: 18 geçti. JRC Örnek 7'nin oda sıcaklığındaki 1570 N/mm
+  dayanımı, çekme sınırı, boğaz uyarıları, menü ve CSV doğrulandı.
+- Canlı SolidWorks doğrulaması: gerekmez.
+
 ## S1 · Takım ve yedek adedi — bitti
 - Dal / PR: `agent/claude`
 - Plan: ortak hesap `shared/order_quantity.py` (`OrderQuantity`):

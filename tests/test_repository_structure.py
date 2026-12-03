@@ -34,6 +34,7 @@ def test_pure_engines_import_in_a_fresh_process_without_gui_or_cad_dependencies(
 import sys
 from modules.bolt.rules import calculate
 from modules.bolt_torque.rules import calculate as torque
+from modules.weld.rules import calculate as weld
 from modules.weight.rules import calculate as weight
 from modules.iso_fits.rules import calculate as fit
 from modules.tolerance_stack.calculator import calculate as stack

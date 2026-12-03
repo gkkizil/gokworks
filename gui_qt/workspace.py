@@ -13,7 +13,7 @@ WORKSPACES = (
     ('Aktarım', ('pdf', 'dxf_dwg', 'cad_converter')),
     ('Montaj', ('bom', 'naming')),
     ('Üretim', ('nesting', 'smart_splitting', 'profile_cutting', 'k_factor', 'shaft_generator', 'dfm_analyzer', 'sheet_unfolding', 'press_brake', 'automatic_drawing')),
-    ('Hesaplar', ('iso_fits', 'geometric_tolerances', 'tolerance_stack', 'bolt', 'bolt_torque', 'weight', 'hydraulic_unit')),
+    ('Hesaplar', ('iso_fits', 'geometric_tolerances', 'tolerance_stack', 'bolt', 'bolt_torque', 'weld', 'weight', 'hydraulic_unit')),
     ('Makine Elemanları', ('gear_calculator', 'belt_drive')),
 )
 # Group keys stay stable (saved open/closed state); the sidebar shows sentence case.

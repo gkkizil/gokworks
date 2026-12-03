@@ -41,6 +41,7 @@ Kaynak: `7793f30` sonrası `main`.
   (canlı doğrulama gerekli).
 
 **Diğer**
+- Köşe kaynağı için yönsel ve basitleştirilmiş ön boyutlandırma.
 - Nesting çizim sekmesinde `?` komutu bütün komutları ve kısayolları listeler.
 - Hidrolik ünitede faz basıncı, pompa/yağ dengesi ve sayısal taşma düzeltmeleri.
 - Kullanıcı sayıları için tek kural (`shared/numbers.py`; ağırlık aracı kullanıyor).
