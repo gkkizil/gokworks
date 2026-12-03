@@ -25,3 +25,11 @@ def test_nearly_equal_bore_and_rod_keep_the_real_annular_area():
         reference=float((Decimal.from_float(bore)**2-Decimal.from_float(rod)**2)/4)*math.pi
     area=areas(Cylinder(bore=bore,rod=rod))[1]
     assert area>0 and area==pytest.approx(reference,rel=2e-15,abs=0)
+
+
+def test_equal_chamber_pressures_preserve_tiny_rod_force_in_either_direction():
+    cylinder = Cylinder(rod=1e-12, efficiency=1.)
+    pressure = 100e5
+    force = pressure * math.pi * cylinder.rod**2 / 4
+    assert force_at_pressure(cylinder, pressure, 'extend', pressure) == pytest.approx(force, rel=1e-14, abs=0)
+    assert force_at_pressure(cylinder, pressure, 'retract', pressure) == pytest.approx(-force, rel=1e-14, abs=0)

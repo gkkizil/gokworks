@@ -20,13 +20,16 @@ PLAIN_ISSUES = {
     'RELIEF_LIMIT': ('Emniyet valfi ayarı pompanın sınırını aşıyor.', 'Pompa ve motor ayarlarında emniyet valfi değerini düşürün.'),
     'MOTOR_SMALL': ('Elle seçilen motorun gücü yetersiz.', 'Motor alanını boş bırakıp öneriyi kullanın veya daha güçlü motor seçin.'),
     'CYCLE_NOT_CLOSED': ('Silindir çevrim sonunda başlangıç yerine dönmüyor.', 'Hareketler adımında milin geri döneceği bir geri çekme ekleyin.'),
-    'TANK_VOLUME': ('Tankın kullanılabilir yağ hacmi yetersiz.', 'Tank ölçülerini büyütün veya doluluk oranını kontrol edin.'),
+    'TANK_VOLUME': ('Çevrimdeki en düşük yağ hacmi yetersiz.', 'Tank ölçülerini veya başlangıç doluluğunu kontrol edin.'),
+    'TANK_EMPTY': ('Silindir hareketi tanktaki yağı tüketiyor.', 'Tank hacmini ve başlangıç doluluğunu kontrol edin.'),
+    'TANK_OVERFLOW': ('Geri dönen yağ tank hacmini aşıyor.', 'Tank hacmini ve başlangıç doluluğunu kontrol edin.'),
     'BUCKLING_LENGTH': ('Burkulma boyu silindirin açık boyundan kısa girilmiş.', 'Ayrıntılı ayarlarda burkulma boyunu açık silindirin pim arası boyu olarak girin.'),
 }
 SECTION_FOR_NODE = {'motor': 2, 'pump': 2, 'relief': 2, 'pipe': 3, 'tank': 4, 'cooler': 4, 'accumulator': 5}
 
 ISSUE_NODE = {'HOT_OIL': 'cooler', 'COOLER': 'cooler', 'BUCKLING': 'cylinder', 'VELOCITY': 'pipe', 'CAPACITY': 'pump',
               'RELIEF_LIMIT': 'relief', 'MOTOR_SMALL': 'motor', 'CYCLE_NOT_CLOSED': 'cylinder', 'TANK_VOLUME': 'tank',
+              'TANK_EMPTY': 'tank', 'TANK_OVERFLOW': 'tank',
               'ACC_SERIES': 'accumulator', 'BUCKLING_LENGTH': 'cylinder'}
 def text_number(value, digits=3):
     """Display only: rounded with a decimal comma. The exact SI value stays in ``_shown``."""
@@ -49,7 +52,6 @@ def show(value, unit=''):
 
 def schematic_nodes(project, result, rows):
     cycle, thermal = result.cycle, result.thermal
-    enough = thermal['usable_volume'] >= thermal['required_volume']
     own_motor = project.selected_motor is not None
     user_pipe = project.pipe.diameter is not None
     scenario = thermal.get('status') == 'scenario_only'
@@ -63,8 +65,6 @@ def schematic_nodes(project, result, rows):
             worst[node] = 'error' if 'error' in (state, worst.get(node)) else state
     if not cycle['demand_met']:
         worst['pump'] = 'error'
-    if not enough:
-        worst['tank'] = 'error'
     state = lambda key: worst.get(key, 'success')
     why = lambda key: '\n'.join(PLAIN_ISSUES.get(i.code, (i.message,))[0] for i in result.issues
                                  if ISSUE_NODE.get(i.code) == key and i.severity in ('critical', 'warning'))
@@ -73,7 +73,7 @@ def schematic_nodes(project, result, rows):
     nodes = {
         'cylinder': Node(f'Ø{show(cylinder.bore * 1000)} / Ø{show(cylinder.rod * 1000)} · {show(cylinder.stroke * 1000, "mm")}',
                          '', state('cylinder'), hint('cylinder', 'Girdiğiniz silindir ölçüleri.')),
-        'pump': Node(v('Maksimum gerekli debi'), 'gereken', state('pump'),
+        'pump': Node(v('Maksimum gerekli pompa debisi'), 'gereken', state('pump'),
                      hint('pump', f'Gereken pompa hacmi: {v("Gerekli deplasman")} · mevcut: {show(project.pump.displacement * 1e6, "cm³/dev")}')),
         'motor': Node(v('Seçilen motor'), 'sizin' if own_motor else 'öneri', state('motor'),
                       hint('motor', f'En yüksek mil gücü: {v("Tepe mil gücü")} · RMS: {v("RMS mil gücü")}')),
@@ -84,7 +84,7 @@ def schematic_nodes(project, result, rows):
         'cooler': Node(v('Gerekli soğutucu'), 'senaryo' if scenario else '', state('cooler'),
                        hint('cooler', f'Soğutucusuz yağ sıcaklığı: {v("Soğutucusuz denge")} · hedef: {show(target, "°C")}')),
         'tank': Node(f'{v("Gerekli kullanılabilir tank")} gerekli', f'{v("Mevcut kullanılabilir tank")} mevcut', state('tank'),
-                     hint('tank', 'Kullanılabilir yağ hacmi; tankın dış (brüt) hacmi değildir.')),
+                     hint('tank', f'Çevrimdeki yağ hacmi {v("Çevrimde en düşük yağ hacmi")} ile {v("Çevrimde en yüksek yağ hacmi")} arasında.')),
         'accumulator': Node(v('Nominal akümülatör') if 'Nominal akümülatör' in rows and rows['Nominal akümülatör'][0] is not None
                             else v('Gerekli akümülatör'), 'ön boyut', worst.get('accumulator'),
                             hint('accumulator', 'Bağımsız ön boyutlandırma; pompa boyutunu kendiliğinden küçültmez.'),

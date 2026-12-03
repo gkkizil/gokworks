@@ -41,7 +41,7 @@ def describe() -> dict:
             descriptors.append(dict(id=key,type=str(hints[key]),default=defaults[key],unit=unit,
                 display_unit=DISPLAY_UNITS.get(unit,unit), options=options))
         schemas[name] = descriptors
-    return dict(schema='gokworks.hydraulic_unit.metadata',version=CONTRACT_VERSION,engine_version='1.0.0',
+    return dict(schema='gokworks.hydraulic_unit.metadata',version=CONTRACT_VERSION,engine_version='1.1.0',
                 units='SI',models=schemas,pump_labels=PUMP_LABELS,
                 typical_pump_defaults=PUMP_DEFAULTS,mounting_factors=MOUNT_K,
                 motor_rpm_50hz=MOTOR_RPM,

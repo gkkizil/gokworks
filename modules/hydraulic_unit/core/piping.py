@@ -1,4 +1,4 @@
-"""Darcy–Weisbach (laminer 64/Re, Blasius, Re > 1e5 Colebrook–White) ve ASTM D341 Walther.
+"""Darcy–Weisbach (laminer 64/Re, türbülanslı Colebrook–White) ve ASTM D341 Walther.
 
 Walther: log10(log10(ν[cSt]+0.7)) = A-B log10(T[K]). İki noktalı
 bağıntı burada ν>2 cSt için uygulanır; gerçek yağ ürün eğrisi gereklidir.
@@ -20,7 +20,7 @@ def viscosity(oil: Oil) -> float:
         nominal = OIL_EXAMPLES[oil.grade][0]
         if not .9 * nominal <= oil.nu40 <= 1.1 * nominal:
             raise InputError('oil.nu40', '40 °C viskozitesi seçilen ISO VG sınıfının ±%10 aralığında değil; Custom seçin.')
-    if not oil.source.strip():
+    if not isinstance(oil.source, str) or not oil.source.strip():
         raise InputError('oil.source', 'Yağ verisinin kaynağı veya örnek olduğu yazılmalı.')
     y40 = math.log10(math.log10(oil.nu40 * 1e6 + .7))
     y100 = math.log10(math.log10(oil.nu100 * 1e6 + .7))
@@ -57,14 +57,19 @@ def diameter_for_flow(flow: float, velocity: float) -> float:
 
 def colebrook(re: float, relative_roughness: float) -> float:
     """Colebrook–White, sabit nokta yinelemesi: 1/√λ = −2 log10(ε/3,7d + 2,51/(Re√λ))."""
-    x = 1 / math.sqrt(.3164 / re**.25)           # Blasius as the starting point
+    number(re, 'pipe.reynolds')
+    number(relative_roughness, 'pipe.roughness', zero=True)
+    if relative_roughness >= 1:
+        raise InputError('pipe.diameter', 'Hat iç çapı kullanılan mutlak pürüzlülükten büyük olmalı.')
+    x = 1 / math.sqrt(.3164 / re**.25)  # Blasius as the starting point
     for _ in range(50):
         following = -2 * math.log10(relative_roughness / 3.7 + 2.51 * x / re)
-        if abs(following - x) <= 1e-12 * following:
-            x = following
+        if following <= 0:
             break
+        if math.isclose(following, x, rel_tol=1e-12):
+            return 1 / following**2
         x = following
-    return 1 / x**2
+    raise InputError('pipe.reynolds', 'Colebrook–White sürtünme katsayısı yakınsamadı.')
 
 
 def pipe_result(pipe: Pipe, flow: float, oil: Oil) -> dict:
@@ -77,7 +82,7 @@ def pipe_result(pipe: Pipe, flow: float, oil: Oil) -> dict:
     for value in pipe.zeta:
         number(value, 'pipe.zeta', zero=True)
     nu = viscosity(oil)
-    theoretical = diameter_for_flow(flow, pipe.target_velocity)
+    theoretical = diameter_for_flow(flow, min(pipe.target_velocity, pipe.max_velocity))
     nominal = select_up(theoretical * 1000, PIPE_IDS_MM)
     diameter = pipe.diameter if pipe.diameter is not None else (None if nominal is None else nominal / 1000)
     if diameter is None:
@@ -87,11 +92,17 @@ def pipe_result(pipe: Pipe, flow: float, oil: Oil) -> dict:
     velocity = 4 * flow / (math.pi * diameter**2)
     re = velocity * diameter / nu
     regime = 'laminar' if re < 2300 else 'transition' if re < 4000 else 'turbulent'
-    laminar = (75 if pipe.hose_laminar else 64) / re if re else 0.
-    # Blasius holds for smooth pipes up to Re 1e5; beyond it underestimates
-    # the loss, so Colebrook–White with drawn-tube roughness takes over.
-    turbulent = (.3164 / re**.25 if re <= 1e5 else colebrook(re, PIPE_ROUGHNESS / diameter)) if re else 0.
-    factor = laminar if re < 2300 else max(laminar, turbulent) if re < 4000 else turbulent
+    if regime == 'laminar':
+        factor = (75 if pipe.hose_laminar else 64) / re if re else 0.
+    else:
+        factor = colebrook(re, PIPE_ROUGHNESS / diameter)
+        if regime == 'transition':
+            # Interpolate the two estimates with zero slope at each blend
+            # endpoint. Actual transition depends on inlet disturbances.
+            blend = (re - 2300) / (4000 - 2300)
+            blend = blend**2 * (3 - 2 * blend)
+            laminar = (75 if pipe.hose_laminar else 64) / re
+            factor = laminar + blend * (factor - laminar)
     loss = (factor * pipe.length / diameter + sum(pipe.zeta)) * oil.density * velocity**2 / 2
     finite(loss, 'pipe.pressure_drop')
     return dict(required_diameter=theoretical, diameter=diameter, velocity=velocity, reynolds=re,

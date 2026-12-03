@@ -252,6 +252,22 @@ def icon(name, color=ICON_NEUTRAL):
         painter.drawLine(24,35,24,43)
         painter.drawLine(5,24,13,24)
         painter.drawLine(35,24,43,24)
+    elif name == 'sketch_snap_marker':
+        painter.drawPolygon([QPointF(24,10),QPointF(38,24),QPointF(24,38),QPointF(10,24)])
+        painter.drawLine(18,24,30,24)
+        painter.drawLine(24,18,24,30)
+    elif name == 'sketch_snap_distance':
+        painter.drawRect(5,16,38,16)
+        for x in (13,21,29,37):
+            painter.drawLine(x,16,x,24)
+    elif name in ('sketch_snap_distance_6','sketch_snap_distance_9','sketch_snap_distance_14'):
+        radius = int(name.rsplit('_',1)[1])
+        half_width = 2 + radius
+        left, right = 24 - half_width, 24 + half_width
+        painter.drawLine(left,24,right,24)
+        for x in (left,right):
+            painter.drawLine(x,16,x,32)
+        painter.drawEllipse(QPointF(24,24),2,2)
     elif name.startswith('sketch_osnap_'):
         mode = name.removeprefix('sketch_osnap_')
         if mode == 'endpoint':

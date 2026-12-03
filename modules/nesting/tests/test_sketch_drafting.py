@@ -3,7 +3,7 @@
 import ezdxf
 import pytest
 from PySide6.QtCore import QEvent, QPoint, QPointF, QTimer, Qt
-from PySide6.QtGui import QMouseEvent
+from PySide6.QtGui import QIcon, QMouseEvent
 from PySide6.QtWidgets import QApplication
 
 from modules.nesting.sketch import Arc, Circle, Line, distance, save_sketch_dxf
@@ -158,6 +158,39 @@ def test_tool_menu_arc_entry_and_xy_rulers_follow_the_view(window,qtbot):
     assert view.readout is None and view.ruler_x.isVisible()
     qtbot.keyClick(view,Qt.Key_F12)
     assert view.readout is not None
+
+
+def test_popup_renders_icons_and_checked_snap_settings(window,qtbot):
+    sketch = drawing(window,qtbot)
+    snap_menu = sketch.snap_menu
+    distances = next(action.menu() for action in snap_menu.actions() if action.menu())
+    for menu in (sketch.tool_buttons['circle'].menu(), snap_menu, distances):
+        actions = [action for action in menu.actions() if not action.isSeparator()]
+        assert all(action.isIconVisibleInMenu() and not action.icon().isNull() for action in actions)
+        menu.popup(sketch.snap.mapToGlobal(QPoint(0,0)))
+        try:
+            qtbot.waitUntil(menu.isVisible)
+            before = menu.grab().toImage()
+            action = actions[0]
+            original = action.icon()
+            action.setIcon(QIcon())
+            QApplication.processEvents()
+            assert menu.grab().toImage() != before
+            action.setIcon(original)
+        finally:
+            menu.close()
+    actions = distances.actions()
+    images = [action.icon().pixmap(20,20).toImage() for action in actions]
+    assert all(image != other for index,image in enumerate(images) for other in images[:index])
+    actions[-1].trigger()
+    assert sketch.snap_radius == 14
+    assert actions[-1].text().startswith('☑')
+    assert sum(action.isChecked() for action in actions) == 1
+    sketch.snap.setChecked(False)
+    assert any(action.text() == '☐  Yakalama etkin' for action in snap_menu.actions())
+    original = actions[-1].icon().pixmap(20,20).toImage()
+    sketch.theme_changed('dark' if window.appearance == 'light' else 'light')
+    assert actions[-1].icon().pixmap(20,20).toImage() != original
 
 
 def test_typing_in_the_canvas_and_exact_relative_and_polar_segments(window,qtbot):
