@@ -143,7 +143,7 @@ def save_catalog(tools, path):
     """Atomic user library; native DXF is retained with source provenance."""
     from dataclasses import asdict
     import json
-    from modules.tolerance_stack.storage import atomic_write
+    from shared.files import atomic_write
     data = json.dumps({'schema': 1, 'tools': [asdict(t) for t in tools if not t.demo]}, ensure_ascii=False, indent=2)
     atomic_write(Path(path), lambda p: p.write_text(data, encoding='utf-8'), overwrite=True)
 

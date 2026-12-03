@@ -151,6 +151,9 @@ class Options:
 
 
 PRICE_KEYS = ('material', 'thickness', 'cut_price_m', 'piercing_price', 'speed_m_min')
+# H3: optional seconds per pierce for the time estimate; stored only when entered,
+# so tables without it stay readable by earlier version-2 readers.
+OPTIONAL_PRICE_KEYS = ('pierce_seconds', 'piercing_seconds')
 
 
 @dataclass
@@ -161,7 +164,7 @@ class Operations:
     fixed: float = 0
     profit_percent: float = 0
     vat_percent: float = 0
-    # Rows use PRICE_KEYS and optionally piercing_seconds (per contour).
+    # Rows use PRICE_KEYS and optionally pierce_seconds (per contour).
     # A part without a row uses the single prices above.
     price_table: list[dict] = field(default_factory=list)
     # M3: TL per bend and press-brake setup TL per part type that has bends.
@@ -175,14 +178,21 @@ class Operations:
                      and math.isclose(row['thickness'], thickness, rel_tol=0, abs_tol=1e-6)), None)
 
 
+def price_pierce_seconds(row, default=0.):
+    return row.get('pierce_seconds', row.get('piercing_seconds', default))
+
+
 def validate_price_table(rows):
     """Normalize price rows, keeping absent piercing times out of older project data."""
     if not isinstance(rows, list) or len(rows) > 1000:
         raise ValueError('Kesim fiyat tablosu geçersiz.')
     result, seen = [], set()
     for row in rows:
-        if not isinstance(row, dict) or set(row) - {'piercing_seconds'} != set(PRICE_KEYS):
+        if not isinstance(row, dict) or not set(PRICE_KEYS) <= set(row) <= {*PRICE_KEYS, *OPTIONAL_PRICE_KEYS}:
             raise ValueError('Kesim fiyat tablosu satırı geçersiz.')
+        duration_keys = set(row).intersection(OPTIONAL_PRICE_KEYS)
+        if len(duration_keys) > 1:
+            raise ValueError('Delme süresi bir satırda yalnız bir kez girilebilir.')
         material = row['material']
         if not isinstance(material, str) or not material.strip():
             raise ValueError('Fiyat tablosunda malzeme adı gerekli.')
@@ -199,11 +209,12 @@ def validate_price_table(rows):
         record = dict(material=material.strip(), thickness=thickness,
                       cut_price_m=number(row['cut_price_m'], 'Kesim TL/m'),
                       piercing_price=number(row['piercing_price'], 'TL/delme'), speed_m_min=speed)
-        seconds = row.get('piercing_seconds')
+        seconds = price_pierce_seconds(row, None)
         if seconds not in (None, ''):
             seconds = number(seconds, 'Delme süresi sn')
-            if seconds:
-                record['piercing_seconds'] = seconds
+            if seconds > 600:
+                raise ValueError('Delme süresi en fazla 600 sn olabilir.')
+            record[duration_keys.pop()] = seconds
         result.append(record)
     return result
 

@@ -227,3 +227,10 @@ def test_tangent_circle_uses_the_sides_picked_on_the_canvas(window,qtbot):
     qtbot.mouseClick(view.viewport(),Qt.LeftButton,pos=target)
     assert sketch.entities==[*lines,Circle((9.,9.),9.)]
     assert sketch.first_target is None and view.selected.path().isEmpty()
+
+
+def test_question_mark_lists_commands_and_keys(window,qtbot):
+    sketch = drawing(window,qtbot)
+    send_command(qtbot,sketch,'?')
+    help_text = sketch.note.text()
+    assert all(word in help_text for word in ('L çizgi','@mesafe<açı','F8 Ortho','F3 nesne yakalama','U geri al'))

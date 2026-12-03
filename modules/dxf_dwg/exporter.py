@@ -1017,7 +1017,7 @@ def export_selection(items, source, output, formats, events, stop=None, *, overw
                     quantity=item.get('order_quantity', item['quantity']), assembly_quantity=item['quantity'],
                     bend_count=item.get('bend_count') if type(item.get('bend_count')) is int else None,
                     sha256=sha256(result['path']))
-                if order is not None:
+                if order is not None and not order.is_default:
                     entry['order'] = order.to_data()
                 transfer.append(entry)
             except (OSError, ValueError, KeyError) as error:
@@ -1162,8 +1162,10 @@ def export_selection(items, source, output, formats, events, stop=None, *, overw
         summary.update(state='error', error=str(error))
     finally:
         if transfer:
-            from shared.transfer_list import write as write_transfer
+            from shared.transfer_list import changes, describe_changes, write as write_transfer
             try:
+                difference = describe_changes(changes(output, transfer))   # Y2: what changed since the last export
+                if difference: summary['transfer_changes'] = difference
                 summary['transfer_list'] = str(write_transfer(output, transfer))
             except (OSError, ValueError) as error:
                 summary['warnings'].append(f'Aktarım listesi yazılamadı: {error}')

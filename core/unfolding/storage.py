@@ -4,13 +4,14 @@ import json
 from pathlib import Path
 from .models import UnfoldRequest,UnfoldProject,ProjectItem,to_data
 from .validation import validate,integer
-from shared.files import atomic_write as _atomic_write
 
 SCHEMA='gokworks.unfolding.project'
 
 
 def atomic_write(path,writer,overwrite=False):
-    return _atomic_write(path, writer, overwrite=overwrite)
+    from shared.files import atomic_write as publish
+    return publish(path, writer, overwrite=overwrite, prefix='.gokworks-unfold-',
+                   exists_message='Çıktı zaten var; üzerine yazma açık değil.')
 
 
 def request_from_dict(data):

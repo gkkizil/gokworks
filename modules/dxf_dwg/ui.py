@@ -904,6 +904,7 @@ class DxfDwgPage(ExportPage):
             if kind == 'done' and value.get('transfer_list'):
                 self.last_transfer = value['transfer_list']
                 self.results.append_log('Aktarım listesi: '+value['transfer_list'])
+                if value.get('transfer_changes'): self.results.append_log(value['transfer_changes'])
             if kind == 'done' and value.get('native_restore_failed'):
                 self._preview_restore_failed = True
                 self._preview_restore_detail = value.get('error', '') or self._preview_restore_detail

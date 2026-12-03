@@ -12,9 +12,9 @@ kg for mass. Nothing is rounded before display.
 
 from dataclasses import dataclass, field
 import math
-import re
 
 from modules.weight import catalog, sections
+from shared.numbers import parse
 from modules.weight.materials import (CUSTOM_DENSITY_RANGE, CUSTOM_MATERIAL, MATERIAL_ALIASES, MATERIAL_GROUPS,
                                       MATERIAL_NOTES, MATERIAL_SOURCES, MATERIALS)
 
@@ -54,30 +54,8 @@ SCOPE = ('Ağırlık = kesit alanı × boy × yoğunluk. Ölçülerden hesapta g
 
 
 def _number(value, label):
-    """Parse a number; decimal comma or point. Ambiguous thousands groups are refused."""
-    if isinstance(value, bool) or value is None:
-        raise ValueError(f'{label} için geçerli bir sayı girin.')
-    if isinstance(value, (int, float)):
-        number = float(value)
-    else:
-        text = str(value).strip().replace(' ', '').replace(' ', '')
-        if ',' in text and '.' in text:
-            if text.rfind(',') > text.rfind('.') and re.fullmatch(r'[+-]?\d{1,3}(\.\d{3})+,\d+', text):
-                text = text.replace('.', '').replace(',', '.')   # 1.234,5
-            else:
-                raise ValueError(f'{label}: “{value}” anlaşılamadı. Ondalık için yalnız virgül kullanın (ör. 1234,5).')
-        elif ',' in text:
-            text = text.replace(',', '.')
-        elif re.fullmatch(r'[+-]?\d{1,3}(\.\d{3})+', text):
-            raise ValueError(f'{label}: “{value}” belirsiz (bin mi, ondalık mı?). '
-                             'Ondalık için virgül kullanın, binlik ayırıcı yazmayın.')
-        try:
-            number = float(text)
-        except (TypeError, ValueError, OverflowError):
-            raise ValueError(f'{label} için geçerli bir sayı girin.') from None
-    if not math.isfinite(number):
-        raise ValueError(f'{label} sonlu bir sayı olmalı.')
-    return number
+    """Parse a number; decimal comma or point. Ambiguous thousands groups are refused (shared rule)."""
+    return parse(value, label)
 
 
 def parse_number(value, label='Değer'):

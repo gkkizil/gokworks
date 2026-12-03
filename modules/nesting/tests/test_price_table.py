@@ -123,8 +123,8 @@ def test_table_validation_and_the_editor_parser():
     rows = parse_rows([['S235JR', '1,5', '3,25', '0,4', ''], ['', '', '', '', ''], ['AISI 304', '2', '6', '1', '4']])
     assert rows == [dict(material='S235JR', thickness=1.5, cut_price_m=3.25, piercing_price=.4, speed_m_min=None),
                     dict(material='AISI 304', thickness=2., cut_price_m=6., piercing_price=1., speed_m_min=4.)]
-    assert parse_rows([['S235JR', '2', '6', '1', '4', '1,25']])[0]['piercing_seconds'] == 1.25
-    assert 'piercing_seconds' not in parse_rows([['S235JR', '2', '6', '1', '4', '0']])[0]
+    assert parse_rows([['S235JR', '2', '6', '1', '4', '1,25']])[0]['pierce_seconds'] == 1.25
+    assert parse_rows([['S235JR', '2', '6', '1', '4', '0']])[0]['pierce_seconds'] == 0
     with pytest.raises(ValueError, match='Delme süresi'):
         parse_rows([['S235JR', '2', '6', '1', '4', '-1']])
 
@@ -158,7 +158,7 @@ def test_page_dialog_stores_the_table_and_keeps_it_when_single_prices_change(win
         return dialog.result()
     monkeypatch.setattr(PriceTableDialog, 'exec', accept)
     p.edit_price_table()
-    assert p.project.operations.price_table == [dict(table((2, 4.5, 0, None))[0], piercing_seconds=1.5)]
+    assert p.project.operations.price_table == [dict(table((2, 4.5, 0, None))[0], pierce_seconds=1.5)]
     assert '1 satır' in p.price_table_button.text()
     p.cost_form.set_value('cut_price_m', '7'); p.read_parameters()
     assert p.project.operations.cut_price_m == 7 and len(p.project.operations.price_table) == 1
@@ -206,3 +206,43 @@ def test_reports_carry_the_price_columns(tmp_path, qapp):   # the Excel sheet pi
     header = list(rows[0])
     assert 'Birim fiyat TL' in header and rows[-1][0] == 'TOPLAM'
     assert rows[-1][header.index('Toplam TL')] == pytest.approx(totals['total'])
+
+
+def test_pierce_seconds_add_to_the_plate_time_and_the_report_says_so(tmp_path):
+    """H3: each pierce (outer contour + hole) adds the row's seconds; the column is optional."""
+    from modules.nesting.report import time_note
+    p, r = project()
+    rows = table((2, 4, .5, 6), (10, 20, 3, 1.5))
+    rows[0]['pierce_seconds'] = 1.5; rows[1]['pierce_seconds'] = 6
+    p.operations = replace(p.operations, price_table=validate_price_table(rows))
+    r = stamp(p, r); totals = calculate(p, r)
+    # 2 mm plate: 1.2 m / 6 + 4 pierces · 1.5 s; 10 mm plate: 0.6 m / 1.5 + 2 · 6 s.
+    assert [s['cut_minutes'] for s in totals['sheets']] == pytest.approx([1.2/6+4*1.5/60, .6/1.5+2*6/60])
+    assert 'delme sayısı × delme süresi' in time_note(totals)
+    save_project(p, tmp_path/'a.json', r)
+    loaded, _ = load_project(tmp_path/'a.json')
+    assert loaded.operations.price_table[1]['pierce_seconds'] == 6
+    assert parse_rows([['S235JR', '2', '4', '0,5', '6', '1,5'], ['S235JR', '3', '4', '0,5', '6', '']]) == [
+        dict(material='S235JR', thickness=2., cut_price_m=4., piercing_price=.5, speed_m_min=6., pierce_seconds=1.5),
+        dict(material='S235JR', thickness=3., cut_price_m=4., piercing_price=.5, speed_m_min=6.)]
+    with pytest.raises(ValueError, match='600'):
+        validate_price_table([dict(rows[0], pierce_seconds=601)])
+
+
+def test_price_table_csv_round_trip_and_bad_header(tmp_path, qapp):
+    """Y5: the table is shared between workshops as CSV; the dialog loads it before Uygula."""
+    from modules.nesting.price_table_ui import PriceTableDialog, read_csv, write_csv
+    cells = [['S235JR', '2', '4,5', '0,5', '6', '1,5'], ['AISI 304', '1', '7', '1', '', '']]
+    path = write_csv(tmp_path/'fiyat.csv', cells)
+    assert read_csv(path) == cells
+    dialog = PriceTableDialog(None, [])
+    dialog.import_csv(str(path)); dialog.submit()
+    assert dialog.value == parse_rows(cells) and dialog.value[0]['pierce_seconds'] == 1.5
+    dialog.export_csv(str(tmp_path/'geri.csv'))
+    assert read_csv(tmp_path/'geri.csv') == cells
+    (tmp_path/'kotu.csv').write_text('a;b;c\n1;2;3\n', encoding='utf-8')
+    dialog.import_csv(str(tmp_path/'kotu.csv'))
+    assert 'başlığı' in dialog.error.text()
+    with pytest.raises(ValueError):
+        write_csv(tmp_path/'x.csv', [['S235JR', '0', '1', '1', '', '']])         # invalid tables are not shared
+    dialog.deleteLater()

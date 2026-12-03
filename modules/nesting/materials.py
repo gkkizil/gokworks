@@ -44,19 +44,17 @@ def new_project():
                    sheets=[Sheet(uid(), '1250 × 2500')])
 
 
-def alias_replacements(project):
-    """Map duplicate material IDs to an existing ID, preferring one with physical stock."""
+def alias_groups(project):
+    """Used aliases with their surviving material first, preferring physical stock."""
+    used = {item.material for item in (*project.parts, *project.sheets)}
+    with_sheets = {sheet.material for sheet in project.sheets}
+    in_stock = {sheet.material for sheet in project.sheets if sheet.stock > 0}
     groups = {}
     for material in project.materials:
-        groups.setdefault(material_key(material.name), []).append(material.id)
-    in_stock = {sheet.material for sheet in project.sheets if sheet.stock > 0}
-    replacements = {}
-    for ids in groups.values():
-        if len(ids) < 2:
-            continue
-        target = next((key for key in ids if key in in_stock), ids[0])
-        replacements.update((key, target) for key in ids if key != target)
-    return replacements
+        if material.id in used:
+            groups.setdefault(material_key(material.name), []).append(material)
+    return [sorted(group, key=lambda m: (m.id not in in_stock, m.id not in with_sheets))
+            for group in groups.values() if len(group) > 1]
 
 
 def merge_aliases(project, imports, replacements):
@@ -90,3 +88,13 @@ def merge_aliases(project, imports, replacements):
         updated_imports.append(dict(entry, options=dict(entry['options'], material=target))
                                if target is not None else entry)
     return merged, updated_imports
+
+
+def merge_materials(project, keep, others):
+    """Merge one alias group through the same project-local rules."""
+    replacements = {key: keep for key in others if key != keep}
+    if keep not in {m.id for m in project.materials} or not replacements:
+        raise ValueError('Birleştirilecek malzeme bulunamadı.')
+    merged, _ = merge_aliases(project, (), replacements)
+    project.materials, project.parts, project.sheets = merged.materials, merged.parts, merged.sheets
+    project.operations = merged.operations

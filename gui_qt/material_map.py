@@ -1,4 +1,4 @@
-"""User table: SOLIDWORKS (or supplier) material name → catalog name (S3).
+"""User table: SolidWorks (or supplier) material name → catalog name (S3).
 
 Stored in the application settings; Nesting import and the DXF → Nesting
 transfer list resolve names through it before catalog aliases.

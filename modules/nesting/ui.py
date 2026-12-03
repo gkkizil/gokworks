@@ -59,6 +59,7 @@ class NestingPage(BasePage):
         self.stock_library=StockLibrary(self.settings,ledger=lambda:SheetLedger.beside(self.settings));self.stock_load_error=''
         self.project = self.fresh_stock_project(); self.result = None; self.loading = False
         self.material_merge_undo = None
+        self.preordered_import = False
         self.folder_import_pending=None;self.folder_import_cancelled=False
         self.jobs.finished.connect(self.resume_folder_import)
         self.setObjectName('nestingWorkspace')
@@ -778,6 +779,7 @@ class NestingPage(BasePage):
     def _new_project(self):
         self.manual.reset()
         self.material_merge_undo = None
+        self.preordered_import = False
         self.project = self.fresh_stock_project(); self.result = None; self.imports = []; self.sync_forms(); self.refresh(); self.invalidate()
         self.search.clear(); self.parts_toggle.setChecked(True)
         self.settings_dialog.reject()
@@ -1211,6 +1213,12 @@ class NestingPage(BasePage):
             f.text('spare_fixed','Yedek · adet',order.spare_fixed)
             f.form.addRow(label('Toplam adet = adet × takım + % yedek (yukarı yuvarlanır) + yedek adet. '
                                 'Parça listesindeki Adet değerleri değişmez; yerleşim toplam adetle yapılır.','muted'))
+            if any(part.quantity_is_total for part in self.project.parts):
+                f.form.addRow(label('DXF/DWG aktarımından toplam olarak alınan adetler korunur. '
+                                    'Bu ayar montaj veya talep adedi olan parçalara uygulanır.','muted'))
+            if self.preordered_import:
+                f.form.addRow(label('Eski DXF/DWG listesinde takım/yedek bilgisi yok. '
+                                    'Bu listedeki adetler zaten toplam olabilir.','warning'))
         def parse(f):
             value = OrderQuantity.parse(f.value('sets'),f.value('spare_percent'),f.value('spare_fixed'))
             trial = replace(self.project,parts=list(self.project.parts)); trial.apply_order(value)
@@ -1445,6 +1453,8 @@ class NestingPage(BasePage):
                 transfer_order = None
                 if prepared is not None:
                     self.pending_bends = {**getattr(self,'pending_bends',{}), **prepared.bends}
+                    if any(note.startswith('Eski aktarım listesinde') for note in prepared.warnings):
+                        self.preordered_import = True
                     for plan in dialog.value:
                         if plan['source'] not in listed or plan['options']['drawing_layout']:
                             continue
@@ -1524,16 +1534,15 @@ class NestingPage(BasePage):
                        if not any(s.material == part.material and abs(s.thickness-part.thickness) <= 1e-7 and s.stock > 0
                                   for s in self.project.sheets)})
 
-    def confirm_material_merge(self):
-        from .materials import alias_replacements, merge_aliases
+    def merge_alias_materials(self):
+        from .materials import alias_groups, merge_aliases
 
-        replacements = alias_replacements(self.project)
-        if not replacements:
+        groups = alias_groups(self.project)
+        if not groups:
             return
-        materials = {m.id: m for m in self.project.materials}
-        merges = '\n'.join(f'{materials[key].name} → {materials[target].name} · '
-                           f'{materials[target].density:g} kg/m³'
-                           for key, target in replacements.items())
+        replacements = {material.id: group[0].id for group in groups for material in group[1:]}
+        merges = '\n'.join(', '.join(repr(m.name) for m in group)
+                           + f' → {group[0].name} · Yoğunluk {group[0].density:g} kg/m³' for group in groups)
         message = ('Bu malzemeler aynı görünüyor, birleştirilsin mi?\n\n'
                    f'{merges}\n\n'
                    'Aynı kalınlıkta birden fazla fiyat varsa korunan malzemenin satırı, '
@@ -1575,7 +1584,7 @@ class NestingPage(BasePage):
         try: self.read_parameters(); self.project.validate()
         except ValueError as error:
             self.set_status(error,True); return self.show_settings(error=str(error))
-        self.confirm_material_merge()
+        self.merge_alias_materials()
         missing = self.missing_stock()
         if missing:
             error = 'Sac tanımı / stok eksik: '+', '.join(f'{self.project.material(material).name} · {thickness:g} mm' for material,thickness in missing)
@@ -1884,6 +1893,7 @@ class NestingPage(BasePage):
             elif kind == 'nest_project':
                 self.manual.reset()
                 self.material_merge_undo = None
+                self.preordered_import = False
                 self.price_candidate = None; self.price_timer.stop()
                 self.project,result,self.imports,totals = value
                 self.result = None; self.sheet_totals = []; self.totals = None

@@ -72,7 +72,7 @@ def test_alias_prompt_merges_material_stock_and_prices_and_can_be_undone(window,
     monkeypatch.setattr(QMessageBox, 'question', reply)
     assert page.missing_stock() == [('304-custom', 2)]
     page.start_nest()
-    assert len(questions) == 1 and '304 → AISI 304' in questions[0]
+    assert len(questions) == 1 and "'304' → AISI 304" in questions[0]
     if answer == QMessageBox.No:
         assert page.project.fingerprint() == before and not window.jobs.busy
         assert not page.undo_material_merge_action.isEnabled()

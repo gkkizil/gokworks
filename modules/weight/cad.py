@@ -1,4 +1,4 @@
-"""Mass of the active SOLIDWORKS model (part or assembly), read with the existing connection.
+"""Mass of the active SolidWorks model (part or assembly), read with the existing connection.
 
 This is a separate method from the formula-based weight: SOLIDWORKS integrates the real
 model volume, so holes, chamfers and pockets are included. The weight module works without
@@ -91,7 +91,7 @@ def read(model):
 
 
 def read_active(connect=None):
-    """Connect to the running SOLIDWORKS and read its active document."""
+    """Connect to the running SolidWorks and read its active document."""
     if connect is None:
         from solidworks.connection import connect_to_solidworks as connect
     app = connect()

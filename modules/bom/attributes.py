@@ -78,7 +78,7 @@ def classify(model, configuration, properties):
     """(kind, evidence) for one part document."""
     toolbox = _get(_get(model, 'Extension'), 'ToolboxPartType')
     if isinstance(toolbox, int) and not isinstance(toolbox, bool) and toolbox > 0:
-        return PURCHASED, 'SOLIDWORKS Toolbox parçası'
+        return PURCHASED, 'SolidWorks Toolbox parçası'
     for name in BUY_PROPERTIES:
         value = properties.get(name) or read_property(model, configuration, name)
         if value and any(word in value.casefold() for word in BUY_WORDS):

@@ -635,8 +635,8 @@ class ProfileCuttingPage(BasePage):
     def invalidate(self):
         self.plan = None; self.plan_model.replace([]); self.cut_order.clear()
         if hasattr(self, 'cut_map'): self.cut_map.clear()
-        for card in getattr(self, 'plan_kpis', None).cards if hasattr(self, 'plan_kpis') else ():
-            card.set('—')
+        for kpi in self.plan_kpis.cards if hasattr(self, 'plan_kpis') else ():
+            kpi.set('—')
         self.plan_reservation = None
         self.plan_stack.setCurrentIndex(1)
         self.plan_summary.setText('Liste veya ayarlar değişti; kesim planını yeniden hesaplayın.')

@@ -18,8 +18,11 @@ import time
 _publish_lock = Lock()
 
 
-class AtomicWriteCancelled(InterruptedError):
-    pass
+class AtomicWriteCancelled(InterruptedError, RuntimeError):
+    """A cancellation before the temporary file could be published."""
+
+
+Cancelled = AtomicWriteCancelled
 
 
 def _publish(temporary, path):
@@ -46,7 +49,7 @@ def publish_atomic(temporary, path, *, overwrite=False):
         os.link(temporary, path)
 
 
-def _checkpoint(stop):
+def check_cancel(stop=None):
     if callable(stop):
         stop()
     elif stop is not None and stop.is_set():
@@ -54,30 +57,34 @@ def _checkpoint(stop):
 
 
 @contextmanager
-def atomic_output(path, *, overwrite=False, stop=None):
+def atomic_output(path, *, overwrite=False, stop=None, prefix='.gokworks-',
+                  exists_message='Çıktı zaten var; başka bir ad seçin.'):
     """Stage a file beside its target and publish it only after the writer returns."""
     path = Path(path)
-    _checkpoint(stop)
+    check_cancel(stop)
     path.parent.mkdir(parents=True, exist_ok=True)
     if not overwrite and path.exists():
-        raise FileExistsError('Çıktı zaten var; başka bir ad seçin.')
-    fd, name = mkstemp(prefix='.gokworks-', suffix=path.suffix or '.tmp', dir=path.parent)
+        raise FileExistsError(exists_message)
+    fd, name = mkstemp(prefix=prefix, suffix=path.suffix or '.tmp', dir=path.parent)
     os.close(fd)
     temporary = Path(name)
     try:
         yield temporary
+        check_cancel(stop)
         with temporary.open('r+b') as stream:
             os.fsync(stream.fileno())
-        _checkpoint(stop)
+        check_cancel(stop)
         publish_atomic(temporary, path, overwrite=overwrite)
     finally:
         temporary.unlink(missing_ok=True)
 
 
-def atomic_write(path, writer, *, overwrite=False, stop=None):
+def atomic_write(path, writer, *, overwrite=False, stop=None, prefix='.gokworks-',
+                 exists_message='Çıktı zaten var; başka bir ad seçin.'):
     """Run writer(temp_path) and atomically publish unless cancelled or failed."""
     path = Path(path)
-    with atomic_output(path, overwrite=overwrite, stop=stop) as temporary:
+    with atomic_output(path, overwrite=overwrite, stop=stop, prefix=prefix,
+                       exists_message=exists_message) as temporary:
         writer(temporary)
     return path
 

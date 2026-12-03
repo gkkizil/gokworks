@@ -4,6 +4,7 @@ from collections import defaultdict
 from decimal import Decimal, ROUND_HALF_UP
 
 from modules.nesting.geometry import polygons
+from modules.nesting.models import price_pierce_seconds
 from modules.nesting.validation import validate_result
 
 
@@ -61,7 +62,7 @@ def _price_groups(project, entries):
                          cut_length_m=group['cut_mm']/1000, piercing_count=group['piercings'],
                          cut_price_m=cut_rate, piercing_price=pierce_rate,
                          speed_m_min=row['speed_m_min'] if row else None,
-                         piercing_seconds=row.get('piercing_seconds', 0.) if row else None,
+                         piercing_seconds=price_pierce_seconds(row) if row else None,
                          cut_cost=float(cut_cost), piercing_cost=float(piercing_cost)))
     return rows, shares
 
@@ -115,14 +116,14 @@ def calculate(project, result, *, complete=True, stop=None):
                     minutes = None
                 else:
                     # Nominal contour / commanded speed + one dwell per contour.
-                    minutes += length/1000/row['speed_m_min'] + pierce_count*row.get('piercing_seconds', 0.)/60
+                    minutes += length/1000/row['speed_m_min'] + pierce_count*price_pierce_seconds(row)/60
             parts.append(dict(id=part.id, code=part.code, description=part.description, instance=placement.instance,
                               material=material.name, density=material.density, thickness=part.thickness,
                               area=area, weight=mass(area, part.thickness, material.density),
                               sheet=f'{plate}. plaka · {sheet.name}', plate=plate, sheet_id=sheet_id, sheet_number=number,
                               allocation=float(allocation), perimeter=length,
                               outer_perimeter=metric['outer_perimeter'], inner_perimeter=metric['inner_perimeter'],
-                              holes=holes, source=part.source, sha256=part.source_sha256))
+                              holes=holes, piercings=holes+outer_count, source=part.source, sha256=part.source_sha256))
             part_rows[part.id].append(parts[-1])
         if net_area > gross_area+1e-6 or net_mass > gross_mass+1e-9:
             raise ValueError('Brüt / net alan veya ağırlık tutarsızlığı.')
@@ -196,6 +197,7 @@ def calculate(project, result, *, complete=True, stop=None):
                 price_rows=price_rows, price_fallback=fallback, bend_cost=float(bend_total),
                 bend_unknown=unknown_bends if (operations.bend_price or operations.bend_setup) else [],
                 cut_minutes=sum(timed) if timed and None not in timed else None,
+                pierce_time=any(price_pierce_seconds(row) for row in operations.price_table),
                 gross_area=gross_area, net_area=net_area, waste_area=gross_area-net_area,
                 gross_weight=gross, net_weight=net, waste_weight=gross-net,
                 efficiency=100*net_area/gross_area if gross_area else 0,

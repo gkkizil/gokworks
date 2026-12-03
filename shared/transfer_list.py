@@ -64,10 +64,15 @@ def _entry(raw):
     entry.update(thickness_mm=float(thickness), quantity=quantity, assembly_quantity=assembly,
                  sha256=digest, bend_count=bends)
     if raw.get('order') is not None:
-        order = OrderQuantity.from_data(raw['order'])
+        try:
+            order = OrderQuantity.from_data(raw['order'])
+        except (ValueError, TypeError, OverflowError):
+            raise ValueError('Aktarım listesinde takım/yedek kaydı geçersiz.') from None
         if 'assembly_quantity' not in raw or order.total(assembly) != quantity:
             raise ValueError('Aktarım listesinde montaj adedi, takım/yedek ve toplam adet uyuşmuyor.')
         entry['order'] = order.to_data()
+    elif 'order' in raw:
+        entry['order'] = None
     return entry
 
 
@@ -112,6 +117,43 @@ def write(folder, entries, *, now=None):
     payload = dict(schema=SCHEMA, version=VERSION, unit='mm',
                    created=(now or datetime.now(timezone.utc)).isoformat(), files=kept)
     return write_text_atomic(folder/NAME, json.dumps(payload, ensure_ascii=False, indent=2))
+
+
+def changes(folder, entries):
+    """Y2: how ``entries`` differ from the list already in ``folder``.
+
+    Returns {'new': [...], 'changed': [...], 'same': [...]} of relative paths: an
+    entry is changed when its file's SHA-256, quantity, thickness or material
+    differs from the previous export of the same path. An unreadable old list
+    counts as no list.
+    """
+    try:
+        current = read(folder)
+    except ValueError:
+        current = {}
+    result = dict(new=[], changed=[], same=[])
+    keys = ('sha256', 'quantity', 'assembly_quantity', 'thickness_mm', 'material', 'catalog_material', 'bend_count')
+    for entry in entries:
+        entry = _entry(entry)
+        old = current.get(entry['path'].casefold())
+        if old is None:
+            result['new'].append(entry['path'])
+        elif any(old.get(key) != entry.get(key) for key in keys):
+            result['changed'].append(entry['path'])
+        else:
+            result['same'].append(entry['path'])
+    return result
+
+
+def describe_changes(found, limit=8):
+    """Short Turkish log line for ``changes``; '' on a first export."""
+    if not found['changed'] and not found['same']:
+        return ''
+    text = f"Önceki aktarıma göre: {len(found['changed'])} dosya değişti, {len(found['new'])} yeni, {len(found['same'])} aynı."
+    if found['changed']:
+        names = [Path(path).name for path in found['changed'][:limit]]
+        text += ' Değişenler: ' + ', '.join(names) + (' …' if len(found['changed']) > limit else '')
+    return text
 
 
 def lookup(folder, files):

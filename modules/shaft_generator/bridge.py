@@ -1,4 +1,4 @@
-"""STA C# host using the exact running SOLIDWORKS installation's own interop."""
+"""STA C# host using the exact running SolidWorks installation's own interop."""
 
 import json
 from collections import deque

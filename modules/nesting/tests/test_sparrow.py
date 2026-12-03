@@ -143,6 +143,7 @@ def test_old_nfp_hashes_and_sparrow_project_results_round_trip(tmp_path):
         part.pop('source_marking')
         part.pop('base_quantity')
         part.pop('bend_count')
+        part.pop('quantity_is_total')
     for sheet in legacy['sheets']:
         sheet.pop('geometry')
         sheet.pop('geometry_error')

@@ -36,7 +36,7 @@ def summary(items, scrap, vat):
 
 
 def _atomic(path, write):
-    return atomic_write(path, write, overwrite=True)
+    return atomic_write(path, write, overwrite=True, prefix='.gokworks-weight-')
 
 
 def _cell(value, digits):

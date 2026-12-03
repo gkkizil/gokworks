@@ -37,7 +37,7 @@ def summary_rows(project, result, totals):
 
 def time_note(totals):
     """Nominal contour and piercing time, or why the estimate is unavailable."""
-    formula = ('Süre = kontur uzunluğu / kesim hızı + delme adedi × delme süresi. '
+    formula = ('Süre = kontur uzunluğu / kesim hızı + delme sayısı × delme süresi. '
                'İvmelenme ve boş hareket dahil değil.')
     if totals.get('cut_minutes') is not None:
         return f"Toplam tahmini kesim süresi {totals['cut_minutes']:.1f} dk. {formula}"

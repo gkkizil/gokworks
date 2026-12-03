@@ -9,13 +9,7 @@ from modules.tolerance_stack.chain import validate
 from modules.tolerance_stack.models import Contribution, Result
 
 
-class Cancelled(RuntimeError):
-    pass
-
-
-def check_cancel(stop=None):
-    if stop is not None and stop.is_set():
-        raise Cancelled('İşlem durduruldu; sonuç yayımlanmadı.')
+from shared.files import Cancelled, check_cancel  # noqa: F401  (shared by the file writers)
 
 
 def distribution_parameters(dimension, term, project):

@@ -7,6 +7,7 @@ entry whose SHA-256 no longer matches is not used and is reported.
 
 from dataclasses import dataclass
 from pathlib import Path
+from typing import NamedTuple
 
 from shared.order_quantity import OrderQuantity
 from shared.transfer_list import NAME, lookup
@@ -24,6 +25,13 @@ class ListedImport:
     fixed_totals: set
 
 
+class Listed(NamedTuple):
+    values: dict
+    warnings: list
+    bends: dict
+    order: OrderQuantity | None
+
+
 def list_folder(path):
     """Folder of the nearest transfer list above ``path`` (or None)."""
     folder = Path(path).resolve().parent
@@ -37,9 +45,9 @@ def list_folder(path):
 
 
 def listed_values(files, project, mapping=None):
-    """({file: import overrides}, [warnings], {file: bends per piece}) from transfer lists."""
+    """Import overrides, warnings, bend counts and the order to adopt."""
     prepared = prepare_listed_import(files, project, mapping)
-    return prepared.values, prepared.warnings, prepared.bends
+    return Listed(prepared.values, prepared.warnings, prepared.bends, prepared.order)
 
 
 def prepare_listed_import(files, project, mapping=None):
@@ -58,22 +66,32 @@ def prepare_listed_import(files, project, mapping=None):
         warnings.extend(notes)
         entries.update(found)
 
-    orders = {OrderQuantity.from_data(entry['order']) if 'order' in entry else None
+    orders = {OrderQuantity.from_data(entry['order']) if entry.get('order') is not None else None
               for entry in entries.values()}
-    order = next(iter(orders)) if len(orders) == 1 else None
-    fixed_totals = set(entries) if len(orders) > 1 else set()
-    if fixed_totals:
+    listed_order = next(iter(orders)) if len(orders) == 1 else None
+    adopt, use_assembly, fixed_totals = None, False, set()
+    if len(orders) > 1:
         # Varsayılan, kullanıcı onayı bekliyor (karışık takım/yedek değerleri).
+        fixed_totals = set(entries)
         warnings.append('Seçilen aktarım satırlarında takım/yedek ayarları farklı veya eksik. '
                         'Proje ayarı korunur ve bu satırlarda listedeki toplam adetler kullanılır.')
-    elif order is not None and order != project.order:
-        warnings.append(f'Aktarımın takım/yedek ayarı projeye uygulanacak ({order.describe()}). '
-                        'Adet montaj adedidir. Mevcut talep adetlerinin toplamı da yeniden hesaplanır.')
-
+    elif listed_order is not None and not project.order.is_default:
+        use_assembly = True
+        if project.order != listed_order:
+            names = ', '.join(Path(file).name for file in list(entries)[:5])
+            warnings.append('DXF/DWG aktarımında farklı takım/yedek kullanılmış. '
+                            f'Bu dosyalarda Nesting projesinin ayarı ({project.order.describe()}) uygulanır: {names}')
+    elif listed_order is not None and not project.parts:
+        adopt, use_assembly = listed_order, True
+        warnings.insert(0, f'Takım/yedek aktarım listesinden alındı ({adopt.describe()}). '
+                           'Adet montaj adedini gösterir.')
+    elif listed_order is not None:
+        fixed_totals = set(entries)
+        warnings.append('Bu dosyalarda toplam adetler korunur. Bu adetler için ayrıca takım/yedek girmeyin.')
     values, bends = {}, {}
     for file, entry in entries.items():
         options = dict(thickness=entry['thickness_mm'],
-                       quantity=entry['assembly_quantity'] if order is not None else entry['quantity'])
+                       quantity=entry['assembly_quantity'] if use_assembly else entry['quantity'])
         material = resolve(project, entry['catalog_material'] or entry['material'], mapping)
         if material is not None:
             options['material'] = material
@@ -82,4 +100,8 @@ def prepare_listed_import(files, project, mapping=None):
         values[file] = options
         if entry.get('bend_count') is not None:
             bends[file] = entry['bend_count']
-    return ListedImport(values, warnings, bends, order, fixed_totals)
+    if orders == {None} and project.order.is_default and any(
+            e['quantity'] != e['assembly_quantity'] for e in entries.values()):
+        warnings.append('Eski aktarım listesinde takım/yedek bilgisi yok. '
+                        'Bu satırların adetleri toplamdır, ayrıca takım/yedek girmeyin.')
+    return ListedImport(values, warnings, bends, adopt, fixed_totals)

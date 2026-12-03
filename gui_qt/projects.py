@@ -168,7 +168,8 @@ class Recovery:
             return False
         data = self.folder / f'{key}.recovery{page.recovery_suffix}'
         # Recovery still uses the module's validated project writer.
-        atomic_write(data, lambda temporary: page.write_recovery(str(temporary)), overwrite=True)
+        atomic_write(data, lambda temporary: page.write_recovery(str(temporary)),
+                     overwrite=True, prefix=data.name + '.')
         manifest = dict(format=RECOVERY_FORMAT, version=RECOVERY_VERSION, module=key, title=page.project_title,
                         file=data.name, saved_at=time.time(), digest=current_digest(page))
         _atomic_write_text(self._manifest(key), json.dumps(manifest, ensure_ascii=False))

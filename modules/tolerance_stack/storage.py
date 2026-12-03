@@ -11,7 +11,7 @@ from shared.files import atomic_write as _atomic_write
 
 
 def atomic_write(path, writer, *, overwrite=False, stop=None):
-    return _atomic_write(path, writer, overwrite=overwrite, stop=lambda: check_cancel(stop))
+    return _atomic_write(path, writer, overwrite=overwrite, stop=stop, prefix='.gokworks-stack-')
 
 
 def fingerprint(path, *, stop=None, **kwargs):

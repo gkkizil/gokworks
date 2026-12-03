@@ -327,6 +327,11 @@ class SketchPage(QWidget):
         'select':('select',None),'seç':('select',None),
     }
 
+    HELP = ('Komutlar: L çizgi · C daire · 2P/3P/TTR daire yöntemleri · A yay · REC dikdörtgen · F radyüs · '
+            'SEÇ seçim · C (çizgide) konturu kapat · U geri al · YİNELE · ESC iptal. '
+            'Nokta: X,Y · @X,Y göreli · @mesafe<açı. Daire/radyüs: R değer, D değer (çap). '
+            'Tuşlar: F3 nesne yakalama · F8 Ortho · F12 dinamik giriş · Ctrl+Z / Ctrl+Y.')
+
     def __init__(self, nesting):
         super().__init__(nesting)
         self.nesting = nesting
@@ -778,6 +783,9 @@ class SketchPage(QWidget):
             if self.line_steps<2:
                 raise ValueError('Konturu kapatmak için en az iki kenar çizin.')
             self.close_contour()
+            return True
+        if text in ('?','yardım','help'):
+            self.note.setText(self.HELP)
             return True
         if text in self.COMMANDS:
             key,method = self.COMMANDS[text]
