@@ -387,6 +387,10 @@ değildir; CAM hazırlığında kontrol edin.
 - **Kesimi stoğa işle…** kullanılan levhaları ve kalan artıkları deftere yazar.
   **Sac ve fiyat yönetimi… → Hareketler…** defteri CSV veya Excel olarak verir.
   Ayarlardaki stok ile defter bakiyesi farklıysa iki miktar da gösterilir.
+- **Etiketli plaka DXF’i…** parça kodu, sıra/toplam, malzeme, kalınlık ve
+  proje adını `ETIKET` markalama katmanına yazar. Sığmayan etiketler
+  `ETIKETLER.csv` dosyasında görünür. **Parça etiketleri PDF → A4 etiketler…**
+  aynı bilgileri 3 sütun × 8 satır olarak basar. QR kodu için ayrı komut vardır.
 
 </details>
 
@@ -692,6 +696,7 @@ ekranından okunabilir ve dışa aktarılabilir; depoda
 | Shapely / GEOS | 2.1.2 | BSD-3-Clause / LGPL-2.1 | Geometri, nesting, bölme |
 | openpyxl | 3.1.5 | MIT | Excel raporları |
 | pypdf | 7.2.0 | BSD-3-Clause | Teknik resim setini tek PDF'te birleştirme |
+| [Segno](https://pypi.org/project/segno/1.6.6/) | 1.6.6 | BSD-3-Clause | Nesting etiket PDF'inde isteğe bağlı QR kodu |
 | Pillow | 13.0.0 | MIT-CMU | Görseller |
 | pywin32 | 312 | PSF tarzı | SOLIDWORKS COM bağlantısı |
 | cadquery-ocp-novtk / OCCT | 8.0.1.1.0 / 8.0.1 | Apache-2.0 / LGPL-2.1 + OCCT istisnası | STEP ve katı model işlemleri |

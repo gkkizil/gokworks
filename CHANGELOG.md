@@ -20,6 +20,8 @@ Kaynak: `7793f30` sonrası `main`.
   birleştirme önerisi.
 - Fiyat tablosu **CSV’den al… / CSV’ye ver…** ile atölyeler arasında paylaşılır.
 - Aynı klasöre yeniden DXF/DWG aktarımında değişen, yeni ve aynı kalan dosyalar günlüğe yazılır.
+- Nesting parça etiketleri DXF markalama katmanı veya isteğe bağlı QR kodlu
+  3 × 8 A4 PDF olarak alınabilir.
 - Büküm sayısı aktarım listesine yazılır; Nesting'de **büküm** ve **abkant
   kurulum** fiyatı (canlı SolidWorks doğrulaması gerekli).
 - Kesim onayı levha ve artık stok hareketlerini deftere kaydeder. Hareketler

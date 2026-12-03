@@ -232,6 +232,23 @@ Test ortamı: Windows, `../gokworks/.venv`, `QT_QPA_PLATFORM=offscreen`,
   klasöründe yürütülecek.
 - Canlı SolidWorks doğrulaması: senaryoların tamamı canlı deneme bekliyor.
 
+## Codex D1 · Nesting parça etiketi — bitti
+- Dal / PR: `agent/codex`.
+- Değişen dosyalar: Nesting `labels.py`, `labels_pdf.py`, `marking.py`,
+  DXF giriş/çıkış ve arayüz dosyaları, etiket testleri, bağımlılık ve lisans kaydı.
+- **Etiketli plaka DXF’i…** kodu, sıra/toplamı, malzemeyi, kalınlığı ve
+  proje adını `ETIKET` katmanında tek çizgiyle yazar. Kontur, delik ya
+  da mevcut markalamaya yaklaşan metin atlanır. Sonuç `ETIKETLER.csv`'de
+  parça başına görünür. Standart DXF içe aktarmada bu katman kesim sayılmaz.
+- **Parça etiketleri PDF** yerleşimdeki her örneği kendi hücresine basar.
+  QR kodu seçildiğinde aynı kimlik bilgileri Segno ile yazılır.
+- Uygulanan varsayılan: A4, 3 × 8, QR kapalı. **Varsayılan, kullanıcı onayı
+  bekliyor.** DXF yazı yüksekliği 2,5 mm, kesim konturundan ek pay 1 mm.
+- Testler: 37 geçti. Döndürülmüş ve delikli parçada kontur kesişimi,
+  sığmayan kayıt, DXF geri okuma, 25 etikette sayfa bölünmesi ve QR
+  kapalıyken Segno'nun içe aktarılmadığı doğrulandı.
+- Canlı SolidWorks doğrulaması: gerekmez.
+
 ## S1 · Takım ve yedek adedi — bitti
 - Dal / PR: `agent/claude`
 - Plan: ortak hesap `shared/order_quantity.py` (`OrderQuantity`):

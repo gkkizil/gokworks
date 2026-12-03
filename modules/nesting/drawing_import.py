@@ -21,6 +21,7 @@ from shapely.strtree import STRtree
 
 from .dxf_import import (ANNOTATIONS, SUPPORTED, MissingUnits, check_cancel,
                          flatten_entity, open_dxf, plane_height, read_dxf)
+from .labels import LAYER as LABEL_LAYER
 from .marking import layer_names
 from .models import integer, number
 
@@ -173,6 +174,8 @@ def read_drawing(filename, *, material='S235JR', thickness=2, quantity=1, unit=N
     excluded = set(excluded_layers or [])
     excluded.update(layer.dxf.name for layer in doc.layers if layer.is_off() or layer.is_frozen())
     active_marks = layer_names(marking_layers)
+    if 'GOKWORKS_NEST' in doc.appids and LABEL_LAYER.casefold() not in active_marks:
+        excluded.add(LABEL_LAYER)
     records, labels, straight = [], [], []
     marks = []
     plane = None

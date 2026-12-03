@@ -286,8 +286,12 @@ class NestingPage(BasePage):
         self.details_button = button('Ayrıntılar'); self.details_button.setMenu(detail_menu); footer.addWidget(self.details_button)
         export_menu = QMenu(self)
         self.dxf_button = export_menu.addAction('Plakaları DXF olarak kaydet…',self.export_dxf)
+        export_menu.addAction('Etiketli plaka DXF’i…', lambda: self.export_dxf(labels=True))
         self.excel_button = export_menu.addAction('Excel raporu…',lambda:self.export_report('excel'))
         self.pdf_button = export_menu.addAction('PDF raporu…',lambda:self.export_report('pdf'))
+        labels_menu = export_menu.addMenu('Parça etiketleri PDF')
+        labels_menu.addAction('A4 etiketler…', lambda: self.export_labels())
+        labels_menu.addAction('A4 etiketler ve QR kodu…', lambda: self.export_labels(qr=True))
         self.export_button = button('Dışa aktar'); self.export_button.setMenu(export_menu); footer.addWidget(self.export_button)
         footer.addStretch()
         self.results_toggle = button('Sonuç tablosu',flat=True); self.results_toggle.setCheckable(True)
@@ -1746,15 +1750,32 @@ class NestingPage(BasePage):
             sink.put(('nest_message','Rapor kaydedildi: '+str(path)))
         self.jobs.start(self,operation)
 
-    def export_dxf(self):
+    def export_labels(self, *, qr=False):
+        if not self.can_export():
+            return
+        path, _ = QFileDialog.getSaveFileName(self, 'Parça etiketlerini kaydet',
+                                              'Parça etiketleri.pdf', 'PDF (*.pdf)')
+        if not path:
+            return
+        project, result = deepcopy(self.project), deepcopy(self.result)
+
+        def operation(sink, stop):
+            from modules.nesting.labels_pdf import export_labels_pdf
+            export_labels_pdf(project, result, path, qr=qr, overwrite=True, stop=stop)
+            sink.put(('nest_message', f'Parça etiketleri kaydedildi: {path}'))
+
+        self.jobs.start(self, operation)
+
+    def export_dxf(self, *, labels=False):
         if not self.can_export(): return
         folder = QFileDialog.getExistingDirectory(self,'DXF çıktısının kaydedileceği ana klasör')
         if not folder: return
         target = Path(folder)/('GOKWORKS-Nesting-'+uid()[:8]); project,result = deepcopy(self.project),deepcopy(self.result)
         def operation(sink,stop):
             from modules.nesting.dxf_export import export_dxf
-            paths = export_dxf(project,result,target,stop=stop)
-            sink.put(('nest_message',f'{len(paths)} levha DXF olarak kaydedildi: {target}'))
+            paths = export_dxf(project, result, target, stop=stop, labels=labels)
+            report = ' · Etiket durumları ETIKETLER.csv dosyasında.' if labels else ''
+            sink.put(('nest_message', f'{len(paths)} levha DXF olarak kaydedildi: {target}{report}'))
         self.jobs.start(self,operation)
 
     def prepare_cut_stock(self):

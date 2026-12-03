@@ -21,6 +21,7 @@ from ezdxf.lldxf.tagwriter import TagWriter
 from modules.nesting.models import Part, number
 from modules.nesting.marking import layer_names
 from shared.dxf_layers import is_bend_layer
+from .labels import LAYER as LABEL_LAYER
 
 
 class PartDxfWriter:
@@ -348,6 +349,8 @@ def _read_dxf(filename, *, material='S235JR', thickness=2, quantity=1, unit=None
     excluded = set(excluded_layers or [])
     excluded.update(layer.dxf.name for layer in doc.layers if layer.is_off() or layer.is_frozen())
     active_marks = layer_names(marking_layers)
+    if 'GOKWORKS_NEST' in doc.appids and LABEL_LAYER.casefold() not in active_marks:
+        excluded.add(LABEL_LAYER)
     # Bend lines are never cut contours: left out, or engraved when asked (S4).
     bends = {str(layer.dxf.name).casefold() for layer in doc.layers if is_bend_layer(layer.dxf.name)}
     bends -= {str(name).casefold() for name in excluded}

@@ -16,7 +16,8 @@ from modules.nesting.geometry import rings
 from modules.nesting.validation import validate_result
 from modules.nesting.dxf_import import check_cancel, flatten_entity
 from modules.nesting.cutting import contour_plan
-from modules.nesting.marking import LAYER as MARKING_LAYER, placement_mark
+from modules.nesting.labels import LAYER as LABEL_LAYER, make_label
+from modules.nesting.marking import LAYER as MARKING_LAYER, label_strokes, placement_mark
 from modules.nesting.sparrow_files import filesystem_call
 
 LAYERS = {'SHEET_BOUNDARY': 8, 'PART_OUTER': 7, 'PART_INNER': 1, 'PART_LABELS': 3, 'PART_REFERENCE': 4}
@@ -31,7 +32,7 @@ def _write_csv(path, headers, rows):
                            for v in row] for row in rows])
 
 
-def export_dxf(project, result, directory, *, separate=True, stop=None):
+def export_dxf(project, result, directory, *, separate=True, stop=None, labels=False):
     validate_result(project, result, stop=stop)
     directory = Path(directory)
     if directory.exists():
@@ -40,6 +41,7 @@ def export_dxf(project, result, directory, *, separate=True, stop=None):
     # Whole export is published only after every sheet has been checked.
     with tempfile.TemporaryDirectory(prefix='.gokworks-nest-', dir=directory.parent) as tmp:
         tmp = Path(tmp); documents = {}; outputs = []; cut_rows = []; mark_rows = []; marks = {}
+        label_rows = []
         has_marking = any(part.has_marking for part in project.parts)
         keys = list(dict.fromkeys((p.sheet_id, p.sheet_number) for p in result.placements))
         for index, key in enumerate(keys, 1):
@@ -54,6 +56,8 @@ def export_dxf(project, result, directory, *, separate=True, stop=None):
                 if has_marking:
                     doc.layers.new(MARKING_LAYER,dxfattribs={'color': 6, 'plot': 1})
                     doc.appids.new('GOKWORKS_MARK')
+                if labels:
+                    doc.layers.new(LABEL_LAYER, dxfattribs={'color': 6, 'plot': 1})
                 documents[document_key] = doc
             doc = documents[document_key]; model = doc.modelspace()
             for _,coords in rings(sheet.polygon):
@@ -105,6 +109,21 @@ def export_dxf(project, result, directory, *, separate=True, stop=None):
                         entity.set_xdata('GOKWORKS_MARK',[(1071,index),(1071,mark_number),(1071,placement.instance)])
                     mark_rows.append((index,mark_number,part.code,placement.instance,mark.text,
                                       round(mark.strokes.length,3),MARKING_LAYER))
+                if labels:
+                    label = make_label(project, part, placement)
+                    try:
+                        strokes = label_strokes(project, part, placement, label.lines,
+                                                mark.strokes if mark is not None else None)
+                        status = 'Yazıldı' if strokes is not None else 'Parça içine sığmadı'
+                    except ValueError as error:
+                        strokes, status = None, str(error)
+                    if strokes is not None:
+                        for stroke in strokes.geoms:
+                            check_cancel(stop)
+                            model.add_lwpolyline([(x+offset, y) for x, y in stroke.coords],
+                                                 dxfattribs={'layer': LABEL_LAYER})
+                    label_rows.append((index, label.code, label.instance, label.material,
+                                       label.thickness, label.project, status))
             for contour in contour_plan(project,result,key,stop=stop):
                 check_cancel(stop)
                 placement=result.placements[contour.placement_index]
@@ -135,10 +154,15 @@ def export_dxf(project, result, directory, *, separate=True, stop=None):
         _write_csv(tmp/'KESIM-SIRASI.csv',('Plaka','Kontur sırası','Parça','Örnek','Kontur türü','DXF katmanı'),cut_rows)
         if mark_rows:
             _write_csv(tmp/'MARKALAMA.csv',('Plaka','Sıra','Parça','Örnek','Metin','İz uzunluğu · mm','DXF katmanı'),mark_rows)
+        if labels:
+            _write_csv(tmp/'ETIKETLER.csv', ('Plaka', 'Parça', 'Örnek', 'Malzeme', 'Kalınlık', 'Proje', 'Durum'), label_rows)
         marking_notes = (
             'PART_MARKING tek çizgili markalama geometrisidir. CAM içinde bu katmanı markalama işlemine eşleyin.\n'
             'MARKALAMA.csv levha ve parça bazında izleri listeler. Markalamayı kesimden önce çalıştırın.\n'
             if mark_rows else '')
+        if labels:
+            marking_notes += ('ETIKET markalama katmanıdır. CAM içindeki markalama işlemine eşleyin.\n'
+                              'ETIKETLER.csv yazılan ve yer bulunamadığı için atlanan etiketleri listeler.\n')
         (tmp/'KESIM-NOTLARI.txt').write_text(
             'GOKWORKS · NOMİNAL BİTMİŞ PARÇA KONTURLARI · birim mm\n'
             'PART_OUTER/PART_INNER kesim geometrisidir. SHEET_BOUNDARY, PART_LABELS ve PART_REFERENCE operatör bilgisidir.\n'
