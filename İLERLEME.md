@@ -45,6 +45,22 @@ Test ortamı: Windows, `../gokworks/.venv`, `QT_QPA_PLATFORM=offscreen`,
   doğrulandı. Gerçek sac parçasında DXF/DWG dışa aktarma ve Nesting'e gönder
   akışı canlı SolidWorks'te ayrıca denenebilir.
 
+## Codex A2 · Nesting'de malzeme eş adı çakışması — bitti
+- Dal / PR: `agent/codex`.
+- Değişen dosyalar: `shared/materials.py`, Nesting `materials.py`,
+  `ui.py`, `stock_library.py` ve Nesting arayüzü ile stok testleri.
+- Davranış: otomatik yerleşimden önce eş adlar bulunur. Onayla birlikte servis
+  projedeki parça, sac, fiyat ve yeniden içe aktarma kayıtlarını tek malzeme
+  kimliğine taşır. Düzenle menüsünden, proje üzerinde sonraki bir değişiklik
+  yapılmadan birleştirme geri alınabilir. Stok kütüphanesindeki sac kimlikleri
+  korunur ve kesim onayında eş adlı sacın adedi doğru kayıttan düşer.
+- Çakışan kayıtlar: stoklu malzeme kaydı ve yoğunluğu önceliklidir. Aynı
+  malzeme/kalınlıktaki fiyat çakışmasında korunan malzemenin satırı, yoksa ilk
+  satır kullanılır. Onay penceresi bu davranışı gösterir.
+- Testler: onay, ret ve çakışmasız yerleşim 3 geçti. Malzeme kataloğu ve
+  eşleme, stok kütüphanesi, stok defteri ve fiyat tablosu toplam 33 geçti.
+- Canlı SolidWorks doğrulaması: gerekmez.
+
 ## S1 · Takım ve yedek adedi — bitti
 - Dal / PR: `agent/claude`
 - Plan: ortak hesap `shared/order_quantity.py` (`OrderQuantity`):

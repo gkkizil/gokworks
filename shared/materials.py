@@ -79,12 +79,14 @@ def canonical(name):
     return grade.name if grade else name
 
 
+def material_key(name):
+    """Comparable catalog grade or normalized text for an unknown material."""
+    return _key(canonical(name))
+
+
 def same_material(first, second):
     """Whether two names mean the same grade (aliases count); unknown names compare as text."""
-    a, b = find(first), find(second)
-    if a is not None or b is not None:
-        return a is b
-    return _key(first) == _key(second)
+    return material_key(first) == material_key(second)
 
 
 # SolidWorks (or supplier) material names → catalog names, edited by the user and

@@ -10,7 +10,7 @@ from PySide6.QtCore import Qt, QTimer, QEvent, QItemSelectionModel, QSignalBlock
 from PySide6.QtWidgets import (QWidget, QHBoxLayout, QVBoxLayout, QBoxLayout, QTabBar, QSplitter,
     QTableView, QLineEdit, QFileDialog, QDialog, QMenu,
     QAbstractItemView, QDialogButtonBox, QCheckBox, QApplication, QToolBar, QToolButton,
-    QSizePolicy, QTreeView, QStatusBar, QTabWidget, QFrame)
+    QSizePolicy, QTreeView, QStatusBar, QTabWidget, QFrame, QMessageBox)
 
 from gui_qt.components import BasePage, card, label, button, scroll, configure_view, show_details, ValueForm, ElidedLabel
 from gui_qt.icons import icon
@@ -57,6 +57,7 @@ class NestingPage(BasePage):
         from .sheet_ledger import SheetLedger
         self.stock_library=StockLibrary(self.settings,ledger=lambda:SheetLedger.beside(self.settings));self.stock_load_error=''
         self.project = self.fresh_stock_project(); self.result = None; self.loading = False
+        self.material_merge_undo = None
         self.folder_import_pending=None;self.folder_import_cancelled=False
         self.jobs.finished.connect(self.resume_folder_import)
         self.setObjectName('nestingWorkspace')
@@ -343,6 +344,8 @@ class NestingPage(BasePage):
         edit.addSeparator(); action(edit,'Sac ekle…',lambda:self.edit_sheet(new=True))
         action(edit,'Sac ve fiyat yönetimi…',self.show_settings)
         action(edit,'Malzeme kütüphanesi…',self.show_materials)
+        self.undo_material_merge_action = action(edit,'Malzeme birleştirmesini geri al',self.undo_material_merge)
+        self.undo_material_merge_action.setEnabled(False)
         placement = self.command_menus['YERLEŞİM']
         self.nest_action = action(placement,'Otomatik yerleştir',self.start_nest,'play')
         self.stop_action = action(placement,'İşlemi durdur',self.jobs.cancel,'stop')
@@ -687,6 +690,10 @@ class NestingPage(BasePage):
         self.nest_button.setEnabled(not self.busy and bool(self.project.parts))
         if hasattr(self,'nest_action'):
             self.nest_action.setEnabled(self.nest_button.isEnabled()); self.stop_action.setEnabled(self.busy)
+        if hasattr(self,'undo_material_merge_action'):
+            self.undo_material_merge_action.setEnabled(
+                not self.busy and self.material_merge_undo is not None
+                and self.project is self.material_merge_undo[0])
             self.results_action.setEnabled(ready)
         self.stop_button.setVisible(self.busy)
         self.sheet_tabs.setEnabled(bool(self.sheet_totals) or self.manual.active)
@@ -766,6 +773,7 @@ class NestingPage(BasePage):
 
     def _new_project(self):
         self.manual.reset()
+        self.material_merge_undo = None
         self.project = self.fresh_stock_project(); self.result = None; self.imports = []; self.sync_forms(); self.refresh(); self.invalidate()
         self.search.clear(); self.parts_toggle.setChecked(True)
         self.settings_dialog.reject()
@@ -1470,6 +1478,47 @@ class NestingPage(BasePage):
                        if not any(s.material == part.material and abs(s.thickness-part.thickness) <= 1e-7 and s.stock > 0
                                   for s in self.project.sheets)})
 
+    def confirm_material_merge(self):
+        from .materials import alias_replacements, merge_aliases
+
+        replacements = alias_replacements(self.project)
+        if not replacements:
+            return
+        materials = {m.id: m for m in self.project.materials}
+        merges = '\n'.join(f'{materials[key].name} → {materials[target].name} · '
+                           f'{materials[target].density:g} kg/m³'
+                           for key, target in replacements.items())
+        message = ('Bu malzemeler aynı görünüyor, birleştirilsin mi?\n\n'
+                   f'{merges}\n\n'
+                   'Aynı kalınlıkta birden fazla fiyat varsa korunan malzemenin satırı, '
+                   'o yoksa listedeki ilk satır kullanılır. Birleştirmeyi Düzenle menüsünden geri alabilirsiniz.')
+        if QMessageBox.question(self, 'Eş adlı malzemeler', message,
+                                QMessageBox.Yes | QMessageBox.No, QMessageBox.No) != QMessageBox.Yes:
+            return
+
+        previous_project, previous_imports = self.project, deepcopy(self.imports)
+        project, imports = merge_aliases(previous_project, self.imports, replacements)
+        self.material_merge_undo = (project, project.fingerprint(), deepcopy(imports),
+                                    previous_project, previous_imports)
+        self.project, self.imports = project, imports
+        self.invalidate()
+        self.refresh()
+        self.update_price_table_button()
+
+    def undo_material_merge(self):
+        if not self.can_start() or self.material_merge_undo is None:
+            return
+        project, fingerprint, imports, previous_project, previous_imports = self.material_merge_undo
+        self.material_merge_undo = None
+        if self.project is not project or self.project.fingerprint() != fingerprint or self.imports != imports:
+            self.update_buttons()
+            return self.set_status('Birleştirmeden sonra proje değişti. Sonraki düzenlemeler korunuyor.', True)
+        self.project, self.imports = previous_project, previous_imports
+        self.invalidate()
+        self.refresh()
+        self.update_price_table_button()
+        self.set_status('Malzeme birleştirmesi geri alındı.')
+
     def start_nest(self):
         if not self.can_start(): return
         if hasattr(self,'inspector') and not self.inspector.apply_sheet(): return
@@ -1480,6 +1529,7 @@ class NestingPage(BasePage):
         try: self.read_parameters(); self.project.validate()
         except ValueError as error:
             self.set_status(error,True); return self.show_settings(error=str(error))
+        self.confirm_material_merge()
         missing = self.missing_stock()
         if missing:
             error = 'Sac tanımı / stok eksik: '+', '.join(f'{self.project.material(material).name} · {thickness:g} mm' for material,thickness in missing)
@@ -1787,6 +1837,7 @@ class NestingPage(BasePage):
                 self.select_browser_sheet(item.index())
             elif kind == 'nest_project':
                 self.manual.reset()
+                self.material_merge_undo = None
                 self.price_candidate = None; self.price_timer.stop()
                 self.project,result,self.imports,totals = value
                 self.result = None; self.sheet_totals = []; self.totals = None

@@ -7,6 +7,7 @@ from copy import deepcopy
 from dataclasses import replace
 import re
 
+from shared.materials import same_material
 from .materials import new_project
 from .models import Material,Project,Sheet,number
 
@@ -146,19 +147,25 @@ class StockLibrary:
         library = {sheet.id:sheet for sheet in saved.sheets}
         if selected.intersection(library):
             raise ValueError('Artık sac kimliği stokta zaten var.')
+        consumed = []
         for sheet_id,quantity in plan.consumed:
             source = project.sheet(sheet_id)
             current = library.get(sheet_id)
             if (type(quantity) is not int or not 0<quantity<=source.stock or current is None
-                    or current.stock<quantity or current.material!=source.material
+                    or current.stock<quantity
+                    or (current.material != source.material and not same_material(
+                        saved.material(current.material).name, project.material(source.material).name))
                     or current.thickness!=source.thickness or current.geometry_error!=source.geometry_error
                     or not current.polygon.equals(source.polygon)):
                 raise ValueError(f'{source.name} · güncel stok adedi veya sac konturu kesim kaydıyla uyuşmuyor.')
+            consumed.append((replace(current), quantity))
             current.stock -= quantity
-        saved.sheets.extend(deepcopy(sheet) for sheet in plan.remnants if sheet.id in selected)
+        added = [sheet for sheet in plan.remnants if sheet.id in selected]
+        known_materials = {material.id for material in saved.materials}
+        for material in sorted({sheet.material for sheet in added} - known_materials):
+            saved.materials.append(deepcopy(project.material(material)))
+        saved.sheets.extend(deepcopy(added))
         updated = self._payload(saved,[*keys,plan.key])
         if not self.settings.commit(KEY,updated):
             raise OSError(self.settings.last_error or 'Kesim stoğa işlenemedi.')
-        consumed=[(project.sheet(sheet_id),quantity) for sheet_id,quantity in plan.consumed]
-        added=[sheet for sheet in plan.remnants if sheet.id in selected]
         self._mirror(lambda ledger:ledger.record_cut(plan.key,consumed,added,project=project.name))
