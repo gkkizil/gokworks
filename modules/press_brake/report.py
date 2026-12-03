@@ -4,7 +4,7 @@ import threading
 from PySide6.QtCore import QRectF, Qt
 from PySide6.QtGui import QColor, QFont, QPageSize, QPainter, QPdfWriter
 from modules.dxf_dwg.preview.viewer import Camera, raster
-from modules.tolerance_stack.storage import atomic_write
+from shared.files import atomic_write
 from modules.cad_converter.models import checkpoint
 from .service import PHASES, STATUS
 

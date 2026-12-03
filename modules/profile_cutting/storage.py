@@ -5,8 +5,8 @@ from dataclasses import asdict
 import json
 from pathlib import Path
 
-from modules.tolerance_stack.storage import atomic_write
-from modules.tolerance_stack.calculator import Cancelled as StorageCancelled
+from shared.files import atomic_write
+from shared.files import Cancelled as StorageCancelled
 from .models import Demand, Project, Property, ScanResult, ScanRow, checkpoint, Cancelled, ORDER_KEYS
 
 # Version 2 stores sets and spares; projects without them stay version 1.

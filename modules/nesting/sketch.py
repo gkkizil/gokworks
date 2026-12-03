@@ -7,7 +7,7 @@ from tempfile import TemporaryDirectory
 
 import ezdxf
 
-from modules.tolerance_stack.storage import atomic_write
+from shared.files import atomic_write
 from .dxf_import import read_dxf
 
 
