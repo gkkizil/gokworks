@@ -82,3 +82,29 @@ Test ortamı: Windows, `../gokworks/.venv`, `QT_QPA_PLATFORM=offscreen`,
   sertifika değeri esastır.
 - Canlı SolidWorks doğrulaması: SOLIDWORKS'ten okunan malzeme adının katalogla
   eşleştiği bir parçada tonaj satırı görülmeli (ör. S235JR).
+
+## M2 · Parça birim fiyatı — bitti
+- Dal / PR: `agent/claude`
+- Değişen dosyalar: `modules/nesting/accounting.py` (örnek başına kesim/delme
+  payı M1'den; hazırlık + sabit gider yerleşen adet oranında; kâr ve KDV
+  maliyet oranında; `part_summary`'de malzeme, kesim, delme, hazırlık payı,
+  ara toplam, kâr, KDV, toplam, birim fiyat), `report.py` (Excel Parça özeti
+  sütunları + TOPLAM satırı), `pdf_report.py`.
+- Testler: `test_price_table.py` M2 testleri dahil 8 geçti; Nesting takımı
+  693 geçti (S4'ün değiştirdiği eski büküm katmanı testi güncellendi).
+- Kontrol: bütün parça toplamları proje genel toplamına kuruşu kuruşuna eşit
+  (aksi hâlde hesap hata verir). Birim fiyat yuvarlanmış bilgidir.
+- Canlı SolidWorks doğrulaması: gerekmez.
+
+## K3 · Geri yaylanma — bitti
+- Dal / PR: `agent/claude`
+- Değişen dosyalar: `modules/press_brake/springback.py` (yeni; mevcut
+  `core/unfolding/forming/mechanics.springback` analitik modelini kullanır),
+  `ui.py` ("Geri yaylanma · malzeme verisi": E, Re, H, kaynak), `report.py`
+  (operatör PDF'inde yaylanma ve bükerken iç açı satırı), `coverage.py` (kısmi).
+- Testler: `modules/press_brake/tests/test_springback_step.py` 5 geçti; abkant
+  takımı 228 geçti.
+- Davranış: veri girilmezse hiçbir şey tahmin edilmez ("hedef açı nominal").
+  Katalogda E/akma değeri tutulmaz; standarttaki asgari akma değeri gerçek
+  yaylanmayı olduğundan küçük gösterirdi.
+- Canlı SolidWorks doğrulaması: gerekmez; tezgâhta ölçülen açıyla karşılaştırma önerilir.

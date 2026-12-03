@@ -14,6 +14,7 @@ from .tool_picker import ToolPicker, profile_icon
 from .flat_plan import FlatPlan
 from .cards import CARD, PROGRESS, STATES, StepCardDelegate
 from .tonnage import describe as describe_tonnage
+from .springback import describe as describe_springback
 from .coverage import COVERAGE, PASS_MEANING
 from gui_qt.coverage import CoverageList
 
@@ -153,6 +154,16 @@ class PressBrakePage(BasePage):
         self.rm_field.editingFinished.connect(self.rm_changed)
         rm_form = QFormLayout(); rm_form.setRowWrapPolicy(QFormLayout.WrapAllRows); rm_form.addRow('Çekme dayanımı Rm · MPa', self.rm_field)
         side.addLayout(rm_form)
+        self.springback_material = None
+        spring_box = QWidget(); spring_form = QFormLayout(spring_box); spring_form.setContentsMargins(0, 0, 0, 0)
+        spring_form.setRowWrapPolicy(QFormLayout.WrapAllRows); spring_form.setFieldGrowthPolicy(QFormLayout.AllNonFixedFieldsGrow)
+        from .springback import FIELDS as SPRING_FIELDS
+        self.spring_fields = {}
+        for key, title in (*SPRING_FIELDS, ('source', 'Kaynak · sertifika / ölçüm')):
+            field = QLineEdit(); field.setAccessibleName(title); spring_form.addRow(title, field); self.spring_fields[key] = field
+        spring_form.addRow(label('Veri girilmezse yaylanma hesaplanmaz; hedef açı nominal kalır.', 'muted'))
+        self.apply_springback = button('Yaylanma verisini uygula', self.springback_changed); spring_form.addRow(self.apply_springback)
+        self.springback_section = Disclosure('Geri yaylanma · malzeme verisi', spring_box); side.addWidget(self.springback_section)
         self.tool_info = QLabel(); self.tool_info.setWordWrap(True); self.tool_info.setTextFormat(Qt.PlainText)
         self.tool_section = Disclosure('Takım verisi', self.tool_info); side.addWidget(self.tool_section)
         details = QWidget(); details_body = QVBoxLayout(details); details_body.setContentsMargins(0, 0, 0, 0)
@@ -365,6 +376,7 @@ class PressBrakePage(BasePage):
         tonnage = self.tonnage(step)
         self.tool_info.setText(f'{punch.code}: {punch.maker}\n{die.code}: {die.maker}\nHat yükü: '+(' / '.join(f'{t.line_load} {t.line_load_unit}' if t.line_load is not None else 'bilinmiyor' for t in (punch, die)))
                                +'\n'+describe_tonnage(tonnage)+(f'\nRm {tonnage.rm:g} MPa · {tonnage.rm_source}' if tonnage else '')
+                               +'\n'+describe_springback(self.springback(step))
                                +'\nProses iç R tahmini: bilinmiyor')
         self.loading = False; self.show_details(index)
         self.refresh_tool_buttons()
@@ -435,7 +447,8 @@ class PressBrakePage(BasePage):
             item.setData(CARD, dict(number=i+1, title=bend.title,
                                     detail=(f'{self.plan.inside(step):g}° iç' + (f' (CAD {bend.inside_angle:g}°)' if self.plan.inside(step) != bend.inside_angle else '')
                                             + f' · R {bend.radius:g} · {bend.length:.1f} mm'
-                                            + (f' · ≈ {tonnage.force_kn:.0f} kN' if tonnage else '')).replace('.', ','),
+                                            + (f' · ≈ {tonnage.force_kn:.0f} kN' if tonnage else '')
+                                            + (f' · yaylanma {spring.springback_deg:.1f}°' if (spring := self.springback(step)) else '')).replace('.', ','),
                                     status=status, change=bool(change), regrip=bool(i), flip=bool(step.orientation), overload=overload,
                                     reverse=bool(step.reverse), progress=progress))
             item.setToolTip(item.text())
@@ -781,10 +794,10 @@ class PressBrakePage(BasePage):
     def export_pdf(self, path, overwrite=False):
         if not self.plan or not self.result:
             return
-        plan, result, rm = self.plan, self.result, self.rm_override
+        plan, result, rm, material = self.plan, self.result, self.rm_override, self.springback_material
         def operation(sink, stop):
             from .report import export_pdf
-            output = export_pdf(plan, result, path, overwrite=overwrite, stop=stop, rm_override=rm)
+            output = export_pdf(plan, result, path, overwrite=overwrite, stop=stop, rm_override=rm, springback_material=material)
             sink.put(('press_pdf', str(output)))
         self.start(operation)
 
@@ -794,6 +807,27 @@ class PressBrakePage(BasePage):
             return step_tonnage(self.plan, step, self.rm_override)
         except (ValueError, StopIteration):
             return None
+
+    def springback(self, step):
+        from .springback import step_springback
+        try:
+            return step_springback(self.plan, step, self.springback_material)
+        except (ValueError, StopIteration):
+            return None
+
+    def springback_changed(self):
+        from .springback import Material
+        try:
+            material = Material.parse(*(self.spring_fields[key].text() for key in
+                                        ('young_modulus_mpa', 'yield_strength_mpa', 'hardening_modulus_mpa', 'source')))
+        except ValueError as error:
+            self.set_status(str(error), True); return
+        self.springback_material = material
+        self.set_status('Geri yaylanma verisi kaldırıldı; hedef açılar nominal.' if material is None
+                        else f'Geri yaylanma tahmini {material.source} verisiyle hesaplanıyor.')
+        if self.plan:
+            self.refresh_steps()
+            if self.bends.currentRow() >= 0: self.select(self.bends.currentRow(), seek=False)
 
     def rm_changed(self):
         text = self.rm_field.text().strip().replace(',', '.')

@@ -9,7 +9,7 @@ from modules.cad_converter.models import checkpoint
 from .service import PHASES, STATUS
 
 
-def export_pdf(plan, result, path, *, overwrite=False, stop=None, rm_override=None):
+def export_pdf(plan, result, path, *, overwrite=False, stop=None, rm_override=None, springback_material=None):
     if result.revision != plan.revision:
         raise ValueError('Plan değişti. PDF’den önce hareket kontrolünü yeniden çalıştırın.')
     def write(temporary):
@@ -58,6 +58,8 @@ def export_pdf(plan, result, path, *, overwrite=False, stop=None, rm_override=No
                     text(f'{tool.code} segmentleri (mm): {desc} · Hat yükü: {load}', space=40)
                 from .tonnage import step_tonnage, describe
                 text(describe(step_tonnage(plan, step, rm_override))+' · genel hava bükümü yaklaşımı', space=40)
+                from .springback import step_springback, describe as describe_springback
+                text(describe_springback(step_springback(plan, step, springback_material)), space=40)
                 text(f'Tutuş: {"ana flanş sabit" if step.fixed_side == "parent" else "karşı taraf sabit"} · Yön: {step.orientation}° · Sıra değişimindeki konumlandırma fiziksel olarak kontrol edilmedi.', space=44)
                 frames = [f for f in result.frames if f.step == i]
                 frame = status.first_hit or next((f for f in reversed(frames) if f.phase == 'bend'), None)
