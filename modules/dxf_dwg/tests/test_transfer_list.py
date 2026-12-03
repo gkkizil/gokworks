@@ -55,3 +55,21 @@ def test_list_validation_and_hash_lookup(tmp_path):
                 dict(base, path='a.dxf', sha256='0'*64, quantity=0)):
         with pytest.raises(ValueError):
             transfer_list.write(tmp_path, [bad])
+
+
+def test_second_export_reports_which_files_changed(tmp_path):
+    """Y2: the same assembly exported again lists the changed, new and unchanged files."""
+    (tmp_path/'a.dxf').write_text('x'); (tmp_path/'b.dxf').write_text('y')
+    base = dict(source='s', configuration='c', body='b', code='A', material='S235JR', catalog_material='S235JR',
+                format='dxf', thickness_mm=2, quantity=5, assembly_quantity=5)
+    first = [dict(base, path=name, sha256=transfer_list.sha256(tmp_path/name)) for name in ('a.dxf', 'b.dxf')]
+    assert transfer_list.describe_changes(transfer_list.changes(tmp_path, first)) == ''     # first export
+    transfer_list.write(tmp_path, first)
+    (tmp_path/'b.dxf').write_text('y2'); (tmp_path/'c.dxf').write_text('z')
+    second = [first[0], dict(base, path='b.dxf', sha256=transfer_list.sha256(tmp_path/'b.dxf')),
+              dict(base, path='c.dxf', sha256=transfer_list.sha256(tmp_path/'c.dxf'))]
+    found = transfer_list.changes(tmp_path, second)
+    assert found == dict(new=['c.dxf'], changed=['b.dxf'], same=['a.dxf'])
+    assert transfer_list.describe_changes(found) == ('Önceki aktarıma göre: 1 dosya değişti, 1 yeni, 1 aynı. '
+                                                     'Değişenler: b.dxf')
+    assert transfer_list.changes(tmp_path, [dict(first[0], quantity=6)])['changed'] == ['a.dxf']   # count changed

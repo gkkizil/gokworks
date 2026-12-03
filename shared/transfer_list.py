@@ -114,6 +114,43 @@ def write(folder, entries, *, now=None):
     return write_text_atomic(folder/NAME, json.dumps(payload, ensure_ascii=False, indent=2))
 
 
+def changes(folder, entries):
+    """Y2: how ``entries`` differ from the list already in ``folder``.
+
+    Returns {'new': [...], 'changed': [...], 'same': [...]} of relative paths: an
+    entry is changed when its file's SHA-256, quantity, thickness or material
+    differs from the previous export of the same path. An unreadable old list
+    counts as no list.
+    """
+    try:
+        current = read(folder)
+    except ValueError:
+        current = {}
+    result = dict(new=[], changed=[], same=[])
+    keys = ('sha256', 'quantity', 'assembly_quantity', 'thickness_mm', 'material', 'catalog_material', 'bend_count')
+    for entry in entries:
+        entry = _entry(entry)
+        old = current.get(entry['path'].casefold())
+        if old is None:
+            result['new'].append(entry['path'])
+        elif any(old.get(key) != entry.get(key) for key in keys):
+            result['changed'].append(entry['path'])
+        else:
+            result['same'].append(entry['path'])
+    return result
+
+
+def describe_changes(found, limit=8):
+    """Short Turkish log line for ``changes``; '' on a first export."""
+    if not found['changed'] and not found['same']:
+        return ''
+    text = f"Önceki aktarıma göre: {len(found['changed'])} dosya değişti, {len(found['new'])} yeni, {len(found['same'])} aynı."
+    if found['changed']:
+        names = [Path(path).name for path in found['changed'][:limit]]
+        text += ' Değişenler: ' + ', '.join(names) + (' …' if len(found['changed']) > limit else '')
+    return text
+
+
 def lookup(folder, files):
     """For files under ``folder``: ({path: entry} with matching hash, [warnings])."""
     entries = read(folder)
