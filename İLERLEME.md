@@ -11,8 +11,7 @@ Test ortamı: Windows, `../gokworks/.venv`, `QT_QPA_PLATFORM=offscreen`,
 ## Özet (3 Aralık 2026)
 
 - **Biten maddeler (18/18):** S1, M1, M2, S4, K2, K3, A2 · S3, S2, D1, B1 · K1, M3,
-  T1, T2, B2, K4, P1. Aşama 1 ve 2 main'e birleşti (PR #156'ya kadar); Aşama 3
-  `agent/claude` dalında, otomatik birleştirme bekliyor.
+  T1, T2, B2, K4, P1. Hepsi main'de (Aşama 1–2 PR #156, Aşama 3 + P1 PR #159).
 - **Yeni bağımlılık:** pypdf 7.2.0 (BSD-3-Clause), P1 için kullanıcı onayıyla eklendi.
 - **Kullanıcı onayı bekleyen varsayılanlar:** yedek iki alan ve yukarı
   yuvarlama (S1); fiyat tablosu satırı ve tek fiyata düşüş (M1); katalog adları,
@@ -325,3 +324,27 @@ Test ortamı: Windows, `../gokworks/.venv`, `QT_QPA_PLATFORM=offscreen`,
 - Testler: `modules/press_brake/tests/test_sequence.py` 3; abkant takımı 231 geçti.
 - Canlı SolidWorks doğrulaması: gerekmez; gerçek parçada önerinin atölye
   pratiğiyle uyumu kontrol edilmeli.
+
+## 3 Aralık 2026 geliştirme raporu (gelistirme-raporu-2026-12-03.md)
+
+Hedef dosyasının dışında, inceleme raporundaki öneriler. Hepsi `agent/claude`.
+
+| Madde | Durum | Not |
+| --- | --- | --- |
+| H1 · adet iki kez çarpılıyor | bitti | Aktarım listesi `order` kaydeder; boş Nesting projesi bu ayarı alır, kendi takım/yedeği olan projede montaj adedi kullanılır, diğer durumda uyarı. |
+| H2 · malzeme eş adları | bitti | Yerleştir öncesi birleştirme sorusu; motor değişmedi. |
+| H3 · kesim süresi | bitti | İsteğe bağlı delme süresi (sn); boş hareket katsayısı eklenmedi, rapor notu dahil olmadığını söylüyor. |
+| H4 · kod artıkları | kısmen | Kullanılmayan değişkenler ve gölgeleme düzeltildi. COM nesnesi bırakma atamaları (`= None`) bilerek kaldı; B023 kapanışları gözden geçirilmedi. |
+| A2 · tek atomik yazıcı | bitti | `shared/files.atomic_write`; Hidrolik ve DXF/DWG `_publish` kopyaları (devam eden işler) dokunulmadı. |
+| A3 · sayı ayrıştırıcı | başladı | `shared/numbers.py` ve testleri; yalnız Ağırlık geçti. |
+| D1 · README | bitti | Araç paragrafları ve uçtan uca sac hattı. |
+| D2 · sürüm notu | bitti | `CHANGELOG.md`; Hakkında ekranında gösterim yapılmadı. |
+| D3 · canlı deneme listesi | bitti | `docs/CANLI-SOLIDWORKS-DENEMELERI.md`. |
+| D4 · İLERLEME özeti | bitti | Bu dosyanın başı. |
+| U1 · "SOLIDWORKS" yazımı | bitti | Ekrandaki metinler. |
+| U2 · çizim komut yardımı | bitti | Komut satırında `?`. |
+| Y2 · aktarım farkı | bitti | DXF/DWG günlüğünde değişen/yeni/aynı. |
+| Y5 · fiyat tablosu CSV | bitti | İçe/dışa aktarma. |
+| T-1 / T-2 · Linux CI, lint | bekliyor | Ortak CI ve yeni geliştirme bağımlılığı (ruff); kullanıcı kararı. |
+| U3 · PDF 1 px taşma | yapılmadı | Windows CI yeşil; Linux yazı tipi farkı olasılığı. |
+| T-4, A1, Y1, Y3, Y4 | yapılmadı | Sırası gelince. |

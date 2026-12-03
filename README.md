@@ -264,7 +264,8 @@ aktarımlarda kullanılır.
 **Aktarım listesi:** Her aktarım çıktı klasörünün köküne `GOKWORKS-aktarim.json`
 yazar: dosya başına kaynak, konfigürasyon, kalınlık, malzeme, montaj adedi,
 toplam adet, uygulanan takım/yedek, büküm sayısı ve SHA-256. **Nesting'e gönder**
-son aktarımı doğrudan Nesting'e açar; Nesting bu listeyi dosya adından önce okur.
+son aktarımı doğrudan Nesting'e açar; Nesting bu listeyi dosya adından önce okur. Aynı
+klasöre yeniden aktarınca değişen dosyalar günlükte listelenir.
 
 Envanter taraması kaynakları kaydetmez. Önizleme ve aktarım, değiştirilmiş açık
 SOLIDWORKS belgelerini ve ilgili montaj parçalarını kaydedebilir; kaydedilemeyen
@@ -362,7 +363,8 @@ değildir; CAM hazırlığında kontrol edin.
 - **Kalınlığa göre kesim fiyatları…** her malzeme–kalınlık için TL/m, TL/delme,
   kesim hızı ve isteğe bağlı delme süresi (sn) tutar. Satırı olmayan parça tek
   fiyatı kullanır ve raporda belirtilir. Hız girilince plaka başına tahmini
-  kesim süresi raporlanır (hızlanma ve boş hareket dahil değildir).
+  kesim süresi raporlanır (hızlanma ve boş hareket dahil değildir). Tablo
+  **CSV’den al… / CSV’ye ver…** ile başka bir bilgisayara taşınabilir.
 - **Büküm · TL/büküm** ve **Abkant kurulumu** girilirse büküm sayısı bilinen
   parçalara büküm maliyeti eklenir. Raporda her parçanın birim fiyatı vardır;
   parça fiyatları kuruşu kuruşuna proje toplamını verir.

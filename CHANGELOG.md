@@ -17,6 +17,8 @@ Kaynak: `7793f30` sonrası `main`.
   delme sayısını da içerir.
 - Aynı malzeme iki adla kalmışsa (ör. *304* / *AISI 304*) **Yerleştir** öncesi
   birleştirme önerisi.
+- Fiyat tablosu **CSV’den al… / CSV’ye ver…** ile atölyeler arasında paylaşılır.
+- Aynı klasöre yeniden DXF/DWG aktarımında değişen, yeni ve aynı kalan dosyalar günlüğe yazılır.
 - Büküm sayısı aktarım listesine yazılır; Nesting'de **büküm** ve **abkant
   kurulum** fiyatı (canlı SolidWorks doğrulaması gerekli).
 - Nesting levha ve artık stoku profil kesimle aynı stok veritabanında; kesim
@@ -37,6 +39,7 @@ Kaynak: `7793f30` sonrası `main`.
 **Diğer**
 - Nesting çizim sekmesinde `?` komutu bütün komutları ve kısayolları listeler.
 - Hidrolik ünitede faz basıncı, pompa/yağ dengesi ve sayısal taşma düzeltmeleri.
+- Kullanıcı sayıları için tek kural (`shared/numbers.py`; ağırlık aracı kullanıyor).
 - Dosya yazımı tek ortak atomik yazıcıda toplandı; ekrandaki "SOLIDWORKS"
   metinleri "SolidWorks" yazımına getirildi.
 
