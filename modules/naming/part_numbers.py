@@ -13,8 +13,8 @@ live SOLIDWORKS check (COM calls are tested with doubles).
 from pathlib import PureWindowsPath
 import string
 
-from modules.bom.exporter import name_key
-from modules.naming.exporter import path_key
+# modules.bom.exporter / modules.naming.exporter load pywin32: imported only when numbering,
+# so opening the naming page stays light (tests/test_lazy_pages_gui.py).
 
 DEFAULT_TEMPLATE = '{proje}-{montaj:02}-{sira:03}'
 FIELDS = {'proje', 'montaj', 'sira'}
@@ -41,6 +41,8 @@ def validate_template(template):
 
 def numbers(snapshot, template=DEFAULT_TEMPLATE, project='', *, purchased=purchased_by_path):
     """{path key: part number} for parts and sub-assemblies by BOM position."""
+    from modules.bom.exporter import name_key
+    from modules.naming.exporter import path_key
     validate_template(template)
     docs = {path_key(doc.path): doc for doc in snapshot.documents}
     root = docs.get(path_key(snapshot.root))
@@ -73,6 +75,7 @@ def numbers(snapshot, template=DEFAULT_TEMPLATE, project='', *, purchased=purcha
 
 def stamp(app, entries, numbers_by_source, *, stop=None):
     """Write "Parça No" into the copied files only; returns (written, [errors]). Live check needed."""
+    from modules.naming.exporter import path_key
     written, errors = 0, []
     for entry in entries:
         value = numbers_by_source.get(path_key(entry.source))
