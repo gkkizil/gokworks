@@ -443,8 +443,8 @@ class PracticalView(QWidget):
         self.cards['motor'].fill('Öneri' if project.selected_motor is None else 'Mevcut', rows['Seçilen motor'], [],
                                  'Etiket gücü; görev sınıfını üreticiyle doğrulayın.',
                                  'Motorun etiket gücü. Üretici görev sınıfı ayrıca doğrulanır.', nodes['motor'].state)
-        self.cards['pump'].fill('Gereken', rows['Maksimum gerekli debi'],
-                                ['Yağı, istediğiniz hareket süresine yetiştirecek debi.'],
+        self.cards['pump'].fill('Gereken', rows['Maksimum gerekli pompa debisi'],
+                                ['Hareket süresi ve tanımlı ek kaçak için gereken debi.'],
                                 'Süreye yetişecek debi; basınç sınırı ayrıca karşılanmalı.',
                                 'Debi yeterli olsa da pompanın basınç sınırı ayrıca karşılanmalı.', nodes['pump'].state)
         self.cards['pressure'].fill('Gereken', rows['Maksimum gerekli basınç'], [],

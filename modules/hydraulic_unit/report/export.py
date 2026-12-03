@@ -14,11 +14,18 @@ from shared.report_style import (PDF_CSS, pdf_document, autofit, band, local_tim
 PHASE_LABELS = {'extend':'İtme','retract':'Çekme','regenerate':'Rejeneratif itme',
                 'hold':'Basınçta bekleme','idle':'Boşta'}
 SEVERITY_LABELS = {'info':'Bilgi','warning':'Uyarı','critical':'Kritik'}
-PHASE_HEADERS = ('Faz adı','Silindir kimliği','Hareket','Süre · s','Gerekli debi · m³/s',
-    'Silindir dönüş debisi · m³/s','Gerekli besleme basıncı · Pa','Pompa basıncı · Pa',
-    'Pompa debisi · m³/s','Mil gücü · W','Faydalı güç · W','Isı yükü · W','Hız · m/s',
-    'Karşılanıyor','Kullanılabilir pompa debisi · m³/s','Silindir basıncı · Pa',
-    'Hat kaybı · Pa','Başlangıç konumu · m','Bitiş konumu · m')
+PHASE_COLUMNS = (
+    ('name', 'Faz adı'), ('cylinder_id', 'Silindir kimliği'), ('kind', 'Hareket'),
+    ('duration', 'Süre · s'), ('flow', 'Gerekli debi · m³/s'), ('return_flow', 'Silindir dönüş debisi · m³/s'),
+    ('pressure', 'Gerekli besleme basıncı · Pa'), ('supply_pressure', 'Pompa basıncı · Pa'),
+    ('supply_flow', 'Pompa debisi · m³/s'), ('shaft_power', 'Mil gücü · W'), ('useful_power', 'Faydalı güç · W'),
+    ('heat_power', 'Isı yükü · W'), ('speed', 'Hız · m/s'), ('feasible', 'Karşılanıyor'),
+    ('available_flow', 'Kullanılabilir pompa debisi · m³/s'), ('cylinder_pressure', 'Silindir basıncı · Pa'),
+    ('line_pressure_drop', 'Basınç hattı kaybı · Pa'), ('start_position', 'Başlangıç konumu · m'),
+    ('end_position', 'Bitiş konumu · m'), ('line_flow', 'Basınç hattı debisi · m³/s'),
+    ('return_pressure_drop', 'Dönüş hattı kaybı · Pa'), ('tank_return_flow', 'Tank dönüş debisi · m³/s'),
+    ('required_supply_flow', 'Gerekli pompa debisi · m³/s'),
+)
 
 
 def checked_result(project, result):
@@ -65,13 +72,14 @@ def export_excel(project, result, path, stop=None):
         summary.append(('Alan','Değer','Birim','Yöntem'))
         for row in result_rows(project, result):
             _cancel(stop); summary.append(row)
-        phases = book.create_sheet('Fazlar SI'); phases.append(PHASE_HEADERS)
+        phases = book.create_sheet('Fazlar SI')
+        phases.append(tuple(title for _,title in PHASE_COLUMNS))
         for phase in result.cycle['phases']:
             _cancel(stop)
             values = asdict(phase)
             values['kind'] = PHASE_LABELS[phase.kind]
             values['feasible'] = 'Evet' if phase.feasible else 'Hayır'
-            phases.append(tuple(values.values()))
+            phases.append(tuple(values[key] for key,_ in PHASE_COLUMNS))
         inputs = book.create_sheet('Girdiler SI'); inputs.append(('Alan', 'Değer'))
         def flatten(value, prefix=''):
             _cancel(stop)

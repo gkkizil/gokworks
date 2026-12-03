@@ -112,9 +112,9 @@ FORMS = {
              ('max_pressure', 'Pompa azami basıncı', 'bar', ''),
              ('compensator_pressure', 'Kompansatör basıncı', 'bar', 'Yalnız basınç kompanzatörlü pompada.'),
              ('power_limit', 'Güç limiti', 'kW', 'Yalnız güç limitli pompada.'),
-             ('leakage_flow', 'Kaçak debisi', 'L/min', 'Sıfırsa bekleme ideal (kaçaksız) kabul edilir.'),
-             ('idle_pressure', 'Boşta basınç', 'bar', 'Boşta fazında pompanın gördüğü basınç.')],
-    'project': [('relief_factor', 'Emniyet valfi katsayısı', '1', 'Ayar = max(ihtiyaç, kompansatör) × katsayı (≥ 1).'),
+             ('leakage_flow', 'Ek kaçak debisi', 'L/min', 'Hacimsel verime dahil iç kaçak dışında, basınç tarafından tanka dönen debi.'),
+             ('idle_pressure', 'Boşta basınç', 'bar', 'Tank referansına göre boşta fazında pompa çıkış basıncı.')],
+    'project': [('relief_factor', 'Emniyet valfi katsayısı', '1', 'Ayar = max(ihtiyaç, boşta, kompansatör) × katsayı (≥ 1).'),
                 ('relief_pressure', 'Emniyet valfi ayarı (elle)', 'bar', 'Boş bırakılırsa katsayıdan hesaplanır.'),
                 ('overload', 'Motor aşırı yük payı', '%', 'Tepe gücü için motorun kısa süreli aşırı yük payı.'),
                 ('selected_motor', 'Seçilen motor (elle)', 'kW', 'Boş bırakılırsa nominal seriden seçilir.')],
@@ -881,8 +881,8 @@ class HydraulicPage(BasePage):
             notes.append('Pompa bazı fazlarda ihtiyacı karşılamıyor; sonuçlar senaryodur.')
         if r.thermal.get('status') == 'scenario_only':
             notes.append('Isı sonuçları gerçekleşmiş performans değil, varsayımsal senaryodur.')
-        if p.pump.leakage_flow == 0:
-            notes.append('Kaçak sıfır: bekleme ideal kabul edildi.')
+        if p.pump.control != 'fixed' and p.pump.leakage_flow == 0:
+            notes.append('Değişken pompanın basınçta bekleme hesabında ek kaçak sıfırdır.')
         notes.append('Uygunluk üretici veya ürün onayı değildir.')
         self.status_note.setText('\n'.join(notes))
         first = next((issue for issue in sorted(r.issues,key=lambda i: ('critical','warning','info').index(i.severity)) if issue.field),None)
@@ -891,11 +891,11 @@ class HydraulicPage(BasePage):
         self.status_note.setProperty('role', 'warning' if not cycle['demand_met'] or not r.feasible else 'muted')
         self.status_note.style().unpolish(self.status_note); self.status_note.style().polish(self.status_note)
         lookup = {label_: (value, unit) for label_, value, unit, _ in rows}
-        short = {'Maksimum gerekli basınç':'Basınç ihtiyacı','Maksimum gerekli debi':'Debi ihtiyacı',
+        short = {'Maksimum gerekli basınç':'Basınç ihtiyacı','Maksimum gerekli pompa debisi':'Pompa debisi ihtiyacı',
                  'Emniyet valfi ayarı':'Valf ayarı','Seçilen motor':'Motor seçimi',
                  'Nominal deplasman adayı':'Pompa hacmi','Gerekli soğutucu':'Soğutucu ihtiyacı'}
         summary = [(short.get(name,name), f"{fmt(lookup[name][0], 2)} {lookup[name][1].replace('cm3/rev', 'cm³/dev')}") for name in
-                   ('Maksimum gerekli basınç', 'Maksimum gerekli debi', 'Emniyet valfi ayarı', 'Tepe mil gücü',
+                   ('Maksimum gerekli basınç', 'Maksimum gerekli pompa debisi', 'Emniyet valfi ayarı', 'Tepe mil gücü',
                     'Seçilen motor', 'Nominal deplasman adayı', 'Çevrim süresi', 'Gerekli soğutucu') if name in lookup]
         summary.insert(0, ('Pompa yeterli mi?', 'evet' if cycle['demand_met'] else 'hayır'))
         self._rows(self.summary_table, summary)
@@ -943,16 +943,19 @@ class HydraulicPage(BasePage):
         t = r.thermal
         self._rows(self.thermal_table, [
             ('Durum', 'yalnız senaryo' if t.get('status') == 'scenario_only' else 'hesaplandı'),
-            ('Gerekli kullanılabilir hacim · L', t['required_volume'] * 1000), ('Mevcut kullanılabilir hacim · L', t['usable_volume'] * 1000),
+            ('Gerekli başlangıç yağı · L', t['required_initial_oil_volume'] * 1000),
+            ('Mevcut başlangıç yağı · L', t['usable_volume'] * 1000),
+            ('Çevrimde en düşük yağ hacmi · L', t['minimum_oil_volume'] * 1000),
+            ('Çevrimde en yüksek yağ hacmi · L', t['maximum_oil_volume'] * 1000),
             ('Isı atan yüzey · m²', t['exposed_area']), ('Ortalama ısı yükü · kW', t['average_loss'] / 1000),
             ('Soğutucusuz denge · °C', convert(t['equilibrium_temperature'], 'K', '°C')), ('Gerekli soğutucu · kW', t['cooler_power'] / 1000)])
         a = r.accumulator
         self._rows(self.accumulator_table, [('Durum', 'Kullanılmıyor — isteğe bağlı hesap kapalı')] if a.get('status') == 'disabled' else [
             ('Gerekli gaz hacmi · L', a['required_volume'] * 1000),
             ('Nominal hacim adayı · L', None if a['nominal_volume'] is None else a['nominal_volume'] * 1000),
-            ('Ön dolum · bar (gösterge)', convert(a['precharge_absolute']-p.accumulator.atmospheric_pressure,'Pa','bar')),
-            ('En düşük basınç · bar (gösterge)', convert(a['minimum_absolute']-p.accumulator.atmospheric_pressure,'Pa','bar')),
-            ('En yüksek basınç · bar (gösterge)', convert(a['maximum_absolute']-p.accumulator.atmospheric_pressure,'Pa','bar'))])
+            ('Ön dolum · bar (gösterge)', convert(a['precharge_pressure'], 'Pa', 'bar')),
+            ('En düşük basınç · bar (gösterge)', convert(p.accumulator.minimum_pressure, 'Pa', 'bar')),
+            ('En yüksek basınç · bar (gösterge)', convert(p.accumulator.maximum_pressure, 'Pa', 'bar'))])
         self.assumptions.setText('\n'.join('• ' + text for text in r.assumptions))
         self._result_appearance = self.context.appearance
         self.refresh_actions()
@@ -978,13 +981,20 @@ class HydraulicPage(BasePage):
                 self._flag(self.fields[field][0], str(error))
             self.cylinder_result.setRowCount(0); return
         b = check['buckling']
+        if values['kind'] == 'regenerate':
+            dimensions = [('Gerekli mil Ø (teorik) · mm', check['required_regenerative_rod'] * 1000),
+                          ('Nominal mil Ø · mm', None if check['nominal_regenerative_rod'] is None
+                           else check['nominal_regenerative_rod'] * 1000)]
+        else:
+            dimensions = [('Gerekli piston Ø (teorik) · mm', None if check['theoretical_bore'] is None
+                           else check['theoretical_bore'] * 1000),
+                          ('Nominal piston Ø · mm', None if check['nominal_bore'] is None else check['nominal_bore'] * 1000)]
         self._rows(self.cylinder_result, [
             ('Silindir', cylinder.id), ('Piston alanı · cm²', check['piston_area'] * 1e4), ('Halka alanı · cm²', check['annular_area'] * 1e4),
             ('Alan oranı φ', check['area_ratio']), ('Bu basınçta kuvvet · kN', check['force'] / 1000),
             ('Gerekli basınç · bar', convert(check['required_pressure'], 'Pa', 'bar')),
             ('Debi · L/min', convert(check['flow'], 'm3/s', 'L/min')), ('Süre · s', check['duration']),
-            ('Gerekli piston Ø (teorik) · mm', None if check['theoretical_bore'] is None else check['theoretical_bore'] * 1000),
-            ('Nominal piston Ø · mm', None if check['nominal_bore'] is None else check['nominal_bore'] * 1000),
+            *dimensions,
             ('Narinlik λ (sınır λg)', f"{b['slenderness']:.0f} ({b['slenderness_limit']:.0f})"),
             ('Kritik burkulma kuvveti · kN', b['critical_force'] / 1000),
             ('Burkulma yöntemi', 'Euler' if b['method'] == 'euler' else 'Tetmajer'),

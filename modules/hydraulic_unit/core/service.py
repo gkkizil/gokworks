@@ -9,7 +9,6 @@ from .models import Project
 from .validation import Issue, number, choice, InputError
 from .cycle import calculate_cycle
 from .pump_motor import pump_flow
-from .piping import pipe_result
 from .tank_thermal import thermal_result
 from .accumulator import accumulator_result
 from .catalogs import PUMP_DEFAULTS, SOURCE_NOTE
@@ -38,15 +37,11 @@ def _calculate_project(project: Project) -> ProjectResult:
     choice(project.display_units, ('metric','us'), 'display_units')
     cycle = calculate_cycle(project)
     q = pump_flow(project.pump)
-    # Ortak tank dönüşü: silindir dönüşü + valften/by-pass'tan dönen fazla
-    # pompa debisi. Yalnız silindir dönüşüyle boyutlandırmak beklemede eksiktir.
-    tank_return = max(r.return_flow + max(0., r.supply_flow - r.flow) for r in cycle['phases'])
-    cycle['max_tank_return_flow'] = tank_return
     cycle['demand_met'] = all(r.feasible for r in cycle['phases'])
-    line_q = q if project.pipe.role == 'suction' else tank_return if project.pipe.role == 'return' else cycle['max_line_flow']
-    pipe = pipe_result(project.pipe, line_q, project.oil)
-    thermal = thermal_result(project.thermal, q, cycle['average_loss'])
-    thermal['status'] = 'calculated' if cycle['demand_met'] and cycle['repeatable_geometry'] else 'scenario_only'
+    pipe = cycle.pop('pipe')
+    line_q = pipe['flow']
+    thermal = thermal_result(project.thermal, q, cycle['average_loss'],
+                             oil_drawdown=cycle['tank_drawdown'], oil_gain=cycle['tank_gain'])
     accumulator = accumulator_result(project.accumulator)
     issues = list(cycle.pop('issues'))
     if cycle['relief_pressure'] > project.pump.max_pressure:
@@ -57,14 +52,22 @@ def _calculate_project(project: Project) -> ProjectResult:
         issues.append(Issue('PIPE_SERIES', 'Boru çapı nominal seri dışında.', 'pipe.diameter', 'critical'))
     elif line_q and not project.pipe.min_velocity <= pipe['velocity'] <= project.pipe.max_velocity:
         issues.append(Issue('VELOCITY', 'Hat hızı kullanıcı sınırlarının dışında.', 'pipe', 'warning'))
-    if pipe['regime'] == 'transition':
-        issues.append(Issue('FRICTION_MODEL', 'Akış modeli doğrulanmış aralığın dışında; kayıp yaklaşık ön tahmindir.', 'pipe'))
+    if pipe['has_transition']:
+        issues.append(Issue('FRICTION_MODEL', 'Geçiş rejiminde sürtünme kaybı yaklaşık ön tahmindir.', 'pipe'))
     if project.pipe.role == 'suction':
         issues.append(Issue('CAVITATION', 'Kavitasyon uygunluğu değerlendirilmedi: giriş mutlak basıncı, kot ve üretici emiş limiti gerekli.', 'pipe', 'warning'))
     if not 313.15 <= project.oil.temperature <= 373.15:
         issues.append(Issue('OIL_EXTRAPOLATION', 'Viskozite 40–100 °C dışında ekstrapole edildi.', 'oil.temperature'))
-    if thermal['usable_volume'] < thermal['required_volume']:
-        issues.append(Issue('TANK_VOLUME', 'Kullanılabilir tank hacmi seçilen kalma süresine göre yetersiz.', 'thermal'))
+    tank_empty = thermal['minimum_oil_volume'] <= 0
+    tank_overflow = thermal['maximum_oil_volume'] > thermal['gross_volume'] * (1 + 1e-12)
+    thermal['status'] = ('calculated' if cycle['demand_met'] and cycle['repeatable_geometry']
+                         and pipe['diameter'] is not None and not (tank_empty or tank_overflow) else 'scenario_only')
+    if tank_empty:
+        issues.append(Issue('TANK_EMPTY', 'Hareket sırasında tanktaki yağ hacmi tükeniyor.', 'thermal', 'critical'))
+    elif thermal['minimum_oil_volume'] < thermal['required_volume']:
+        issues.append(Issue('TANK_VOLUME', 'Çevrimdeki en düşük yağ hacmi seçilen kalma süresi için yetersiz.', 'thermal'))
+    if tank_overflow:
+        issues.append(Issue('TANK_OVERFLOW', 'Silindirden dönen yağ tankın toplam hacmini aşıyor.', 'thermal', 'critical'))
     low, high = (180.,300.) if project.thermal.installation == 'stationary' else (60.,120.)
     if not low <= project.thermal.residence_time <= high:
         issues.append(Issue('TANK_RESIDENCE', 'Kalma süresi tipik ön tasarım aralığının dışında; montaj koşullarını doğrulayın.', 'thermal.residence_time'))
@@ -87,10 +90,12 @@ def _calculate_project(project: Project) -> ProjectResult:
     assumptions = (SOURCE_NOTE, 'Ardışık, direnç yükü altında nominal statik hesap; dinamik/servo çözümü değildir.',
         'Sabit pompada kısılmış harekette ve beklemede fazla debi emniyet valfinden geçer.',
         'Isı ve güç: mil girişi eksi faydalı mekanik iş; kayıplar iki kez sayılmaz.',
-        'Seçili basınç hattı valf-sonrası silindir hattıdır. Bunun kaybı çevrime eklenir; diğer hatlar ayrıca tasarlanmalıdır.',
-        'Ortak tank dönüş hesabı silindir çıkışı ve valften/by-pass hattından gelen fazla debiyi içerir.',
-        'Pompa ihtiyacı karşılamıyorsa ısı sonuçları scenario_only: erişilmiş performans değildir.',
-        'Kaçak sıfırsa bekleme ideal kabul edilir; gerçek pompa standby kaybı ve yağ verileri üreticiden alınmalıdır.',
+        'Seçili hat valf sonrası basınç, ortak tank dönüşü veya emiş hattıdır. Emiş hattı kaybı ayrı ön seçimdir.',
+        'Ortak tank dönüşü silindir çıkışını, ek kaçağı ve valften dönen fazla debiyi içerir. Hareket sırasında dönüş kaybı karşı basınca eklenir.',
+        'Boşta basınç ve emniyet valfi ayarı, tank referansına göre pompa çıkışındaki gösterge basınçlarıdır.',
+        'Isı sonucu, hesaplanan çevrim tekrarlanabiliyor ve pompa, hat ile yağ hacmi kontrolleri sağlanıyorsa uygulanır.',
+        'Ek kaçak, pompanın hacimsel verimine dahil iç kayıplar dışındaki basınç tarafı kaybıdır.',
+        'Tank doluluğu başlangıç seviyesidir; yağ hacmi değişimi bağlı silindirlerin mil hacimlerinden hesaplanır.',
         'Burkulma: narin milde Euler, kısa milde Tetmajer (mil çeliği Re 355 MPa kabulü); yalnız milin kolon ön kontrolüdür. '
         'Motor RMS hesabı üretici görev sınıfı onayı değildir.',
         'Basınç hattı tek çaptır; rejeneratif fazda silindir giriş hattından A1·v geçer (rejenerasyon valfte kabulü).',

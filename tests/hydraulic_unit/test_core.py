@@ -155,7 +155,7 @@ def test_accumulator_boyle_limit_with_absolute_pressures():
     a = Accumulator(enabled=True,exponent=1)
     r = accumulator_result(a)
     p1,p2 = 100e5+101325,160e5+101325
-    p0 = .9*p1
+    p0 = .9*100e5+101325
     assert r['required_volume'] == pytest.approx(.001/(p0*(1/p1-1/p2)))
     assert r['nominal_volume'] >= r['required_volume']
     assert accumulator_result(Accumulator()) == {'status':'disabled'}
@@ -286,3 +286,66 @@ def test_high_reynolds_loss_uses_colebrook_not_blasius():
     r = pipe_result(Pipe(diameter=.02,zeta=()),q,Oil())
     assert r['friction_factor'] == pytest.approx(colebrook(2e5,1.5e-6/.02))
     assert r['friction_factor'] > .3164/2e5**.25
+
+
+def test_bore_selection_with_equal_or_higher_opposing_pressure():
+    p = 100e5
+    rod = .036
+    max_force_at_equal_pressure = p * math.pi * rod**2 / 4
+    assert bore_for_force(9000., p, rod=rod, efficiency_value=1., back_pressure=p) == (.04, rod)
+    assert bore_for_force(1.01 * max_force_at_equal_pressure, p, rod=rod,
+                          efficiency_value=1., back_pressure=p) == (None, None)
+    nominal, lower_bound = bore_for_force(9000., p, rod=rod, efficiency_value=1., back_pressure=120e5)
+    assert (nominal, lower_bound) == (.04, rod)
+    assert force_at_pressure(Cylinder(bore=nominal, rod=rod, efficiency=1.), p, 'extend', 120e5) >= 9000.
+    assert bore_for_force(500., p, rod=rod, back_pressure=p, kind='retract') == (None, None)
+
+
+def test_regeneration_does_not_recommend_a_rod_larger_than_the_bore():
+    result = calculate_cylinder(Cylinder(), CylinderOperatingPoint(kind='regenerate', force=100000.))
+    assert result['required_regenerative_rod'] > .063
+    assert result['nominal_regenerative_rod'] is None
+
+
+def test_loss_is_continuous_at_reynolds_boundaries_and_uses_roughness():
+    from modules.hydraulic_unit.core.piping import colebrook
+    diameter = .012
+    pipe = Pipe(diameter=diameter, length=15, zeta=())
+    def at(re):
+        flow = re * 46e-6 * math.pi * diameter / 4
+        return pipe_result(pipe, flow, Oil())
+    for boundary in (2300, 4000, 1e5):
+        below, above = at(boundary*(1-1e-7)), at(boundary*(1+1e-7))
+        assert below['pressure_drop'] < above['pressure_drop']
+        assert below['pressure_drop'] == pytest.approx(above['pressure_drop'], rel=2e-6)
+    result = at(25000.)
+    assert result['friction_factor'] == pytest.approx(colebrook(25000., 1.5e-6/diameter))
+    assert result['friction_factor'] != pytest.approx(.3164 / 25000.**.25)
+
+
+def test_automatic_pipe_diameter_respects_maximum_velocity():
+    result = pipe_result(Pipe(target_velocity=12., max_velocity=5.), 22/60000, Oil())
+    assert result['velocity'] <= 5.
+    assert result['diameter'] == .01
+
+
+def test_unit_conversion_checks_the_result_and_keeps_finite_identity():
+    assert convert(1e306, 'bar', 'bar') == 1e306
+    with pytest.raises(InputError):
+        convert(1e306, 'bar', 'Pa')
+
+
+def test_automatic_accumulator_precharge_is_valid_at_low_gauge_pressure():
+    a = Accumulator(enabled=True, exponent=1., minimum_pressure=5000., maximum_pressure=10000.)
+    result = accumulator_result(a)
+    p0, p1, p2 = (value + 101325 for value in (4500., 5000., 10000.))
+    assert result['precharge_pressure'] == 4500.
+    assert result['required_volume'] == pytest.approx(.001 / (p0/p1 - p0/p2))
+
+
+def test_small_gauge_pressure_step_survives_adding_atmosphere():
+    a = Accumulator(enabled=True, exponent=1., minimum_pressure=1.,
+                    maximum_pressure=math.nextafter(1., math.inf), precharge_pressure=.8)
+    # Equivalent closed form for n=1 without subtracting two absolute pressures.
+    expected = .001 * (101326.**2) / ((101325.8) * (a.maximum_pressure - a.minimum_pressure))
+    assert accumulator_result(a)['required_volume'] == pytest.approx(expected, rel=1e-13)

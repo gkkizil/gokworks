@@ -22,4 +22,4 @@ def convert(value: float, source: str, target: str) -> float:
         return value - 273.15
     if not any(source in g and target in g for g in GROUPS):
         raise InputError('birim', 'Birim boyutları uyuşmuyor.')
-    return value * FACTORS[source] / FACTORS[target]
+    return finite(value * (FACTORS[source] / FACTORS[target]), 'birim')

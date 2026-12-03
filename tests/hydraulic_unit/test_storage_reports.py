@@ -9,6 +9,7 @@ from dataclasses import replace
 import pytest
 
 from modules.hydraulic_unit.core import Project, calculate_project
+from modules.hydraulic_unit.core.models import Pipe
 from modules.hydraulic_unit.serialization import dumps, loads, save, load
 from modules.hydraulic_unit.service import describe, calculate
 from modules.hydraulic_unit.report.export import export_json, export_excel, export_pdf
@@ -54,14 +55,24 @@ def test_metric_and_us_only_change_presentation():
 
 def test_json_and_excel_preserve_inputs_results_and_literal_user_text(tmp_path):
     from openpyxl import load_workbook
-    p = replace(Project(),name='=HYPERLINK("bad")'); r = calculate_project(p)
+    p = replace(Project(), name='=HYPERLINK("bad")', pipe=Pipe(role='return'))
+    r = calculate_project(p)
     export_json(p,r,tmp_path/'r.json'); export_excel(p,r,tmp_path/'r.xlsx')
     data = json.loads((tmp_path/'r.json').read_text())
     assert data['units'] == 'SI' and data['result']['cycle']['loss_energy'] == r.cycle['loss_energy']
     book = load_workbook(tmp_path/'r.xlsx',read_only=True,data_only=False)
     try:
         assert book['Özet']['B1'].value == p.name and book['Özet']['B1'].data_type == 's'
-        assert book['Fazlar SI'].max_row == 5
+        phases = book['Fazlar SI']
+        assert phases.max_row == 5
+        header, first = list(phases.values)[:2]
+        row = dict(zip(header, first))
+        phase = r.cycle['phases'][0]
+        assert row['Dönüş hattı kaybı · Pa'] == pytest.approx(phase.return_pressure_drop)
+        assert row['Tank dönüş debisi · m³/s'] == pytest.approx(phase.tank_return_flow)
+        assert row['Basınç hattı debisi · m³/s'] == pytest.approx(phase.line_flow)
+        assert row['Gerekli pompa debisi · m³/s'] == pytest.approx(phase.required_supply_flow)
+        assert None not in row
         assert book['Girdiler SI'].max_row > 40
     finally: book.close()
 
