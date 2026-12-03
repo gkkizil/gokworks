@@ -41,3 +41,9 @@ jobs:
           tests/test_workshop_bend_table.py
           modules/dfm_analyzer modules/weight modules/bolt modules/bolt_torque
           modules/iso_fits modules/tolerance_stack modules/k_factor modules/profile_cutting
+      - name: Test narrow PDF source panels
+        run: >-
+          python -m pytest -ra --timeout=180
+          modules/pdf/tests/test_pdf_ui.py::test_summary_empty_copy_and_commands_fit_small_and_wide_windows
+          modules/pdf/tests/test_pdf_ui.py::test_wide_checkbox_fits_beside_the_visible_source_scrollbar
+          'tests/test_compact_workspaces_gui.py::test_transfer_columns_keep_sources_left_results_right_and_commands_visible[pdf]'

@@ -136,6 +136,20 @@ Test ortamı: Windows, `../gokworks/.venv`, `QT_QPA_PLATFORM=offscreen`,
 - Uygulanan varsayılanlar: yeni kullanıcı seçeneği eklenmedi.
 - Canlı SolidWorks doğrulaması: metin düzeltmeleri için gerekmez.
 
+## Codex B4 · PDF kaynak sütununda yatay taşma — bitti
+- Dal / PR: `agent/codex`.
+- Değişen dosyalar: `modules/pdf/ui.py`, PDF arayüz regresyonu ve
+  `.github/workflows/linux-checks.yml`.
+- Neden: geniş yazı tipinde 195 px olan seçenek, iki yandaki 20 px iç boşluk
+  ve 6 px dış boşlukla 220 px görünümde 221 px genişlik oluşturuyordu.
+  PDF kaynak sütununda yinelenen boşluk kaldırıldı, iç boşluk tasarım
+  sisteminin küçük aralığına çekildi.
+- Testler: Windows Qt'de 8 geçti. Aynı ölçülerle yeniden denemede yatay
+  kaydırma aralığı kapalı listede 1'den 0'a, açık listede 11'den 0'a indi.
+  Mevcut test eşikleri korunuyor. İki dar pencere testi Linux işine eklendi.
+- Uygulanan varsayılanlar: yeni kullanıcı seçeneği eklenmedi.
+- Canlı SolidWorks doğrulaması: gerekmez.
+
 ## S1 · Takım ve yedek adedi — bitti
 - Dal / PR: `agent/claude`
 - Plan: ortak hesap `shared/order_quantity.py` (`OrderQuantity`):
