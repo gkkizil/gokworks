@@ -360,6 +360,8 @@ class UnfoldPage(BasePage):
         self.calculate_button = button('Hesapla', self.calculate_now, primary=True)
         from .forming import FormingPanel
         self.forming=FormingPanel();self.forming.changed.connect(self.input_changed)
+        from shared.bend_table import load as workshop_rows
+        self.forming.workshop_rows=lambda:workshop_rows(self.settings)
         self.calculate_button.setToolTip('Değişiklikler kısa bir bekleme sonrası kendiliğinden hesaplanır; Enter hemen hesaplar.')
         host = QWidget(); box = QVBoxLayout(host); box.setContentsMargins(4, 0, 4, 0); box.setSpacing(6)
         self.shape_title = label('', 'section')

@@ -119,6 +119,8 @@ class KrPage(BasePage):
         helper_body.setContentsMargins(0, 4, 8, 0)
         self.helper = ValueForm(self.settings, 'kr_')
         self.helper.combo('material', 'Malzeme', [item.label for item in MATERIALS])
+        from shared.materials import GRADES
+        self.helper.combo('grade', 'Malzeme kalitesi · atölye tablosu', [grade.name for grade in GRADES], 'S235JR', editable=True)
         self.helper.combo('punch_type', 'Üst bıçak türü', PUNCH_TYPES)
         self.helper.combo('die_type', 'Alt kalıp türü', DIE_TYPES)
         self.helper.combo('punch', 'Üst bıçak uç R · mm', [str(value) for value in PUNCH_RADII], '1', editable=True)
@@ -131,6 +133,8 @@ class KrPage(BasePage):
                                      ('flat', 'Ölçülmüş açınım boyu · mm', '')):
             self.helper.text(key, title, default)
         self.helper.combo('method', 'Hesap yöntemi', ('Tablo', 'BA ölçümü'))
+        self.helper.text('springback', 'Ölçülen yaylanma · ° (isteğe bağlı)', '')
+        self.helper.text('measured_by', 'Ölçen', '')
         helper_body.addWidget(self.helper)
         helper_body.addWidget(label('Üst bıçak / kalıp türü çizimin gövde biçimini seçer. '
                                    'Uç R, V açıklığı ve açılar girilen değerlerden alınır.', 'muted'))
@@ -150,6 +154,9 @@ class KrPage(BasePage):
         tooling_body.addWidget(self.calculation_text)
         self.calculation_notes = label('', 'muted')
         tooling_body.addWidget(self.calculation_notes)
+        self.workshop_button = button('Atölye tablosuna yaz', self.write_workshop_row)
+        self.workshop_button.setToolTip('BA ölçümüyle kalibre edilen kuponu malzeme × kalınlık × V × R satırı olarak atölye tablosuna kaydeder; abkant ve sac açınımı bu satırı okur.')
+        tooling_body.addWidget(self.workshop_button)
         tooling_body.addWidget(label('Hesap sonucu manuel satırlara otomatik aktarılmaz. Üretim değerlerini Manuel K / R bölümüne kendiniz girin.', 'muted'))
         self.helper_workspace = HelperWorkspace(helper, tooling)
         self.tabs.addTab(self.helper_workspace, 'Hesap yardımı')
@@ -230,7 +237,7 @@ class KrPage(BasePage):
 
     def calculate_helper(self, *args):
         values = self.helper.values()
-        for key in ('ba', 'outside_a', 'outside_b', 'flat'):
+        for key in ('ba', 'outside_a', 'outside_b', 'flat', 'springback', 'measured_by'):
             self.helper.show_field(key, values['method'] == 'BA ölçümü')
         try:
             thickness = number(values['thickness'], 'Numune kalınlığı')
@@ -248,9 +255,22 @@ class KrPage(BasePage):
                 calibration_thickness_mm=thickness if measured_ba is not None else None, measured_ba_mm=measured_ba,
                 punch_angle_deg=number(values['punch_angle'], 'Üst bıçak açısı'), die_angle_deg=number(values['die_angle'], 'Kalıp açısı'))
             self.helper_result = result = calculate(thickness, recipe)
-            self.calculation_text.setText(f'K = {result.k_factor:.6g} · İç R = {result.radius_mm:.6g} mm\n'
-                f'V = {result.die_opening_mm:g} mm · BA = {result.ba_mm:.9g} mm · BD = {result.bd_mm:.9g} mm')
-            self.calculation_notes.setText('\n'.join(result.notes))
+            self.helper_recipe = recipe
+            from shared import bend_table
+            grade = values['grade'].strip()
+            row = None if result.calibrated else bend_table.lookup(bend_table.load(self.settings), grade, thickness,
+                                                                   result.die_opening_mm, recipe.punch_radius_mm)
+            if row is not None:
+                # A measured shop coupon wins over the general band (K1).
+                self.calculation_text.setText(f'K = {row.k_factor:.6g} · İç R = {row.inner_radius_mm:.6g} mm · atölye ölçümü\n'
+                    f'V = {row.die_opening_mm:g} mm · BD = {row.bend_deduction_mm:.9g} mm')
+                notes = [row.describe()]
+            else:
+                self.calculation_text.setText(f'K = {result.k_factor:.6g} · İç R = {result.radius_mm:.6g} mm\n'
+                    f'V = {result.die_opening_mm:g} mm · BA = {result.ba_mm:.9g} mm · BD = {result.bd_mm:.9g} mm')
+                notes = list(result.notes) + ([] if result.calibrated else [bend_table.general_band_note(grade or 'malzeme', thickness)])
+            self.calculation_notes.setText('\n'.join(notes))
+            self.workshop_button.setEnabled(result.calibrated and bool(grade))
             self.tool_diagram.render_geometry(lambda scene: draw_tooling(scene, recipe, result,
                 values['punch_type'], values['die_type'], self.context.appearance))
             self.tool_diagram.setAccessibleDescription(
@@ -261,11 +281,28 @@ class KrPage(BasePage):
                 f"iç yarıçap {result.radius_mm:g} mm. Şematik, ölçeksiz.")
         except (ValueError, StopIteration) as error:
             self.helper_result = None
+            self.workshop_button.setEnabled(False)
             self.calculation_text.setText(str(error))
             self.calculation_notes.clear()
             self.tool_diagram.render_geometry(lambda scene: draw_tooling(scene, None, None,
                 values['punch_type'], values['die_type'], self.context.appearance))
             self.tool_diagram.setAccessibleDescription(str(error))
+
+    def write_workshop_row(self):
+        """Store the calibrated coupon in the shared workshop bend table (K1)."""
+        from shared import bend_table
+        result, values = self.helper_result, self.helper.values()
+        if result is None or not result.calibrated:
+            return self.set_status('Atölye tablosu için BA ölçümüyle kalibre edilmiş bir sonuç gerekli.', True)
+        try:
+            row = bend_table.Row.create(material=values['grade'], thickness_mm=result.thickness_mm,
+                die_opening_mm=result.die_opening_mm, punch_radius_mm=self.helper_recipe.punch_radius_mm,
+                inner_radius_mm=result.radius_mm, k_factor=result.k_factor, bend_deduction_mm=result.bd_mm,
+                springback_deg=values['springback'], measured_by=values['measured_by'])
+            rows = bend_table.add(self.settings, row)
+        except ValueError as error:
+            return self.set_status(str(error), True)
+        self.set_status(f'Atölye tablosuna yazıldı · {len(rows)} satır. ' + row.describe())
 
     def theme_changed(self):
         self.calculate_helper()

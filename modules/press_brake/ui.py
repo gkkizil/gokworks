@@ -381,6 +381,7 @@ class PressBrakePage(BasePage):
         self.loading = False; self.show_details(index)
         self.refresh_tool_buttons()
         self.view_mode = 'step'
+                               +'\n'+self.workshop_note(step)
         if self.result and seek:
             first = next((i for i, f in enumerate(self.result.frames) if f.step == index), None)
             if first is not None:
@@ -797,7 +798,8 @@ class PressBrakePage(BasePage):
         plan, result, rm, material = self.plan, self.result, self.rm_override, self.springback_material
         def operation(sink, stop):
             from .report import export_pdf
-            output = export_pdf(plan, result, path, overwrite=overwrite, stop=stop, rm_override=rm, springback_material=material)
+            output = export_pdf(plan, result, path, overwrite=overwrite, stop=stop, rm_override=rm, springback_material=material,
+                                workshop_rows=rows)
             sink.put(('press_pdf', str(output)))
         self.start(operation)
 
@@ -820,7 +822,9 @@ class PressBrakePage(BasePage):
         try:
             material = Material.parse(*(self.spring_fields[key].text() for key in
                                         ('young_modulus_mpa', 'yield_strength_mpa', 'hardening_modulus_mpa', 'source')))
+        from shared.bend_table import load as workshop_rows
         except ValueError as error:
+        rows = tuple(workshop_rows(self.settings))
             self.set_status(str(error), True); return
         self.springback_material = material
         self.set_status('Geri yaylanma verisi kaldırıldı; hedef açılar nominal.' if material is None
@@ -834,6 +838,10 @@ class PressBrakePage(BasePage):
         if not text:
             value = None
         else:
+    def workshop_note(self, step):
+        from .workshop import step_row, describe
+        return describe(step_row(self.plan, step, self.settings), self.plan.part)
+
             try:
                 value = float(text)
                 if not 0 < value < 5000: raise ValueError
