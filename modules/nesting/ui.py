@@ -54,7 +54,8 @@ class NestingPage(BasePage):
         super().__init__(context, 'Nesting · Sac maliyeti',
                          'Parçaları ekleyin, sacı tanımlayın ve plakaları sırayla doldurun.')
         from .stock_library import StockLibrary
-        self.stock_library=StockLibrary(self.settings);self.stock_load_error=''
+        from .sheet_ledger import SheetLedger
+        self.stock_library=StockLibrary(self.settings,ledger=lambda:SheetLedger.beside(self.settings));self.stock_load_error=''
         self.project = self.fresh_stock_project(); self.result = None; self.loading = False
         self.folder_import_pending=None;self.folder_import_cancelled=False
         self.jobs.finished.connect(self.resume_folder_import)
@@ -724,6 +725,7 @@ class NestingPage(BasePage):
             self.stock_save_notice.setText(message);self.set_status(message,True)
             return False
         self.stock_save_notice.setText('Sac stoğu otomatik kaydedildi; yeni projelerde de kullanılacak.')
+        if self.stock_library.ledger_error: self.set_status(self.stock_library.ledger_error,True)
         return True
 
     def project_snapshot(self):
@@ -846,7 +848,8 @@ class NestingPage(BasePage):
         self.advanced_button.toggled.connect(advanced); advanced(False)
         layout.addWidget(f)
         self.cost_form = c = ValueForm(Values(), '')
-        for key, title in [('cut_price_m','Kesim · TL/m'),('piercing_price','Piercing · TL/kontur'),('setup','Tezgâh hazırlık · TL'),
+        for key, title in [('cut_price_m','Kesim · TL/m'),('piercing_price','Piercing · TL/kontur'),
+                           ('bend_price','Büküm · TL/büküm'),('bend_setup','Abkant kurulumu · TL/parça türü'),('setup','Tezgâh hazırlık · TL'),
                            ('fixed','Sabit gider · TL'),('profit_percent','Kâr · %'),('vat_percent','KDV · %')]: c.text(key,title,0)
         self.price_table_button = button('Kalınlığa göre kesim fiyatları…', self.edit_price_table)
         self.price_table_button.setToolTip('Malzeme ve kalınlığa göre TL/m, TL/delme ve kesim hızı. Satırı olmayan parça yukarıdaki tek fiyatı kullanır.')
@@ -1180,6 +1183,7 @@ class NestingPage(BasePage):
         def build(f):
             f.text('code','Parça kodu',item.code); f.text('description','Açıklama',item.description)
             f.text('quantity','Adet',item.ordered_from); self.material_field(f,item.material)
+            f.text('bend_count','Büküm sayısı · boşsa bilinmiyor','' if item.bend_count is None else item.bend_count)
             if not self.project.order.is_default:
                 f.form.addRow(label(f'Toplam: {item.quantity} adet ({self.project.order.describe()}).','muted'))
             f.text('thickness','Kalınlık · mm',item.thickness); f.check('grain_locked','Bu parçada hadde yönünü koru',item.grain_locked)
@@ -1191,7 +1195,9 @@ class NestingPage(BasePage):
         def parse(f):
             code = f.value('code').strip()
             if not code: raise ValueError('Parça kodu boş olamaz.')
+            bends = f.value('bend_count').strip()
             return self.project.ordered(replace(item,code=code,description=f.value('description'),
+                           bend_count=integer(bends,'Büküm sayısı',minimum=0) if bends else None,
                            material=self.material_value(f),thickness=number(f.value('thickness'),'Kalınlık',positive=True),grain_locked=f.value('grain_locked')),
                            f.value('quantity'))
         dialog = Editor(self,'Parça özellikleri',build,parse)
@@ -1372,7 +1378,8 @@ class NestingPage(BasePage):
         if entry is None:
             from .transfer_import import listed_values
             from gui_qt.material_map import load as material_map
-            listed, notes = listed_values(files, self.project, material_map(self.settings))
+            listed, notes, bends = listed_values(files, self.project, material_map(self.settings))
+            self.pending_bends = {**getattr(self,'pending_bends',{}), **bends}
             if listed:
                 notes.insert(0, f'{len(listed)} dosyanın kalınlık, adet ve malzemesi aktarım listesinden (GOKWORKS-aktarim.json) alındı.')
             detail = ' '.join(filter(None, (detail, *notes)))
@@ -1689,7 +1696,9 @@ class NestingPage(BasePage):
             return self.set_status(str(error),True)
         self.update_buttons()
         count = sum(quantity for _,quantity in plan.consumed)
-        self.set_status(f'Kesim stoğa işlendi · {count} levha kullanıldı · {len(selected)} artık sac eklendi.')
+        self.set_status(f'Kesim stoğa işlendi · {count} levha kullanıldı · {len(selected)} artık sac eklendi.'
+                        +(' '+self.stock_library.ledger_error if self.stock_library.ledger_error else ''),
+                        bool(self.stock_library.ledger_error))
 
     def save_project(self):
         if not self.can_start(): return
@@ -1737,6 +1746,9 @@ class NestingPage(BasePage):
                         self.project.parts = [p for p in self.project.parts if p.id not in old_ids]
                         # File-name counts are demand counts; sets and spares apply to them.
                         value['parts'] = [self.project.ordered(p,p.quantity) for p in value['parts']]
+                        bends = getattr(self,'pending_bends',{}).get(entry['source'])
+                        if bends is not None:
+                            value['parts'] = [replace(p,bend_count=bends) for p in value['parts']]
                         self.project.parts.extend(value['parts'])
                         entry['part_ids'] = [p.id for p in value['parts']]
                         entry.pop('contour_review',None)

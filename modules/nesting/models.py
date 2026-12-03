@@ -74,6 +74,8 @@ class Part:
     source_marking: dict | None = None
     # Count before sets/spares; None when the project has none (quantity is the count).
     base_quantity: int | None = None
+    # Bends per piece (M3), from the DXF/DWG transfer list or typed; None = unknown.
+    bend_count: int | None = None
 
     @property
     def polygon(self):
@@ -160,6 +162,9 @@ class Operations:
     # Rows {material, thickness, cut_price_m, piercing_price, speed_m_min|None} (M1).
     # A part without a row uses the single prices above.
     price_table: list[dict] = field(default_factory=list)
+    # M3: TL per bend and press-brake setup TL per part type that has bends.
+    bend_price: float = 0
+    bend_setup: float = 0
 
     def price_row(self, material, thickness):
         """Row for a material name/id and thickness (mm), or None."""
@@ -238,8 +243,11 @@ class Project:
             data.pop('order')
         if not self.operations.price_table:
             data['operations'].pop('price_table')
+        for key in ('bend_price', 'bend_setup'):
+            if not getattr(self.operations, key):
+                data['operations'].pop(key)
         for part in data['parts']:
-            for key in ('marking','source_marking','base_quantity'):
+            for key in ('marking','source_marking','base_quantity','bend_count'):
                 if part[key] is None:
                     part.pop(key)
         for sheet in data['sheets']:
@@ -272,7 +280,8 @@ class Project:
     def uses_extended_schema(self):
         """Records an older GOKWORKS cannot read: saved as format version 2."""
         return (not self.order.is_default or any(p.base_quantity is not None for p in self.parts)
-                or bool(self.operations.price_table))
+                or bool(self.operations.price_table) or bool(self.operations.bend_price or self.operations.bend_setup)
+                or any(p.bend_count is not None for p in self.parts))
 
     def ordered(self, part, base):
         """Part with a new demand count under the project's sets and spares."""
@@ -320,6 +329,8 @@ class Project:
             if type(p.quantity) is not int or type(p.grain_locked) is not bool:
                 raise ValueError('Parça adedi tam sayı, hadde kilidi doğru/yanlış olmalı.')
             integer(p.quantity, 'Parça adedi')
+            if p.bend_count is not None and (type(p.bend_count) is not int or not 0 <= p.bend_count <= 10000):
+                raise ValueError(p.code + ': büküm sayısı 0–10000 arasında tam sayı olmalı.')
             if p.base_quantity is not None:
                 if type(p.base_quantity) is not int or self.order.is_default:
                     raise ValueError('Takım/yedek öncesi parça adedi geçersiz.')

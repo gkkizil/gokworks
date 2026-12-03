@@ -55,6 +55,10 @@ class FormingPanel(QWidget):
         extra_box.addWidget(label('Tablo, ölçüm, tolerans ve minimum takım limitleri JSON profilinden yüklenebilir. Tüm *_mm alanları daima mm’dir.','muted'))
         extra_box.addWidget(self.extra);form.addRow(Disclosure('Tablo / kalibrasyon / tolerans verileri',extra_host))
         files=QHBoxLayout();files.addWidget(button('Üretim profili aç…',self.open_profile));files.addWidget(button('Profili kaydet…',self.save_profile))
+        self.workshop_rows=lambda:()   # set by the page: shared workshop bend table (K1)
+        self.workshop_button=button('Atölye tablosundan doldur',self.fill_from_workshop)
+        self.workshop_button.setToolTip('Seçili mekanik kalitenin atölye ölçümlerini BD tablosu olarak yükler.')
+        files.addWidget(self.workshop_button)
         form.addRow(files)
         form.addRow(label('Malzeme seçimi mekanik özellik atamaz. Analitik yaylanma için E, akma ve pekleşme modülü açıkça girilir; ideal plastik varsayımı için pekleşme 0’dır.','muted'))
         self.error=label('','muted');outer.addWidget(self.body);outer.addWidget(self.error)
@@ -115,6 +119,22 @@ class FormingPanel(QWidget):
                 hidden={k:v for k,v in normalized.get(group,{}).items() if group+'.'+k not in self.edits and not (group=='material' and k=='grade')}
                 if hidden:extra[group]=hidden
             self.extra.setPlainText(json.dumps(extra,ensure_ascii=False,indent=2));self.error.setText('')
+
+    def fill_from_workshop(self):
+        """BD table rows of the selected grade from the workshop table; nothing when there is none."""
+        from shared.bend_table import forming_rows
+        grade=self.grade.currentText().strip()
+        rows=forming_rows(list(self.workshop_rows() or ()),grade) if grade else []
+        if not rows:
+            self.error.setText(f'Atölye tablosunda {grade or "seçili kalite"} için ölçüm yok; genel K/BD kullanılır.');return False
+        try:extra=json.loads(self.extra.toPlainText() or '{}')
+        except ValueError:extra={}
+        if not isinstance(extra,dict):extra={}
+        extra['table']=rows
+        self.enabled.setChecked(True)
+        self.boxes['method'].setCurrentIndex(self.boxes['method'].findData('bd_table'))
+        self.extra.setPlainText(json.dumps(extra,ensure_ascii=False,indent=2))
+        self.error.setText(f'Atölye tablosundan {len(rows)} BD satırı yüklendi.');self.changed.emit();return True
 
     def open_profile(self):
         path,_=QFileDialog.getOpenFileName(self,'Üretim profilini aç','','JSON (*.json)')

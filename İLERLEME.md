@@ -8,6 +8,24 @@ Test ortamı: Windows, `../gokworks/.venv`, `QT_QPA_PLATFORM=offscreen`,
 `pytest --timeout=120`. Bilinen ortam hatası:
 `test_native_windows_navigation_preserves_the_main_window_handle` (eski kodda da düşer).
 
+## Özet (3 Aralık 2026)
+
+- **Biten maddeler (18/18):** S1, M1, M2, S4, K2, K3, A2 · S3, S2, D1, B1 · K1, M3,
+  T1, T2, B2, K4, P1. Aşama 1 ve 2 main'e birleşti (PR #156'ya kadar); Aşama 3
+  `agent/claude` dalında, otomatik birleştirme bekliyor.
+- **Yeni bağımlılık:** pypdf 7.2.0 (BSD-3-Clause), P1 için kullanıcı onayıyla eklendi.
+- **Kullanıcı onayı bekleyen varsayılanlar:** yedek iki alan ve yukarı
+  yuvarlama (S1); fiyat tablosu satırı ve tek fiyata düşüş (M1); katalog adları,
+  eş adlar ve Rm aralıkları, Rm üst sınırı (S3, K2); aktarım listesi adı ve yeri
+  (S2); DFM-BUK sınırları (D1); parça no şablonu ve satınalma ayrımı (B2).
+- **SOLIDWORKS'te denenmesi gerekenler:** B1 (Toolbox, IsWeldment, özel
+  özellikler), M3 (UiBend sayısı = gerçek büküm sayısı), B2 (yeni dosyalara
+  "Parça No" yazımı), S2 (gerçek montaj aktarımında liste ve Nesting'e gönder),
+  T2 (ANGLE1/ANGLE2 ile çevirme kuralı), S4/D1 (SOLIDWORKS büküm katman adı).
+- **Risk notları:** T1 stok veritabanını şema 2'ye yükseltir (eski sürüm açamaz);
+  Nesting/Profil kesim proje dosyaları takım/yedek veya fiyat tablosu
+  kullanılınca sürüm 2 yazılır (kullanılmıyorsa sürüm 1 kalır).
+
 ## S1 · Takım ve yedek adedi — bitti
 - Dal / PR: `agent/claude`
 - Plan: ortak hesap `shared/order_quantity.py` (`OrderQuantity`):
@@ -201,3 +219,109 @@ Test ortamı: Windows, `../gokworks/.venv`, `QT_QPA_PLATFORM=offscreen`,
   profil ve talaşlı parça içeren bir montajda tür/kanıt, özel özellik ve
   malzeme sütunları kontrol edilmeli; `ToolboxPartType` ve `IsWeldment`
   erişimleri canlı denenmedi.
+
+## K1 · Atölye büküm tablosu — bitti
+- Dal / PR: `agent/claude`
+- Değişen dosyalar: yeni `shared/bend_table.py` (malzeme × kalınlık × V × R →
+  iç R, K, BD, yaylanma, ölçen, tarih; ayarlarda `workshop_bend_table`),
+  `modules/k_factor/ui.py` (Hesap yardımında "Malzeme kalitesi", "Ölçülen
+  yaylanma", "Ölçen"; BA ölçümüyle kalibre edilen kupon "Atölye tablosuna yaz"
+  ile kaydedilir; Tablo yönteminde eşleşen satır genel bandın önüne geçer),
+  yeni `modules/press_brake/workshop.py` + `ui.py`/`report.py` (takım verisi ve
+  operatör PDF'inde atölye satırı), `modules/sheet_unfolding/forming.py` + `ui.py`
+  ("Atölye tablosundan doldur" → BD tablosu, `core/unfolding/forming` doğrular).
+- Tablo satırı yoksa her çıktı "Atölye tablosunda … ölçüm yok; genel bant
+  kullanıldı" yazar.
+- Testler: `tests/test_workshop_bend_table.py` 4.
+- Canlı SolidWorks doğrulaması: gerekmez; atölyede bir kupon ölçümüyle
+  tablo → abkant → açınım zinciri denenmeli.
+
+## M3 · Büküm maliyeti — bitti (canlı SolidWorks doğrulaması gerekli)
+- Dal / PR: `agent/claude`
+- Değişen dosyalar: `modules/dxf_dwg/sheetmetal.py` (`bend_count`: gövdenin
+  Flat-Pattern'i altındaki UiBend sayısı; okunamazsa bilinmiyor), `exporter.py`
+  ve `shared/transfer_list.py` (aktarım listesinde `bend_count`),
+  `modules/nesting/models.py` (`Part.bend_count`, `Operations.bend_price`,
+  `bend_setup`), `accounting.py` (büküm başı fiyat × adet + bükümlü parça türü
+  başına bir abkant kurulumu; M2 parça fiyatına dahil), `report.py`,
+  `pdf_report.py`, `transfer_import.py`, `ui.py` (maliyet formunda "Büküm ·
+  TL/büküm", "Abkant kurulumu · TL/parça türü"; parça özelliklerinde büküm sayısı).
+- Not: Abkant modülünün `press_brake/solidworks.py` okuyucusu tam parça
+  geometrisi ister ve DXF taramasının içinde çalıştırılmadı; DXF taraması aynı
+  UiBend kaynağını (Flat-Pattern alt özellikleri) doğrudan sayar.
+- Büküm sayısı bilinmeyen parçaya büküm bedeli eklenmez ve raporda adıyla yazılır.
+- Testler: `modules/nesting/tests/test_bend_cost.py` 4.
+- Canlı SolidWorks doğrulaması gerekli: kenar flanş, taban flanş ve çizimden
+  büküm içeren parçalarda UiBend sayısının gerçek büküm sayısına eşit olduğu denenmeli.
+
+## T1 · Sac stok defteri — bitti
+- Dal / PR: `agent/claude`
+- Değişen dosyalar: `modules/profile_cutting/inventory/db.py` (şema 2: `sheets`
+  tablosu), `repository.py` (`sheet` durumu, `insert_sheet`), yeni
+  `modules/nesting/sheet_ledger.py`, `modules/nesting/stock_library.py`
+  (kaydetme ve kesim onayı veritabanına da yazılır), `ui.py`.
+- Davranış: Nesting sac kütüphanesi ayarlarda kalır (sayfa eskisi gibi okur);
+  her değişiklik ve onaylanan kesim, profil stoğuyla aynı `profile_stock.db`
+  içinde levha/artık satırı ve defter hareketi olarak tutulur. Ayarlardaki
+  kütüphane ilk açılışta bir kez taşınır; ayar anahtarı değiştirilmez.
+  Deftere yazılamazsa ayar kaydı yine yapılır ve hata durum satırında yazar.
+- Risk: veritabanı şeması 1 → 2 yükseltilir; eski bir GOKWORKS sürümü bu
+  dosyayı "daha yeni sürüm" diye açmaz (mevcut sürüm denetimi).
+- Testler: `modules/nesting/tests/test_sheet_ledger.py` 5; profil kesim takımı geçti.
+- Canlı SolidWorks doğrulaması: gerekmez.
+
+## T2 · Gönye eşleştirme — bitti
+- Dal / PR: `agent/claude`
+- Değişen dosyalar: yeni `modules/profile_cutting/miter.py`, `optimizer.py`
+  (`Cut.flip`, `Cut.saving`; çubuk içinde tamamlayıcı açılı uçlar yan yana,
+  ikinci parça çevrilir; `validate_plan` kazancı yeniden hesaplar), `cutmap.py`
+  (↻ ve "ÇEVİR"), `printing.py` (föyde "Çevir"), `reports.py` (Çevir, Gönye kazancı mm).
+- Kural: kazanç = profil derinliği × tan(açı), 0,01 mm'ye yuvarlanır. Derinlik
+  yalnız kare (A×A×t) ve yuvarlak (ØD×t) kesitlerde bilinir; diğer kesitlerde
+  gönye düzlemi kayıtlı olmadığından eşleştirme yapılmaz.
+- Testler: `modules/profile_cutting/tests/test_miter_pairing.py` 5.
+- Canlı SolidWorks doğrulaması: SOLIDWORKS ANGLE1/ANGLE2 işaret yönünün
+  çevirme kuralıyla uyuşması gerçek bir kaynaklı yapıda denenmeli.
+
+## B2 · Parça numaralandırma — bitti (canlı SolidWorks doğrulaması gerekli)
+- Dal / PR: `agent/claude`
+- Değişen dosyalar: yeni `modules/naming/part_numbers.py`, `exporter.py`
+  (`Rules.template`, `Rules.project`; Pack and Go sonrası isteğe bağlı
+  "Parça No" yazımı), `ui.py` ("Parça no şablonu" yöntemi, proje kodu,
+  "Parça No özelliğine yaz").
+- Kural: `{proje}-{montaj:02}-{sira:03}`; montaj 0 = ana montaj, alt
+  montajlar BOM sırasıyla; birden çok yerde geçen parça ilk konumunu alır;
+  Toolbox/SOLIDWORKS Data klasöründeki satınalma parçaları atlanır —
+  **varsayılan, kullanıcı onayı bekliyor**.
+- "Parça No" yalnız yeni paketteki dosyalara yazılır; kaynak dosyalar açılmaz.
+- Testler: `modules/naming/tests/test_part_numbers.py` 5. İsimlendirme
+  takımında tek düşen test sembolik bağlantı izni isteyen ortam testidir.
+- Canlı SolidWorks doğrulaması gerekli: OpenDoc6/Add3/Save3 ile yeni dosyalara
+  yazım ve Pack and Go sonrası referansların korunması denenmeli.
+
+## P1 · Resim seti PDF'i — bitti
+- Dal / PR: `agent/claude`
+- Değişen dosyalar: yeni `modules/bom/drawing_set.py`, `modules/bom/ui.py`
+  ("Resim seti PDF…"), `requirements.txt` (pypdf==7.2.0, kullanıcı onayıyla),
+  `packaging/licenses/pypdf-LICENSE.txt`, `README.md` (BOM bölümü ve lisans
+  tablosu), `docs/THIRD_PARTY_NOTICES.md`.
+- Davranış: PDF aktarımı klasöründeki `<resim adı>.pdf` dosyaları, aynı adlı
+  parça/montajla eşlenip ürün ağacı sırasıyla birleştirilir (ana montaj önce;
+  birden çok yerde geçen parça ilk konumunda bir kez). İlk sayfa içindekiler
+  kapağıdır; PDF'i olmayan konum "PDF yok" yazar; her resim yer imi alır.
+  Dosya geçici adla yazılıp tamamlanınca yerine taşınır.
+- Testler: `modules/bom/tests/test_drawing_set.py` 4; BOM takımı 71 geçti;
+  paketleme ve sürüm testleri geçti.
+- Canlı SolidWorks doğrulaması: gerekmez; gerçek bir PDF aktarımı klasörüyle denenmeli.
+
+## K4 · Büküm sırası önerisi — bitti
+- Dal / PR: `agent/claude`
+- Değişen dosyalar: yeni `modules/press_brake/sequence.py`, `ui.py` ("Sıra öner").
+- Yöntem: 7 büküme kadar bütün sıralar (üstünde mevcut sıra ve tek taşımalar)
+  takım değişimi, çevirme ve "dış flanşlar bükülmeden iç büküm" cezasıyla
+  sıralanır; en iyi 3 aday "Hareketi kontrol et" ile aynı OCCT katı kontrolünden
+  geçer; ilk çarpışmasız aday uygulanır. Öneridir; kartlar sürüklenerek veya
+  ok tuşlarıyla elle değiştirilebilir.
+- Testler: `modules/press_brake/tests/test_sequence.py` 3; abkant takımı 231 geçti.
+- Canlı SolidWorks doğrulaması: gerekmez; gerçek parçada önerinin atölye
+  pratiğiyle uyumu kontrol edilmeli.

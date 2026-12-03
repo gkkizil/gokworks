@@ -67,10 +67,13 @@ class CutMap(QWidget):
         if Decimal(plan.trim):
             result.append((QRectF(LEFT, top, float(plan.trim)*scale, height), 'trim', '', f'Uç düzeltme {mm(plan.trim)} mm'))
         for n, cut in enumerate(g['cuts'], 1):
+            shared = Decimal(getattr(cut, 'saving', '') or 0)
+            if shared: x -= float(shared)*scale     # the shared miter overlaps the previous piece
             w = float(Decimal(cut.length)+Decimal(cut.allowance))*scale
             extra = f' + ilave {mm(cut.allowance)} mm' if Decimal(cut.allowance) else ''
-            result.append((QRectF(x, top, w, height), 'part' if n % 2 else 'part2', f'{mm(cut.length)}',
-                           f'{n}. parça · {mm(cut.length)} mm{extra}' + (f' · {cut.label}' if cut.label else '')))
+            turned = f' · ÇEVİR (ortak gönye, {mm(shared)} mm kazanç)' if getattr(cut, 'flip', False) else ''
+            result.append((QRectF(x, top, w, height), 'part' if n % 2 else 'part2', ('↻ ' if turned else '')+f'{mm(cut.length)}',
+                           f'{n}. parça · {mm(cut.length)} mm{extra}' + (f' · {cut.label}' if cut.label else '') + turned))
             x += w
             k = float(plan.kerf)*scale
             if k: result.append((QRectF(x, top, max(k, 1.0), height), 'kerf', '', f'Testere payı {mm(plan.kerf)} mm'))

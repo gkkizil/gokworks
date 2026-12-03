@@ -92,6 +92,8 @@ class Rules:
     numbered: bool = False
     start: int = 1
     digits: int = 3
+    template: str = ''          # B2: BOM-position part number, e.g. {proje}-{montaj:02}-{sira:03}
+    project: str = ''
 
 
 @dataclass(frozen=True)
@@ -532,9 +534,16 @@ def plan_names(snapshot, destination, rules=Rules(), overrides=None, *, allow_co
     # Sorting names does not reorder the eventual Pack and Go array.
     from modules.bom.exporter import name_key
     ordered = sorted(models, key=lambda doc: (name_key(PureWindowsPath(doc.path).stem), path_key(doc.path)))
+    numbers = {}
+    if rules.template:
+        from .part_numbers import numbers as part_numbers
+        numbers = part_numbers(snapshot, rules.template, rules.project)
     for index, doc in enumerate(ordered, rules.start):
         file = PureWindowsPath(doc.path)
         stem = str(index).zfill(rules.digits) if rules.numbered else file.stem.replace(rules.find, rules.replacement) if rules.find else file.stem
+        if rules.template:
+            # Purchased parts and the top assembly keep their names; prefix/suffix still apply.
+            stem = numbers.get(path_key(doc.path), file.stem)
         names[path_key(doc.path)] = valid_stem(overrides.get(path_key(doc.path), rules.prefix+stem+rules.suffix))
         paired.setdefault(path_key(str(file.with_suffix(''))), []).append((path_key(doc.path), names[path_key(doc.path)]))
     next_number = rules.start+len(ordered)
@@ -666,7 +675,7 @@ def _save_package(app, snapshot, entries, destination, stop, progress, fresh, ex
 
 
 def worker(events, stop, *, operation='scan', snapshot=None, entries=(), destination=None,
-           source_path=None, require_assembly=False):
+           source_path=None, require_assembly=False, part_numbers=None):
     initialized = False
     try:
         _check(stop)
@@ -681,6 +690,10 @@ def worker(events, stop, *, operation='scan', snapshot=None, entries=(), destina
                            source_path=source_path, require_assembly=require_assembly))
         elif operation == 'save':
             outcome = dict(state='saved', report=execute(app, snapshot, entries, destination, stop, phase))
+            if part_numbers:
+                from .part_numbers import stamp
+                phase('Parça No özelliği yeni dosyalara yazılıyor…')
+                outcome['stamped'], outcome['stamp_errors'] = stamp(app, entries, part_numbers, stop=stop)
         else:
             raise ValueError('Bilinmeyen isimlendirme işlemi.')
     except Cancelled:

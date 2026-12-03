@@ -95,9 +95,11 @@ def cutting_sheet(plan, path, *, project='', inventory=None, keep_from=Decimal('
             painter.drawRect(QRectF(bar_left, top, bar_width, tall))
             x = bar_left + float(plan.trim)*scale
             for index, cut in enumerate(first.cuts, 1):
+                if getattr(cut, 'saving', ''): x -= float(Decimal(cut.saving))*scale   # shared miter cut
                 piece = float(Decimal(cut.length)+Decimal(cut.allowance))*scale
                 painter.setBrush(QBrush(QColor('#FFFFFF'))); painter.drawRect(QRectF(x, top, piece, tall))
-                for text, points in ((f'{index}: {mm(cut.length)}', 8), (mm(cut.length), 8), (mm(cut.length), 6.5)):
+                turned = 'Çevir ' if getattr(cut, 'flip', False) else ''
+                for text, points in ((f'{index}: {turned}{mm(cut.length)}', 8), (turned+mm(cut.length), 8), (mm(cut.length), 6.5)):
                     painter.setFont(_font(points))
                     if painter.fontMetrics().horizontalAdvance(text) + 1.5*dpmm <= piece:
                         painter.drawText(QRectF(x, top, piece, tall), Qt.AlignCenter, text); break

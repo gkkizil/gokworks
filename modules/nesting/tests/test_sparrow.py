@@ -136,11 +136,13 @@ def test_old_nfp_hashes_and_sparrow_project_results_round_trip(tmp_path):
     p=project(); p.options.engine='GOKWORKS NFP'
     legacy=asdict(p); legacy['options'].pop('engine')
     legacy.pop('order')                       # sets/spares and price rows (version 2) are absent in old files
-    legacy['operations'].pop('price_table')
+    for key in ('price_table', 'bend_price', 'bend_setup'):
+        legacy['operations'].pop(key)
     for part in legacy['parts']:
         part.pop('marking')
         part.pop('source_marking')
         part.pop('base_quantity')
+        part.pop('bend_count')
     for sheet in legacy['sheets']:
         sheet.pop('geometry')
         sheet.pop('geometry_error')

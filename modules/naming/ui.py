@@ -95,7 +95,7 @@ class NamingPage(BasePage):
         rules_layout.setContentsMargins(0, 0, 0, 0)
         rules_layout.setSpacing(8)
         self.rules_form = ValueForm(self.settings, 'naming_')
-        self.rules_form.combo('mode', 'Yöntem', ('Ön / son ek', 'Numaralı'), 'Ön / son ek')
+        self.rules_form.combo('mode', 'Yöntem', ('Ön / son ek', 'Numaralı', 'Parça no şablonu'), 'Ön / son ek')
         self.rules_form.stack_fields()
         rules_layout.addWidget(self.rules_form)
         paired = QVBoxLayout(); paired.setSpacing(8)
@@ -112,7 +112,14 @@ class NamingPage(BasePage):
         self.replacement_form=ValueForm(self.settings,'naming_')
         self.replacement_form.text('find','Bul'); self.replacement_form.text('replacement','Yerine yaz')
         self.replacement_form.stack_fields(); rules_layout.addWidget(self.replacement_form)
-        for subform in (self.destination_form, self.source_options_form, self.rules_form, self.name_left, self.name_right,self.replacement_form):
+        from .part_numbers import DEFAULT_TEMPLATE
+        self.number_form=ValueForm(self.settings,'naming_')
+        self.number_form.text('template','Parça no şablonu',DEFAULT_TEMPLATE).setToolTip(
+            '{proje} proje kodu, {montaj} montaj konumu (0 ana montaj), {sira} montaj içindeki sıra. Satınalma/Toolbox parçaları atlanır.')
+        self.number_form.text('project','Proje kodu','')
+        self.number_form.check('write_number','Parça No özelliğine yaz (yalnız yeni dosyalar)',False)
+        self.number_form.stack_fields(); rules_layout.addWidget(self.number_form)
+        for subform in (self.destination_form, self.source_options_form, self.rules_form, self.name_left, self.name_right,self.replacement_form,self.number_form):
             self.form.fields.update(subform.fields)
             subform.changed.connect(self.form.changed)
         self.rules_options = Disclosure('İsimlendirme kuralları', rules, expanded=True)
@@ -183,6 +190,7 @@ class NamingPage(BasePage):
         numbered = self.form.value('mode') == 'Numaralı'
         self.name_left.show_field('start', numbered)
         self.name_right.show_field('digits', numbered)
+        self.number_form.setVisible(self.form.value('mode') == 'Parça no şablonu')
         self.rules_options.toggle.setText('Kurallar · ' + self.form.value('mode'))
 
     def form_changed(self, key):
@@ -296,7 +304,8 @@ class NamingPage(BasePage):
                     new_name=PureWindowsPath(doc.path).name, kind=doc.kind, status='pending'))
             rules = engine.Rules(prefix=values['prefix'], suffix=values['suffix'], find=values['find'],
                 replacement=values['replacement'], numbered=values['mode'] == 'Numaralı',
-                start=int(values['start']), digits=int(values['digits']))
+                start=int(values['start']), digits=int(values['digits']),
+                template=values.get('template', '') if values['mode'] == 'Parça no şablonu' else '', project=values.get('project', ''))
             entries = engine.plan_names(snapshot, values['destination'], rules, overrides, allow_collisions=True)
             targets = [engine.path_key(item.destination) for item in entries]
             duplicates = {key for key, count in Counter(targets).items() if count > 1}
@@ -356,8 +365,15 @@ class NamingPage(BasePage):
         if not self.valid_plan:
             return self.set_status(self.last_error or 'Önce geçerli bir isimlendirme planı oluşturun.', True)
         snapshot, entries, destination = self.snapshot, self.entries, self.destination.text()
+        extra = {}
+        if self.form.value('mode') == 'Parça no şablonu' and self.form.value('write_number'):
+            from .part_numbers import numbers
+            try:
+                extra['part_numbers'] = numbers(snapshot, self.form.value('template'), self.form.value('project'))
+            except ValueError as error:
+                return self.set_status(str(error), True)
         self.jobs.start(self, lambda sink, stop: run_pack_and_go(sink, stop, operation='save',
-                        snapshot=snapshot, entries=entries, destination=destination))
+                        snapshot=snapshot, entries=entries, destination=destination, **extra))
         self.set_status('Yeni montaj paketi oluşturuluyor…')
 
     def handle_events(self, events):
@@ -395,7 +411,12 @@ class NamingPage(BasePage):
                 elif value['state'] == 'saved':
                     self.valid_plan = False
                     self.last_report = value.get('report')
-                    self.set_status('Paket oluşturuldu; yeni dosyaların referansları doğrulandı. Rapor: ' + str(self.last_report or self.destination.text()))
+                    stamped = ''
+                    if 'stamped' in value:
+                        errors = value.get('stamp_errors') or []
+                        stamped = f" Parça No: {value['stamped']} dosyaya yazıldı" + (f", {len(errors)} hata: " + '; '.join(errors[:3]) if errors else '') + '.'
+                    self.set_status('Paket oluşturuldu; yeni dosyaların referansları doğrulandı. Rapor: ' + str(self.last_report or self.destination.text()) + stamped,
+                                    bool(value.get('stamp_errors')))
                 elif value['state'] == 'cancelled':
                     self.plan_message.setText('İşlem durduruldu. Dosyaları yeniden okuyabilirsiniz.')
                     self.set_status('İşlem durduruldu.')

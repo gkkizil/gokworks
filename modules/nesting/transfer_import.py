@@ -26,13 +26,13 @@ def list_folder(path):
 
 
 def listed_values(files, project, mapping=None):
-    """({file: import overrides}, [warnings]) for files described by a transfer list."""
+    """({file: import overrides}, [warnings], {file: bends per piece}) from transfer lists."""
     groups = {}
     for file in files:
         folder = list_folder(file)
         if folder is not None:
             groups.setdefault(folder, []).append(file)
-    values, warnings = {}, []
+    values, warnings, bends = {}, [], {}
     for folder, members in groups.items():
         try:
             found, notes = lookup(folder, members)
@@ -47,4 +47,6 @@ def listed_values(files, project, mapping=None):
             elif entry['material']:
                 warnings.append(f"{Path(file).name}: malzeme '{entry['material']}' Nesting projesinde yok; varsayılan malzeme kullanılır.")
             values[str(file)] = options
-    return values, warnings
+            if entry.get('bend_count') is not None:
+                bends[str(file)] = entry['bend_count']
+    return values, warnings, bends

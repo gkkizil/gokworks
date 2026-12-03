@@ -65,7 +65,7 @@ def report_html(project, result, totals):
     text.append(_metrics([(title, f'{totals[key]:.2f}') for title, key in [
         ('Malzeme maliyeti TL', 'material_cost'), ('Net malzeme karşılığı TL', 'net_material_value'),
         ('Fire malzeme karşılığı TL', 'waste_material_value'), ('Kesim TL', 'cut_cost'),
-        ('Piercing TL', 'piercing_cost'), ('Hazırlık TL', 'setup'), ('Sabit gider TL', 'fixed'),
+        ('Piercing TL', 'piercing_cost'), ('Büküm TL', 'bend_cost'), ('Hazırlık TL', 'setup'), ('Sabit gider TL', 'fixed'),
         ('Kâr TL', 'profit'), ('KDV TL', 'vat')]]))
     text.append(f'<p class="total">Genel toplam TL: {totals["total"]:.2f}</p>')
     if any(r['source'] == 'tablo' for r in totals['price_rows']):
@@ -90,6 +90,7 @@ def report_html(project, result, totals):
             ('Tek parça kg', f"{p['weight']:.3f}"), ('Toplam kg', f"{p['total_weight']:.3f}"),
             ('Net alan mm² / adet', f"{p['area']:.0f}"), ('Dağıtılmış malzeme TL', f"{p['allocation']:.2f}"),
             ('Kesim TL', f"{p['cut_cost']:.2f}"), ('Delme TL', f"{p['piercing_cost']:.2f}"),
+            ('Büküm TL' + (f" · {p['bend_count']} büküm" if p.get('bend_count') is not None else ''), f"{p['bend_cost']:.2f}"),
             ('Hazırlık ve sabit gider payı TL', f"{p['setup_share']:.2f}"), ('Kâr + KDV TL', f"{p['profit_share']+p['vat_share']:.2f}"),
             ('Toplam TL', f"{p['total']:.2f}"), ('Birim fiyat TL', f"{p['unit_price']:.2f}")]))
         text.append(f'<p><b>Levhalar:</b> {_text(p["sheets"])}</p>')

@@ -34,6 +34,9 @@ class PressBrakePage(BasePage):
         self.library_path = Path(QStandardPaths.writableLocation(QStandardPaths.AppDataLocation))/'press-brake-tools-v1.json'
         self.library = ()
         self.check_button = self.action('Hareketi kontrol et', self.calculate, primary=True)
+        self.suggest_button = self.action('Sıra öner', self.suggest_order)
+        self.suggest_button.setToolTip('Takım değişimi, çevirme ve iç-dış büküm sırasına göre adayları sıralar; en iyi 3 adayı '
+                                       'tam katı hareket kontrolünden geçirir. Öneridir; sırayı sonra elle değiştirebilirsiniz.')
         self.pdf_button = self.action('Büküm föyü PDF', self.pdf_dialog)
         self.video_button = self.action('Video MP4', self.video_dialog)
         self.video_button.setToolTip('Kontrol edilen hareketi, sahnedeki bakış açısıyla MP4 video olarak kaydeder (oynatma hızı kare hızıdır).')
@@ -245,6 +248,7 @@ class PressBrakePage(BasePage):
     def refresh_actions(self):
         ready = self.plan is not None and not self.busy
         self.check_button.setEnabled(ready); self.pdf_button.setEnabled(ready and self.result is not None)
+        self.suggest_button.setEnabled(ready and len(self.plan.steps) > 1)
         self.video_button.setEnabled(ready and bool(self.result and self.result.frames) and self.video_writer is None)
         for control in (self.play, self.slider, self.previous, self.next):
             control.setEnabled(ready and bool(self.result and self.result.frames))
@@ -377,6 +381,7 @@ class PressBrakePage(BasePage):
         self.tool_info.setText(f'{punch.code}: {punch.maker}\n{die.code}: {die.maker}\nHat yükü: '+(' / '.join(f'{t.line_load} {t.line_load_unit}' if t.line_load is not None else 'bilinmiyor' for t in (punch, die)))
                                +'\n'+describe_tonnage(tonnage)+(f'\nRm {tonnage.rm:g} MPa · {tonnage.rm_source}' if tonnage else '')
                                +'\n'+describe_springback(self.springback(step))
+                               +'\n'+self.workshop_note(step)
                                +'\nProses iç R tahmini: bilinmiyor')
         self.loading = False; self.show_details(index)
         self.refresh_tool_buttons()
@@ -610,6 +615,28 @@ class PressBrakePage(BasePage):
             sink.put(('press_result', (token, result)))
         self.start(operation)
 
+    def suggest_order(self):
+        """K4: screen every order cheaply, check the best three with solids, apply the best as a suggestion."""
+        if not self.plan or len(self.plan.steps) < 2:
+            return
+        plan, token = self.plan, self.generation
+        self.set_status('Büküm sırası adayları sıralanıyor; en iyi 3 aday katı kontrolünden geçecek…')
+        def operation(sink, stop):
+            from .sequence import suggest
+            best, checked = suggest(plan, stop, lambda i, n: sink.put(('press_progress', f'Sıra adayı {i}/{n}')))
+            sink.put(('press_suggestion', (token, best, checked)))
+        self.start(operation)
+
+    def accept_suggestion(self, token, best, checked):
+        from .sequence import describe
+        if token != self.generation or not self.plan:
+            return
+        by_bend = {step.bend: step for step in self.plan.steps}
+        if set(best.order) != set(by_bend):
+            return
+        self.apply_order([by_bend[bend] for bend in best.order], 0)
+        self.set_status(describe(best, checked), best.status == 'collision')
+
     def accept_result(self, token, result):
         if token != self.generation or not self.plan or result.revision != self.plan.revision:
             return
@@ -794,10 +821,13 @@ class PressBrakePage(BasePage):
     def export_pdf(self, path, overwrite=False):
         if not self.plan or not self.result:
             return
+        from shared.bend_table import load as workshop_rows
         plan, result, rm, material = self.plan, self.result, self.rm_override, self.springback_material
+        rows = tuple(workshop_rows(self.settings))
         def operation(sink, stop):
             from .report import export_pdf
-            output = export_pdf(plan, result, path, overwrite=overwrite, stop=stop, rm_override=rm, springback_material=material)
+            output = export_pdf(plan, result, path, overwrite=overwrite, stop=stop, rm_override=rm, springback_material=material,
+                                workshop_rows=rows)
             sink.put(('press_pdf', str(output)))
         self.start(operation)
 
@@ -807,6 +837,10 @@ class PressBrakePage(BasePage):
             return step_tonnage(self.plan, step, self.rm_override)
         except (ValueError, StopIteration):
             return None
+
+    def workshop_note(self, step):
+        from .workshop import step_row, describe
+        return describe(step_row(self.plan, step, self.settings), self.plan.part)
 
     def springback(self, step):
         from .springback import step_springback
@@ -917,6 +951,8 @@ class PressBrakePage(BasePage):
                 self.accept_plan(*value)
             elif kind == 'press_result':
                 self.accept_result(*value)
+            elif kind == 'press_suggestion':
+                self.accept_suggestion(*value)
             elif kind == 'press_progress':
                 self.set_status(value+' · katı kontrolü sürüyor')
             elif kind == 'press_preview':

@@ -51,10 +51,14 @@ def _entry(raw):
     digest = raw.get('sha256')
     if not isinstance(digest, str) or len(digest) != 64 or any(c not in '0123456789abcdef' for c in digest):
         raise ValueError('Aktarım listesinde SHA-256 geçersiz.')
+    bends = raw.get('bend_count')
+    if bends is not None and (type(bends) is not int or not 0 <= bends <= 10000):
+        raise ValueError('Aktarım listesinde büküm sayısı geçersiz.')
     assembly = raw.get('assembly_quantity', quantity)
     if type(assembly) is not int or assembly < 0:
         raise ValueError('Aktarım listesinde montaj adedi geçersiz.')
-    return dict(entry, thickness_mm=float(thickness), quantity=quantity, assembly_quantity=assembly, sha256=digest)
+    return dict(entry, thickness_mm=float(thickness), quantity=quantity, assembly_quantity=assembly, sha256=digest,
+                bend_count=bends)
 
 
 def read(folder):
