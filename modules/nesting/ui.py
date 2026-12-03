@@ -21,6 +21,7 @@ from modules.nesting.materials import new_project, SIZES
 from modules.nesting.models import Marking, Material, Sheet, Options, Operations, uid, number, integer
 from modules.nesting.geometry import polygons
 from modules.nesting.accounting import mass, calculate
+from shared.order_quantity import OrderQuantity
 from .manual_ui import ManualLayout
 from .sketch_ui import SketchPage
 from .workspace_models import PartTreeModel, PartTree, PartQuantityDelegate, SheetTreeModel, configure_sheet_tree
@@ -145,7 +146,7 @@ class NestingPage(BasePage):
         part_tools.addWidget(self.search,1); left_layout.addLayout(part_tools)
         self.part_model = NestingTableModel([Column('Parça','display_code'),Column('Adet','quantity'),
             Column('t · mm','thickness',lambda v:fmt(v,2)),Column('Malzeme','material'),
-            Column('Durum','status',lambda s:IMPORT_LABELS.get(s,s))])
+            Column('Durum','status',lambda s:IMPORT_LABELS.get(s,s)),Column('Toplam','total')])
         self.part_proxy = FilterProxy(self); self.part_proxy.setSourceModel(self.part_model)
         from .thumbnails import PartThumbnails
         self.part_thumbnails=PartThumbnails()
@@ -171,6 +172,8 @@ class NestingPage(BasePage):
         # column appears when the pane is wide enough. Import status and
         # source remain in the row tooltip and the properties dock.
         self.part_table.hideColumn(4); self.part_table.hideColumn(3)
+        # Production count after sets/spares; shown only when the project uses them.
+        self.part_table.hideColumn(5)
         self.part_table.installEventFilter(self)
         self.part_table.setToolTip('Adet hücresine çift tıklayıp yazın; Enter ile uygulayın. Parça adına çift tık: diğer özellikler. Ctrl / Shift: çoklu seçim.')
         self.part_table.doubleClicked.connect(self.part_double_clicked); self.search.textChanged.connect(self.part_proxy.set_query)
@@ -180,6 +183,8 @@ class NestingPage(BasePage):
         buttons = QHBoxLayout(); buttons.setContentsMargins(8,4,8,0); buttons.setSpacing(4)
         self.edit_part_button = button('Düzenle', self.edit_part); buttons.addWidget(self.edit_part_button)
         self.remove_part_button = button('Kaldır', self.remove_part); buttons.addWidget(self.remove_part_button)
+        self.order_button = button('Takım / yedek…', self.edit_order); buttons.addWidget(self.order_button)
+        self.order_button.setToolTip('Takım adedi ve yedek: Adet sütunu montaj adedi, Toplam sütunu kesilecek adettir.')
         buttons.addStretch()
         self.import_report_button = button('…', self.show_import_report,flat=True); buttons.addWidget(self.import_report_button)
         self.import_report_button.setAccessibleName('DXF yükleme ayrıntıları'); self.import_report_button.setToolTip('DXF yükleme ayrıntıları')
@@ -206,7 +211,7 @@ class NestingPage(BasePage):
         self.browser_splitter.setStretchFactor(0,3); self.browser_splitter.setStretchFactor(1,2)
         self.browser_splitter.setSizes([350,190]); left_outer.addWidget(self.browser_splitter,1)
         self.workspace.addWidget(left)
-        self.controls.extend([self.edit_part_button,self.remove_part_button])
+        self.controls.extend([self.edit_part_button,self.remove_part_button,self.order_button])
         self.settings_dialog = QDialog(self); self.settings_dialog.setWindowTitle('Nesting · Sac ve ayarlar')
         self.settings_dialog.setWindowModality(Qt.WindowModal)
         settings_layout = QVBoxLayout(self.settings_dialog)
@@ -899,15 +904,17 @@ class NestingPage(BasePage):
         rows = []
         for p in self.project.parts:
             g = p.polygon; m = self.project.material(p.material)
-            rows.append(dict(id=p.id,code=p.code,display_code=p.code,quantity=p.quantity,thickness=p.thickness,weight=mass(g.area,p.thickness,m.density),
+            rows.append(dict(id=p.id,code=p.code,display_code=p.code,quantity=p.ordered_from,total=p.quantity,thickness=p.thickness,weight=mass(g.area,p.thickness,m.density),
                              material=m.name,status='success',source=p.source,
                              detail='Markalama etkin.' if p.has_marking else 'Kesim konturu hazır.',kind='part'))
         rows.extend(dict(id=e['id'],code=Path(e['source']).name,display_code=Path(e['source']).name+' · '+IMPORT_LABELS[e['status']],
-                         quantity=None,thickness=e['options'].get('thickness',2),weight=None,
+                         quantity=None,total=None,thickness=e['options'].get('thickness',2),weight=None,
                          material=next((m.name for m in self.project.materials if m.id == e['options'].get('material','S235JR')),'—'),
                          status=e['status'],source=e['source'],detail=e['detail'],kind='import')
                     for e in self.imports if e['status'] != 'success')
         self.part_model.replace(rows)
+        self.part_table.setColumnHidden(5,self.project.order.is_default)
+        self.order_button.setText('Takım / yedek…' if self.project.order.is_default else self.project.order.describe()+'…')
         self.part_table.expandAll()
         for key in selected_ids:
             index = self.part_tree_model.index_for_id(key)
@@ -1078,6 +1085,7 @@ class NestingPage(BasePage):
         if self.result and self.stock_library.has_cut(cut_key(self.result)):
             raise ValueError('Bu plan stoğa işlendi. Çizdiğiniz parçayı yeni bir plana ekleyin.')
         key = self.manual.key if self.manual.active else self.selected_sheet_key()
+        part = self.project.ordered(part,part.quantity)
         project = replace(self.project,parts=[*self.project.parts,part])
         project.validate(require_work=False)
         result = layout(project,self.result.placements) if self.result is not None else None
@@ -1099,18 +1107,42 @@ class NestingPage(BasePage):
     def set_part_quantity(self, part_id, value):
         if not self.can_start(): return False
         try:
-            quantity = integer(value,'Adet')
+            base = integer(value,'Adet')
             item = self.project.part(part_id)
-            if quantity == item.quantity: return True
-            if sum(p.quantity for p in self.project.parts)-item.quantity+quantity > 10000:
+            if base == item.ordered_from: return True
+            updated = self.project.ordered(item,base)
+            if sum(p.quantity for p in self.project.parts)-item.quantity+updated.quantity > 10000:
                 raise ValueError('Bir projede en fazla 10000 parça örneği desteklenir.')
         except (ValueError, StopIteration) as error:
             self.set_status(str(error) or 'Parça artık listede yok.',True)
             return False
-        self.project.parts[self.project.parts.index(item)] = replace(item,quantity=quantity)
+        self.project.parts[self.project.parts.index(item)] = updated
         self.invalidate(); self.refresh()
-        self.set_status(f'{item.code}: {quantity} adet. Güncel sonuç için Yerleştir düğmesine basın.')
+        total = '' if self.project.order.is_default else f' · toplam {updated.quantity} adet'
+        self.set_status(f'{item.code}: {base} adet{total}. Güncel sonuç için Yerleştir düğmesine basın.')
         return True
+
+    def edit_order(self, *args):
+        """Sets and spares for the whole project; part Adet values stay the demand counts."""
+        if not self.can_start(): return
+        order = self.project.order
+        def build(f):
+            f.text('sets','Takım adedi',order.sets); f.text('spare_percent','Yedek · %',order.spare_percent)
+            f.text('spare_fixed','Yedek · adet',order.spare_fixed)
+            f.form.addRow(label('Toplam adet = adet × takım + % yedek (yukarı yuvarlanır) + yedek adet. '
+                                'Parça listesindeki Adet değerleri değişmez; yerleşim toplam adetle yapılır.','muted'))
+        def parse(f):
+            value = OrderQuantity.parse(f.value('sets'),f.value('spare_percent'),f.value('spare_fixed'))
+            trial = replace(self.project,parts=list(self.project.parts)); trial.apply_order(value)
+            return trial
+        dialog = Editor(self,'Takım ve yedek adedi',build,parse); dialog.resize(440,300)
+        try:
+            if dialog.exec() != QDialog.Accepted or dialog.value.order == order: return
+            self.project.apply_order(dialog.value.order)
+        finally: dialog.deleteLater()
+        self.invalidate(); self.refresh()
+        pieces = sum(p.quantity for p in self.project.parts)
+        self.set_status(f'{self.project.order.describe()} · toplam {pieces} adet. Güncel sonuç için Yerleştir düğmesine basın.')
 
     def edit_part(self, *args):
         if not self.can_start(): return
@@ -1124,7 +1156,9 @@ class NestingPage(BasePage):
         item = self.project.part(row['id']); bounds = item.polygon.bounds
         def build(f):
             f.text('code','Parça kodu',item.code); f.text('description','Açıklama',item.description)
-            f.text('quantity','Adet',item.quantity); self.material_field(f,item.material)
+            f.text('quantity','Adet',item.ordered_from); self.material_field(f,item.material)
+            if not self.project.order.is_default:
+                f.form.addRow(label(f'Toplam: {item.quantity} adet ({self.project.order.describe()}).','muted'))
             f.text('thickness','Kalınlık · mm',item.thickness); f.check('grain_locked','Bu parçada hadde yönünü koru',item.grain_locked)
             f.form.addRow(label(f'Net ağırlık {fmt(mass(item.area,item.thickness,self.project.material(item.material).density))} kg/adet\n'
                                 f'Net alan {fmt(item.area)} mm² · X {fmt(bounds[2]-bounds[0])} × Y {fmt(bounds[3]-bounds[1])} mm\n'
@@ -1134,8 +1168,9 @@ class NestingPage(BasePage):
         def parse(f):
             code = f.value('code').strip()
             if not code: raise ValueError('Parça kodu boş olamaz.')
-            return replace(item,code=code,description=f.value('description'),quantity=integer(f.value('quantity'),'Adet'),
-                           material=self.material_value(f),thickness=number(f.value('thickness'),'Kalınlık',positive=True),grain_locked=f.value('grain_locked'))
+            return self.project.ordered(replace(item,code=code,description=f.value('description'),
+                           material=self.material_value(f),thickness=number(f.value('thickness'),'Kalınlık',positive=True),grain_locked=f.value('grain_locked')),
+                           f.value('quantity'))
         dialog = Editor(self,'Parça özellikleri',build,parse)
         try:
             if dialog.exec() == QDialog.Accepted:
@@ -1667,6 +1702,8 @@ class NestingPage(BasePage):
                     if value['parts']:
                         old_ids = set(entry.get('part_ids',[]))
                         self.project.parts = [p for p in self.project.parts if p.id not in old_ids]
+                        # File-name counts are demand counts; sets and spares apply to them.
+                        value['parts'] = [self.project.ordered(p,p.quantity) for p in value['parts']]
                         self.project.parts.extend(value['parts'])
                         entry['part_ids'] = [p.id for p in value['parts']]
                         entry.pop('contour_review',None)

@@ -804,12 +804,13 @@ def export_one_part(app, part, targets, overwrite=False, bend_lines=False,
 
 def export_parts(source_folder, output_folder, include_subfolders, overwrite_existing,
                  events, stop_event=None, formats=("dxf",), bend_lines=False,
-                 group_by_thickness=False, *, items=None, naming=()):
+                 group_by_thickness=False, *, items=None, naming=(), order=None):
     """Dosya bazında olaylar gönder; sayaçlar çıktı biçimlerini değil parçaları sayar."""
     if items is not None:
         return export_selection(items, source_folder, output_folder, formats, events, stop_event,
                                 overwrite=overwrite_existing, bend_lines=bend_lines,
-                                group_by_thickness=group_by_thickness, naming=naming, save_modified=True)
+                                group_by_thickness=group_by_thickness, naming=naming, save_modified=True,
+                                order=order)
     summary = {"state": "completed", "total": 0, "processed": 0,
                "succeeded": 0, "partial": 0, "skipped": 0, "failed": 0, "error": "", "warnings": [],
                "unexported_configurations": 0}
@@ -993,7 +994,8 @@ def _part_in_front(session, model):
 
 
 def export_selection(items, source, output, formats, events, stop=None, *, overwrite=False,
-                     bend_lines=False, group_by_thickness=False, naming=(), session_factory=None, save_modified=False):
+                     bend_lines=False, group_by_thickness=False, naming=(), session_factory=None, save_modified=False,
+                     order=None):
     """Body-specific exports; production callers explicitly enable native saves.
 
     Preserve the old callable export_parts signature for script callers. The
@@ -1015,7 +1017,10 @@ def export_selection(items, source, output, formats, events, stop=None, *, overw
         checkpoint(stop)
         if any(not item.get('exportable') or not item.get('body_ref') or not item.get('flat_ref') for item in items):
             raise ValueError('Seçimde doğrulanmamış bir sac gövdesi var; yeniden tarayın.')
-        plans = plan_destinations(items, source, output, formats, group_by_thickness, naming)
+        plans = plan_destinations(items, source, output, formats, group_by_thickness, naming, order)
+        if order is not None:
+            # Results show the assembly count and the production count side by side.
+            items = [dict(item, order_quantity=order.total(item['quantity'])) for item in items]
         events.put(('total', len(items)))
         if not items:
             summary['state'] = 'empty'

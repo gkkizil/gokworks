@@ -7,6 +7,11 @@ from pathlib import Path
 from modules.tolerance_stack.storage import atomic_write
 from modules.nesting.models import Project, Material, Part, Sheet, Options, Operations, Result, Placement, Marking, number, integer
 from modules.nesting.validation import validate_result
+from shared.order_quantity import OrderQuantity
+
+# Version 2 adds sets/spares (Project.order, Part.base_quantity). A project not
+# using them is still written as version 1, readable by older GOKWORKS builds.
+VERSIONS = (1, 2)
 
 
 def save_project(project, path, result=None, *, overwrite=False, stop=None, imports=None):
@@ -17,7 +22,8 @@ def save_project(project, path, result=None, *, overwrite=False, stop=None, impo
     result_data = asdict(result) if result else None
     if result_data is not None and result.production_id is None:
         result_data.pop('production_id')
-    payload = dict(format='GOKWORKS-NESTING', version=1, unit='mm', project=project.to_data(),
+    payload = dict(format='GOKWORKS-NESTING', version=2 if project.uses_extended_schema() else 1, unit='mm',
+                   project=project.to_data(),
                    result=result_data,
                    accounting=calculate(project, result, complete=False, stop=stop) if result else None)
     if imports is not None:
@@ -83,7 +89,7 @@ def load_project(path, *, with_imports=False):
         raise ValueError('JSON içinde sonlu olmayan sayı.')
     try:
         data = json.loads(path.read_text(encoding='utf-8'), parse_constant=invalid)
-        if data.get('format') != 'GOKWORKS-NESTING' or type(data.get('version')) is not int or data['version'] != 1 or data.get('unit') != 'mm':
+        if data.get('format') != 'GOKWORKS-NESTING' or type(data.get('version')) is not int or data['version'] not in VERSIONS or data.get('unit') != 'mm':
             raise ValueError('Nesting proje biçimi veya sürümü desteklenmiyor.')
         raw = data['project']
         options = dict(raw['options'])
@@ -96,7 +102,10 @@ def load_project(path, *, with_imports=False):
                 part['marking'] = Marking(**part['marking'])
             parts.append(Part(**part))
         project = Project(raw['name'], [Material(**m) for m in raw['materials']], parts,
-                          [Sheet(**s) for s in raw['sheets']], Options(**options), Operations(**raw['operations']))
+                          [Sheet(**s) for s in raw['sheets']], Options(**options), Operations(**raw['operations']),
+                          OrderQuantity.from_data(raw.get('order')))
+        if data['version'] == 1 and project.uses_extended_schema():
+            raise ValueError('Sürüm 1 nesting projesinde takım/yedek kaydı olamaz.')
         project.validate(require_work=False)
         result = None
         if data.get('result'):

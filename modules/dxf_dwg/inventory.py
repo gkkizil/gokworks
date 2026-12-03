@@ -55,13 +55,14 @@ def safe_name(value):
     return result
 
 
-def plan_destinations(items, source, output, formats, group_by_thickness=False, naming=()):
+def plan_destinations(items, source, output, formats, group_by_thickness=False, naming=(), order=None):
     """Keep legacy single-part names and mm/adet tokens consumed by Nesting.
 
     Multi-body stems use their full-inventory persistent-ID ordinal, never the
     position in the selected subset. Configurations remain disambiguators. A digest
     resolves sanitization and same-basename/external-path collisions even when
     overwrite is enabled. One body identity is never exported twice.
+    With an OrderQuantity the name carries the production count (sets and spares).
     """
     from .exporter import normalize_formats, named_destinations
     formats = normalize_formats(formats)
@@ -105,7 +106,8 @@ def plan_destinations(items, source, output, formats, group_by_thickness=False, 
             stem=stem[:126].rstrip(' .')+' - '+identifier[:10]
         synthetic = Path(source) / relative.parent / (stem + '.sldprt')
         targets = named_destinations(synthetic, source, output, formats, item['thickness_mm'],
-                                     item['quantity'], group_by_thickness)
+                                     order.total(item['quantity']) if order is not None else item['quantity'],
+                                     group_by_thickness)
         plans[identifier] = targets
         for target in targets:
             paths[str(target).replace('\\','/').lower()].append(identifier)

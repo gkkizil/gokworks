@@ -12,7 +12,14 @@ from PySide6.QtWidgets import (QSizePolicy, QWidget, QVBoxLayout, QHBoxLayout, Q
 from gui_qt.components import AdaptiveRow, BasePage, ValueForm, Disclosure, label, button, card, configure_view, show_details, scroll
 from gui_qt.models import TableModel, FilterProxy, Column
 from gui_qt.services import check_connection
-from .models import Project, Demand, quantity, number, transfer, reconcile, checkpoint
+from .models import Project, Demand, quantity, number, transfer, reconcile, checkpoint, ORDER_KEYS
+
+
+class _Memory(dict):
+    """Form values kept only in the project (not in the settings file)."""
+    def set(self, key, value):
+        self[key] = value
+
 from .properties import DEFAULT_MAPPING, validate_mapping, section_thickness
 from .scanner import scan, Options, Cancelled
 from .optimizer import optimize
@@ -126,7 +133,7 @@ class ProfileCuttingPage(BasePage):
         body.addLayout(tools)
         self.demand_model = ProfileTableModel((Column('Profil', 'profile'), Column('Malzeme', 'material'),
             Column('Parça boyu · mm','length',display), Column('Adet','count'), Column('İlave boy · mm','allowance',display),
-            Column('Kaynak','source')), editable=('profile','material','length','count','allowance'))
+            Column('Kaynak','source'), Column('Toplam','total')), editable=('profile','material','length','count','allowance'))
         self.demands = configure_view(QTableView()); self.demands.setModel(self.demand_model)
         self.demands.setSortingEnabled(False)
         self.demands.setAccessibleName('Kesilecek parçalar: profil, malzeme, parça boyu ve adet')
@@ -193,6 +200,17 @@ class ProfileCuttingPage(BasePage):
         self.form.fields.update(self.stock_extra.fields)
         self.stock_extra.changed.connect(self.form.changed)
         for key in ('stock_length','kerf','trim'): setattr(self.project, key, self.form.value(key))
+        stock_body.addSpacing(6); stock_body.addWidget(rule()); stock_body.addSpacing(6)
+        stock_body.addWidget(caption('Takım ve yedek'))
+        # Project values, not remembered settings: a new project starts with 1 set and no spares.
+        self.order_form = ValueForm(_Memory(), 'profile_cutting_')
+        self.order_form.text('sets', 'Takım adedi', '1').setToolTip('Listedeki Adet bu sayıyla çarpılır.')
+        self.order_form.text('spare_percent', 'Yedek · %', '0').setToolTip('Takım adedinden sonra eklenir; sonuç yukarı yuvarlanır.')
+        self.order_form.text('spare_fixed', 'Yedek · adet', '0').setToolTip('Her satıra eklenen sabit yedek adet.')
+        self.order_form.form.addRow(label('Adet sütunu talep adedidir; plan Toplam sütunundaki adetle kurulur.', 'muted'))
+        self.order_form.stack_fields(); stock_body.addWidget(self.order_form)
+        self.form.fields.update(self.order_form.fields)
+        self.order_form.changed.connect(self.form.changed)
         stock_body.addSpacing(6); stock_body.addWidget(rule()); stock_body.addSpacing(6)
         stock_body.addWidget(caption('Özet'))
         self.input_summary = label('', 'section'); stock_body.addWidget(self.input_summary)
@@ -604,8 +622,10 @@ class ProfileCuttingPage(BasePage):
 
     def update_input_summary(self):
         rows = self.project.demands
-        count = sum(r.count for r in rows)
-        length = sum((number(r.length) * r.count for r in rows), number('0'))
+        try: totals = [self.project.total(r) for r in rows]
+        except ValueError: totals = [r.count for r in rows]
+        count = sum(totals)
+        length = sum((number(r.length) * total for r, total in zip(rows, totals)), number('0'))
         groups = len({r.group for r in rows})
         self.input_summary.setText(f'{count} parça · {groups} profil grubu\nToplam parça boyu: {mm(length)} mm' if rows else '')
         stale = any(r.source_changed for r in rows)
@@ -626,10 +646,15 @@ class ProfileCuttingPage(BasePage):
 
     def options_changed(self, key):
         setattr(self.project, key, self.form.value(key)); self.invalidate()
+        if key in ORDER_KEYS: self.refresh_demands()
 
     def refresh_demands(self):
+        try: order = self.project.order
+        except ValueError: order = None
         self.demand_model.replace([dict(asdict(row), source=(row.source_changed+' '+row.source if row.source_changed else row.source),
+                                       total='—' if order is None else order.total(row.count),
                                        status='error' if row.source_changed else '') for row in self.project.demands])
+        self.demands.setColumnHidden(6, order is not None and order.is_default)
         stale = sum(bool(row.source_changed) for row in self.project.demands)
         self.demand_summary.setText(f'{len(self.project.demands)} satır · {sum(row.count for row in self.project.demands)} parça'
             + (f' · {stale} değişmiş kaynak: güncel satırları yeniden aktarın.' if stale else ''))
@@ -659,7 +684,7 @@ class ProfileCuttingPage(BasePage):
     def _load_example(self):
         self.project = Project([Demand('example-1','40×40×2','S235JR','1200',4,thickness='2'),
                                 Demand('example-2','40×40×2','S235JR','800',6,thickness='2')])
-        for key in ('stock_length','kerf','trim'): self.form.set_value(key,getattr(self.project,key))
+        for key in ('stock_length','kerf','trim',*ORDER_KEYS): self.form.set_value(key,getattr(self.project,key))
         self.scan_result = None; self.scan_current = False; self._ready_rows = 0; self.last_path = None
         self.scan_model.replace([]); self.scan_summary.setText('Henüz tarama yapılmadı.')
         self.source_label.setText('Açık modeli okuyun veya bir SLDPRT / SLDASM dosyası seçin.')
@@ -845,7 +870,7 @@ class ProfileCuttingPage(BasePage):
             elif kind == 'profile_project':
                 project, result = value
                 self.project = project
-                for key in ('stock_length','kerf','trim'): self.form.set_value(key,getattr(project,key))
+                for key in ('stock_length','kerf','trim',*ORDER_KEYS): self.form.set_value(key,getattr(project,key))
                 self.scan_result = result; self.scan_current = False
                 self.last_path = result.source if result is not None else None
                 self.scan_model.replace([]); self.refresh_scan_table()

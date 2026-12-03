@@ -151,7 +151,7 @@ def optimize(project, *, seconds=2, stop=None, stock_items=(), purchase_lengths=
     stock, kerf, trim = (number(project.stock_length), number(project.kerf), number(project.trim))
     capacity = stock - 2*trim
     groups = {}
-    count = sum(quantity(d.count) for d in project.demands)
+    count = sum(project.total(d) for d in project.demands)
     if count > 20000: raise ValueError('Bir planda en fazla 20000 profil desteklenir.')
     from .stock import for_group, group_key
     def buys(group):
@@ -163,7 +163,7 @@ def optimize(project, *, seconds=2, stop=None, stock_items=(), purchase_lengths=
         longest = max([number(i.length) for i in for_group(stock_items, row.group)] + buys(row.group)) - 2*trim
         if need > longest:
             raise ValueError(f'{row.profile} / {row.length} mm: ek boy ve kesim payıyla stok boyuna sığmıyor.')
-        groups.setdefault(row.group, []).extend((need, row) for _ in range(row.count))
+        groups.setdefault(row.group, []).extend((need, row) for _ in range(project.total(row)))
     deadline = time.monotonic()+float(seconds)
     result, all_optimal = [], True
     used_stock = False
@@ -251,5 +251,5 @@ def validate_plan(project, plan):
             used += need; actual[row.id] += 1
         if used > length or number(bar.remaining) != length-used:
             raise ValueError('Stok sınırı veya kalan boy hesabı hatalı.')
-    if actual != {key: row.count for key, row in rows.items()}:
+    if actual != {key: project.total(row) for key, row in rows.items()}:
         raise ValueError('Plan miktarları kesim listesiyle eşleşmiyor.')
