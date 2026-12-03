@@ -195,6 +195,19 @@ Test ortamı: Windows, `../gokworks/.venv`, `QT_QPA_PLATFORM=offscreen`,
 - Uygulanan varsayılanlar: yeni kullanıcı seçeneği eklenmedi.
 - Canlı SolidWorks doğrulaması: hesap ve kapak için gerekmez.
 
+## Codex C1 · Adım adım kullanım — bitti
+- Dal / PR: `agent/codex`.
+- Değişen dosyalar: `README.md`.
+- Ana montajdan gelen 12 braketin iki takım ve %10 yedekle 27 parçaya
+  dönüşmesi, aktarım önizlemesi, fiyat ve kesim stoğu tek akışta anlatıldı.
+  Çizim komutları, eski resim PDF'i, stok hareketleri ve hata raporu
+  adımları eklendi. Mevcut hesap, DFM, BOM, isimlendirme ve profil
+  gönye başlıkları bu akışı tamamlıyor.
+- Doğrulama: kullanılan menü adları kaynak kodundan, 27 adet örneği ortak
+  hesap ve aktarım testlerinden kontrol edildi. Yeni ekran görüntüsü eklenmedi.
+- Uygulanan varsayılanlar: örnekte boş Nesting projesi kullanılıyor.
+- Canlı SolidWorks doğrulaması: örnek akış C3 listesiyle canlı denenebilir.
+
 ## S1 · Takım ve yedek adedi — bitti
 - Dal / PR: `agent/claude`
 - Plan: ortak hesap `shared/order_quantity.py` (`OrderQuantity`):

@@ -170,23 +170,26 @@ menüden seçin ya da `Ctrl+K` ile adını yazın.
 Her başlığa tıklayarak açın.
 
 <details>
-<summary><b>🔗 Sac hattı: montajdan Nesting maliyetine</b></summary>
+<summary><b>Sac hattı: DXF'ten Nesting'e</b></summary>
 
-Adet, malzeme, kalınlık ve büküm bilgisi araçlar arasında elle yeniden
-girilmeden taşınır:
+Örnekte ana montajda 1,5 mm S235JR braketten 12 adet var. Sipariş için iki
+takım ve %10 yedek gerekiyor.
 
-1. **K faktörü / yarıçap:** Atölyede ölçtüğünüz K, R ve yaylanma değerlerini
-   **Atölye tablosuna yaz** ile kaydedin (bir kez).
-2. **DXF / DWG:** Ana montajı tarayın; *Takım adedi* ve *Yedek* girin,
-   **Malzeme eşleme…** ile SolidWorks malzeme adlarını katalog adlarına bağlayın
-   ve aktarın. Çıktı klasörüne DXF'ler ve `GOKWORKS-aktarim.json` yazılır.
-3. **Nesting'e gönder:** Kalınlık, adet, malzeme, takım/yedek ve büküm sayısı
-   listeden gelir. **Kalınlığa göre kesim fiyatları…** ve büküm fiyatını girip
-   **Yerleştir**'e basın.
-4. **Dışa aktar:** PDF/Excel raporunda plaka maliyeti, kesim süresi tahmini ve
-   parça birim fiyatları bulunur. Kesim onaylanınca levha stoğu güncellenir.
-5. **Abkant simülasyonu:** Aynı parçanın tonajını, yaylanmasını ve önerilen
-   büküm sırasını kontrol edin.
+1. **DXF / DWG → Aktif montajı tara** ile parçayı bulun. **Malzeme eşleme…**
+   penceresinde SolidWorks adını doğrulanmış katalog malzemesine bağlayın.
+   *Takım adedi* alanına 2, *Yedek · %* alanına 10 yazın. Tabloda montaj
+   adedi 12, yuvarlanmış üretim adedi 27 görünür.
+2. **Seçili parçaları dışa aktar** ile DXF ve `GOKWORKS-aktarim.json`
+   dosyalarını aynı çıktı ağacına kaydedin. Ardından **Nesting'e gönder** ile
+   boş bir Nesting projesine aktarın. İçe aktarma önizlemesini onayladıktan
+   sonra parça listesinde *Adet* 12 ve *Toplam* 27 görünür.
+3. **Sac ve fiyat yönetimi…** menüsünde 1,5 mm S235JR levhayı ve stok adedini
+   seçin. **Kalınlığa göre kesim fiyatları…** tablosuna levhanın metre ve
+   delme fiyatlarını, varsa kesim hızını ve delme süresini yazın.
+4. **Yerleştir** ile plakaları oluşturun. **Dışa aktar** menüsünden Excel veya
+   PDF alın ve parça birim fiyatı ile tahmini plaka kesim süresini inceleyin.
+   Fiziksel kesim tamamlanınca **Kesimi stoğa işle…** ile levha çıkışını ve
+   artık girişini kaydedin. **Hareketler…** penceresinden defteri kontrol edin.
 
 </details>
 
@@ -310,7 +313,8 @@ sayfalar ve *Toplam adet* (takım/yedek uygulanmış) sütunu bulunur.
 
 **Resim seti PDF…** komutu, PDF aktarımıyla oluşturduğunuz teknik resimleri ürün
 ağacı sırasıyla tek PDF'te birleştirir. İlk sayfa içindekiler kapağıdır;
-PDF'i bulunamayan konumlar kapakta “PDF yok” olarak yazılır.
+PDF'i bulunamayan konumlarda “PDF yok”, aynı adlı teknik resimden önce
+kaydedilmiş PDF'lerde “PDF eski” yazılır.
 
 </details>
 
@@ -356,10 +360,11 @@ küçük parçalar deliklerin içine de yerleştirilir. Çerçeveli toplu çizim
 parçalar ve adetler çizimden okunur. Nesting çıktısı doğrudan makine programı
 değildir; CAM hazırlığında kontrol edin.
 
-- **Takım / yedek…** bütün parçaların adedini takım ve yedekle çarpar; *Adet*
-  talep adedi olarak kalır, yerleşim *Toplam* ile yapılır. DXF/DWG aktarım
-  listesiyle gelen parçalarda takım/yedek ikinci kez uygulanmaz: boş projede
-  listedeki ayar alınır, aksi durumda uyarı verilir.
+- **Takım / yedek…** talep adedinden üretim adedini hesaplar. *Adet* talebi,
+  *Toplam* yerleştirilecek miktarı gösterir. Ortak ayar içeren bir DXF/DWG
+  listesi boş projede bu ayarı kurar. Mevcut proje farklı ayar kullanıyorsa
+  uygulama uyarı gösterir. Listede birden fazla ayar varsa gelen toplamlar
+  sabit adet olarak alınır.
 - **Kalınlığa göre kesim fiyatları…** her malzeme–kalınlık için TL/m, TL/delme,
   kesim hızı ve isteğe bağlı delme süresi (sn) tutar. Satırı olmayan parça tek
   fiyatı kullanır ve raporda belirtilir. Hız girilince plaka başına tahmini
@@ -369,13 +374,17 @@ değildir; CAM hazırlığında kontrol edin.
   parçalara büküm maliyeti eklenir. Raporda her parçanın birim fiyatı vardır;
   parça fiyatları kuruşu kuruşuna proje toplamını verir.
 - Aynı malzeme iki adla (ör. *304* ve *AISI 304*) projede kalmışsa **Yerleştir**
-  öncesinde birleştirmeyi önerir.
-- **Çizim** sekmesinde komut satırıyla (`L`, `C`, `A`, `REC`, `F`, `@mesafe<açı`)
-  parça çizilir; **F3** nesne yakalama, **F8** Ortho, **F12** dinamik giriştir.
-  Komut satırına `?` yazınca bütün komutlar listelenir. **Elle** ile parçalar
-  plakada fareyle taşınabilir.
-- Levha ve artık stoku profil kesimle aynı stok veritabanında tutulur; kesim
-  onaylanınca kullanılan levhalar ve kalan artıklar deftere işlenir.
+  öncesinde birleştirmeyi önerir. Birleştirmeyi projede sonraki değişiklikten
+  önce **Düzenle** menüsünden geri alabilirsiniz.
+- **Çizim** sekmesinde `L` çizgi, `C` daire, `A` yay, `REC` dikdörtgen
+  ve `F` radyüs komutudur. Noktalar `X,Y`, `@X,Y` veya `@mesafe<açı`
+  olarak girilebilir. **F3** nesne yakalamayı, **F8** Ortho'yu, **F12** dinamik
+  girişi açıp kapatır. **Ctrl+Z / Ctrl+Y** geri alır ve yineler. Komut
+  satırında `?` ile kılavuzu açın, kapalı konturu **Nesting’e aktar** ile
+  parça listesine ekleyin.
+- **Kesimi stoğa işle…** kullanılan levhaları ve kalan artıkları deftere yazar.
+  **Sac ve fiyat yönetimi… → Hareketler…** defteri CSV veya Excel olarak verir.
+  Ayarlardaki stok ile defter bakiyesi farklıysa iki miktar da gösterilir.
 
 </details>
 
@@ -570,6 +579,17 @@ olarak kaydedilir. Sonuçlar ön boyutlandırma içindir.
 > Ölçüleri, birimleri ve kabulleri üretimden önce kontrol edin; cıvata ve tork
 > hesaplarında üretici şartnamelerini, kesim çıktılarında CAM hazırlığını esas alın.
 
+<details>
+<summary><b>Hata raporu ZIP'i</b></summary>
+
+1. Sorunun yaşandığı sayfa açıkken **Hakkında** penceresini açın.
+2. **Hata raporu oluştur…** ile ZIP dosyasını kaydedin. Kullanıcı adı ve
+   dosya yollarını maskeleyen seçenek başlangıçta açıktır.
+3. ZIP, uygulama sürümünü, açık sayfayı ve son günlükleri içerir. Bildirime
+   sorunu yeniden oluşturmak için izlediğiniz adımları ekleyin.
+
+</details>
+
 ## Projeler ve kaydedilen tercihler
 
 Klasör seçimleri, görünüm tercihleri, Nesting sac tanımları ve profil stok listesi
@@ -597,8 +617,6 @@ Windows hata günlükleri `%LOCALAPPDATA%\GOKWORKS\logs` klasöründedir.
 Hata bildirirken modülü, **Hakkında** ekranındaki sürümü, yaptığınız işlemi ve
 **Ayrıntı / Günlük** metnini [e-postayla](mailto:orhangokkizilwork@gmail.com)
 gönderin.
-**Hakkında → Hata raporu oluştur…** sürüm, açık sayfa, son günlük metni ve günlük dosyalarını tek
-ZIP dosyasında toplar; yollar ve kullanıcı adı varsayılan olarak gizlenir.
 
 ## Kaynak koddan çalıştırma
 
