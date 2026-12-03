@@ -369,6 +369,10 @@ def check(output):
         sketch.accept_point(0.,0.)
         sketch.tool_buttons['circle'].click()
         sketch.accept_point(30.,20.)
+        sketch.tool_buttons['line'].click()
+        assert sketch.snapped(40.,50.)==(40.,50.)
+        assert sketch.view.snap_marker.mode=='midpoint'
+        assert sketch.snap.menu() is sketch.snap_menu
         sketch.tool_buttons['select'].click()
         sketch.selection.select(range(len(sketch.entities)))
         sketch.x.setValue(8.)
@@ -548,7 +552,7 @@ def check(output):
                       'irregular remnant / DXF intake, void-aware stock, true area and boundary export',
                       'confirmed cut inventory / atomic stock consumption and recovered material for the next job',
                       'nesting shared parts-and-layout workspace / document plate tabs',
-                      'nesting manual placement / drawing edit and Ortho / analytic DXF and transfer',
+                      'nesting manual placement / drawing edit, Ortho and object snaps / analytic DXF and transfer',
                       'live press-brake tooling profiles and dimensions',
                       'press-brake workbench / native 2 mm holed L / 120 inside to 60 turn / three phases / operator PDF / no live COM',
                       'quick bolt torque / 51.96 Nm / 25.98 kN / clipboard',

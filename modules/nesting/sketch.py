@@ -50,6 +50,43 @@ def arc_midpoint(arc):
     return arc.center[0] + arc.radius * cos(angle), arc.center[1] + arc.radius * sin(angle)
 
 
+def line_projection(line, point, *, clamp=False):
+    sx, sy = line.start
+    dx, dy = line.end[0]-sx, line.end[1]-sy
+    length_squared = dx*dx+dy*dy
+    if length_squared <= EPS*EPS:
+        return line.start
+    t = ((point[0]-sx)*dx+(point[1]-sy)*dy)/length_squared
+    if clamp:
+        t = max(0.,min(1.,t))
+    elif not 0. <= t <= 1.:
+        return None
+    return sx+t*dx, sy+t*dy
+
+
+def on_curve(entity, point):
+    """Check the angular span of an arc for a point on its supporting circle."""
+    if not isinstance(entity, Arc):
+        return True
+    x,y = point
+    angle = degrees(atan2(y-entity.center[1],x-entity.center[0]))
+    direction = 1 if entity.sweep > 0 else -1
+    offset = ((angle-entity.angle)*direction)%360
+    return offset <= abs(entity.sweep)+1e-9 or offset >= 360-1e-9
+
+
+def nearest_on_entity(entity, point):
+    if isinstance(entity, Line):
+        return line_projection(entity,point,clamp=True)
+    cx,cy = entity.center
+    dx,dy = point[0]-cx,point[1]-cy
+    length = hypot(dx,dy)
+    if length <= EPS:
+        return entity.start if isinstance(entity,Arc) else (cx+entity.radius,cy)
+    projected = cx+entity.radius*dx/length,cy+entity.radius*dy/length
+    return projected if on_curve(entity,projected) else min(endpoints(entity),key=lambda end:distance(end,point))
+
+
 def grip_points(entity):
     if isinstance(entity, Circle):
         x, y = entity.center
@@ -62,21 +99,7 @@ def grip_points(entity):
 
 def distance_to_entity(entity, point):
     """Distance to the visible stroke, including the finite ends of an arc or line."""
-    x, y = point
-    if isinstance(entity, Line):
-        sx, sy = entity.start
-        dx, dy = entity.end[0] - sx, entity.end[1] - sy
-        length_squared = dx * dx + dy * dy
-        if length_squared <= EPS * EPS:
-            return distance(point, entity.start)
-        projection = max(0., min(1., ((x - sx) * dx + (y - sy) * dy) / length_squared))
-        return distance(point, (sx + projection * dx, sy + projection * dy))
-    if isinstance(entity, Arc):
-        angle = degrees(atan2(y - entity.center[1], x - entity.center[0]))
-        direction = 1 if entity.sweep > 0 else -1
-        if ((angle - entity.angle) * direction) % 360 > abs(entity.sweep):
-            return min(distance(point, end) for end in endpoints(entity))
-    return abs(distance(point, entity.center) - entity.radius)
+    return distance(point,nearest_on_entity(entity,point))
 
 
 def translated(entity, dx, dy):

@@ -5,10 +5,7 @@ from dataclasses import dataclass
 from PySide6.QtCore import QPoint, Qt
 from PySide6.QtWidgets import QApplication
 
-from .sketch import (
-    EPS, Arc, Line, Point, connected_contour, distance, distance_to_entity, endpoints,
-    grip_points, move_grip, translated,
-)
+from .sketch import Arc, Line, Point, connected_contour, distance, distance_to_entity, grip_points, move_grip, translated
 
 
 @dataclass
@@ -116,24 +113,22 @@ class SketchSelection:
             fixed_axis = 1 if abs(dx) >= abs(dy) else 0
             dx, dy = (dx, 0.) if fixed_axis == 1 else (0., dy)
         if gesture.grip is None:
-            return self.translation(dx, dy)
+            origin = gesture.anchor
+            targets = [entity for i,entity in enumerate(self.entities) if i not in self.indices]
+            target = self.page.acquire_snap((origin[0]+dx,origin[1]+dy),targets,axis=fixed_axis)
+            return self.translation(target[0]-origin[0],target[1]-origin[1])
         index, key, origin = gesture.grip
         target = origin[0] + dx, origin[1] + dy
-        if self.page.snap.isChecked() and key in ('start', 'end'):
-            tolerance = 9 / self.view.transform().m11()
-            available = (end for i, entity in enumerate(self.entities) if i != index
-                         for end in endpoints(entity) if distance(end, origin) > EPS
-                         and (fixed_axis is None or end[fixed_axis] == target[fixed_axis]))
-            nearest = min(available, key=lambda end: distance(target, end), default=None)
-            if nearest is not None and distance(target, nearest) <= tolerance:
-                target = nearest
+        targets = [entity for i,entity in enumerate(self.entities) if i!=index]
+        target = self.page.acquire_snap(target,targets,reference=origin,axis=fixed_axis,excluded=(origin,))
         return move_grip(self.entities, index, key, target)
 
     def move(self, pos, modifiers):
         self.pointer = pos, modifiers
         point = self.view.world_at(pos)
-        self.page.show_coordinates(point)
         if self.gesture is None:
+            self.page.clear_snap()
+            self.page.show_coordinates(point)
             if self.handle(point) is not None:
                 cursor = Qt.SizeAllCursor
             else:
@@ -141,18 +136,26 @@ class SketchSelection:
             self.view.viewport().setCursor(cursor)
             return
         if not self.dragged(pos):
+            self.page.clear_snap()
+            self.page.show_coordinates(point)
             self.view.clear_edit_preview()
             return
         if self.gesture.mode == 'window':
+            self.page.clear_snap()
+            self.page.show_coordinates(point)
             self.view.show_selection_window(self.gesture.start, pos)
             return
         self.view.viewport().setCursor(Qt.ClosedHandCursor)
         try:
             updated = self.geometry_at(point, bool(modifiers & Qt.ShiftModifier))
         except ValueError as error:
+            self.page.clear_snap()
+            self.page.show_coordinates(point)
             self.view.clear_edit_preview()
             self.page.note.setText(str(error))
             return
+        marker = self.page.current_snap
+        self.page.show_coordinates(marker.point if marker is not None else point)
         self.view.show_edit_preview(after for before, after in zip(self.entities, updated) if before != after)
 
     def release(self, pos, modifiers):
@@ -188,6 +191,7 @@ class SketchSelection:
     def cancel(self):
         was_dragging = self.gesture is not None
         self.gesture = self.pointer = None
+        self.page.clear_snap()
         self.view.clear_edit_preview()
         self.view.set_selecting(self.view.selecting)
         if was_dragging:
