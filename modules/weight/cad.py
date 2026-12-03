@@ -33,10 +33,10 @@ def _value(obj, name):
 
 def _number(value, label):
     if isinstance(value, bool) or value is None:
-        raise RuntimeError(f'SOLIDWORKS {label} değerini döndürmedi.')
+        raise RuntimeError(f'SolidWorks {label} değerini döndürmedi.')
     number = float(value)
     if not math.isfinite(number) or number < 0:
-        raise RuntimeError(f'SOLIDWORKS geçersiz {label} döndürdü.')
+        raise RuntimeError(f'SolidWorks geçersiz {label} döndürdü.')
     return number
 
 

@@ -82,9 +82,9 @@ def _exchange(process, payload, *, stop=None, on_status=None, startup_timeout=60
                 overdue=now-sent>=operation_timeout
                 if overdue and not timed_out:
                     timed_out=True
-                    if on_status:on_status(f'SOLIDWORKS bekleme süresi aşıldı ({now-sent:.0f} sn). Son aşama: {phase}. Devam eden COM işleminin güvenli sonucu bekleniyor.')
+                    if on_status:on_status(f'SolidWorks bekleme süresi aşıldı ({now-sent:.0f} sn). Son aşama: {phase}. Devam eden COM işleminin güvenli sonucu bekleniyor.')
                 elif now-last_notice>=diagnostic_interval:
-                    if on_status:on_status(f'SOLIDWORKS · {phase} · {now-sent:.0f} sn; güvenli sonuç bekleniyor.')
+                    if on_status:on_status(f'SolidWorks · {phase} · {now-sent:.0f} sn; güvenli sonuç bekleniyor.')
                     last_notice=now
             try:reply=responses.get(timeout=.1)
             except queue.Empty:continue

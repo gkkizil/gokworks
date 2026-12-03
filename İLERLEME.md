@@ -124,6 +124,18 @@ Test ortamı: Windows, `../gokworks/.venv`, `QT_QPA_PLATFORM=offscreen`,
 - Uygulanan varsayılanlar: yeni kullanıcı seçeneği eklenmedi.
 - Canlı SolidWorks doğrulaması: gerekmez.
 
+## Codex B3 · Ekranda SolidWorks marka yazımı — bitti
+- Dal / PR: `agent/codex`.
+- Değişen dosyalar: `gui_qt/material_map.py`, `modules/weight/cad.py`,
+  `modules/dxf_dwg/ui.py`, `modules/shaft_generator/bridge.py` ve
+  `modules/shaft_generator/drawing/planner.py`.
+- Malzeme eşleme, ağırlık hatası, DXF araç ipucu ve mil çiziminde kullanıcıya
+  gösterilen dokuz mesajda marka adı SolidWorks olarak yazıldı.
+- Testler: ilgili arayüz, ağırlık, DXF ve mil çizimi gruplarında 106 geçti.
+  Canlı CAD veya kurulu interop gerektiren dört koşullu test atlandı.
+- Uygulanan varsayılanlar: yeni kullanıcı seçeneği eklenmedi.
+- Canlı SolidWorks doğrulaması: metin düzeltmeleri için gerekmez.
+
 ## S1 · Takım ve yedek adedi — bitti
 - Dal / PR: `agent/claude`
 - Plan: ortak hesap `shared/order_quantity.py` (`OrderQuantity`):

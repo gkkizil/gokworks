@@ -144,7 +144,7 @@ class DxfDwgPage(ExportPage):
             self.form.fields['name_'+option] = control
         self.naming_form.changed.connect(self.form.changed)
         self.material_map_button = button('Malzeme eşleme…', self.edit_material_map)
-        self.material_map_button.setToolTip('SOLIDWORKS malzeme adlarını katalog adlarına eşler; Nesting aktarım listesi bu eşlemeyi kullanır.')
+        self.material_map_button.setToolTip('SolidWorks malzeme adlarını katalog adlarına eşler; Nesting aktarım listesi bu eşlemeyi kullanır.')
         self.naming_form.form.addRow(self.material_map_button); self.controls.append(self.material_map_button)
         self.naming_options=Disclosure('Dosya adlandırma',self.naming_form,expanded=False)
         self.options_form.form.addRow(self.naming_options)
