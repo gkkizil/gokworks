@@ -467,6 +467,7 @@ class SketchPage(QWidget):
         self.snap_menu = QMenu(self.snap)
         self.snap_menu.setToolTipsVisible(True)
         self.snap_actions = {}
+        self.snap_menu_icons = {}
         saved = settings.get('nesting_sketch_snap_modes',list(DEFAULT_SNAPS))
         modes = saved if isinstance(saved,list) else DEFAULT_SNAPS
         for mode,title in SNAP_MODES.items():
@@ -475,11 +476,12 @@ class SketchPage(QWidget):
             action.setChecked(mode in modes)
             action.toggled.connect(self.snap_modes_changed)
             self.snap_actions[mode] = action
-        self.show_snap_checks()
+            self.snap_menu_icons[action] = 'sketch_osnap_' + mode
         self.snap_actions['perpendicular'].setToolTip('Çizginin önceki noktasından dik izdüşüm.')
         self.snap_actions['tangent'].setToolTip('Çizginin önceki noktasından yay veya daireye teğet.')
         self.snap_menu.addSeparator()
         enabled = self.snap_menu.addAction('Yakalama etkin')
+        self.snap_menu_icons[enabled] = 'sketch_snap'
         enabled.setCheckable(True)
         enabled.setChecked(self.snap.isChecked())
         enabled.toggled.connect(self.snap.setChecked)
@@ -487,17 +489,20 @@ class SketchPage(QWidget):
         self.snap.toggled.connect(lambda active: settings.set('nesting_sketch_snap_enabled',active))
         self.snap.toggled.connect(self.update_preview)
         self.snap_indicators = self.snap_menu.addAction('Yakalama işaretini göster')
+        self.snap_menu_icons[self.snap_indicators] = 'sketch_snap_marker'
         self.snap_indicators.setCheckable(True)
         self.snap_indicators.setChecked(settings.get('nesting_sketch_snap_marker',True) is True)
         self.snap_indicators.toggled.connect(lambda shown: settings.set('nesting_sketch_snap_marker',shown))
         self.snap_indicators.toggled.connect(self.update_preview)
         distances = self.snap_menu.addMenu('Yakalama mesafesi')
+        self.snap_menu_icons[distances.menuAction()] = 'sketch_snap_distance'
         group = QActionGroup(distances)
         self.snap_radius = settings.get('nesting_sketch_snap_radius',9)
         if self.snap_radius not in (6,9,14):
             self.snap_radius = 9
         for radius in (6,9,14):
             action = distances.addAction(f'{radius} px')
+            self.snap_menu_icons[action] = f'sketch_snap_distance_{radius}'
             action.setCheckable(True)
             group.addAction(action)
             action.setChecked(radius==self.snap_radius)
@@ -510,16 +515,23 @@ class SketchPage(QWidget):
         self.cursor_position = ElidedLabel()
         self.cursor_position.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
         row.addWidget(self.cursor_position,1)
+        enabled.toggled.connect(self.show_snap_checks)
+        self.snap_indicators.toggled.connect(self.show_snap_checks)
+        group.triggered.connect(self.show_snap_checks)
+        self.show_snap_checks()
         self.set_snap_icons()
         return status
 
     def set_snap_icons(self):
-        for mode,action in self.snap_actions.items():
-            action.setIcon(icon('sketch_osnap_'+mode,self.view.colors['accent']))
+        for action, name in self.snap_menu_icons.items():
+            action.setIcon(icon(name,self.view.colors['accent']))
+            action.setIconVisibleInMenu(True)
 
     def show_snap_checks(self):
-        for mode,action in self.snap_actions.items():
-            action.setText(checked_menu_text(action,SNAP_MODES[mode]))
+        for action in self.snap_menu_icons:
+            if action.isCheckable():
+                title = action.text().removeprefix('☑  ').removeprefix('☐  ')
+                action.setText(checked_menu_text(action,title))
 
     def snap_modes_changed(self):
         modes = [mode for mode,action in self.snap_actions.items() if action.isChecked()]
@@ -657,6 +669,7 @@ class SketchPage(QWidget):
         for key,actions in self.method_actions.items():
             for method,action in actions.items():
                 action.setIcon(icon('sketch_method_'+key+'_'+method,self.view.colors['accent']))
+                action.setIconVisibleInMenu(True)
 
     def choose_method(self,key,method):
         self.method_ids[key] = method
