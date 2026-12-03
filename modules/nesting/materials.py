@@ -1,5 +1,7 @@
 """Approximate room-temperature stock densities; user edits belong to the project."""
 
+from dataclasses import replace
+
 from modules.nesting.models import Material, Project, Sheet, uid
 from modules.weight.materials import MATERIALS as WEIGHT_DENSITIES, MATERIAL_SOURCES as WEIGHT_SOURCES
 from shared.materials import find, map_name, same_material
@@ -40,3 +42,38 @@ def resolve(project, name, mapping=None):
 def new_project():
     return Project(materials=[Material(name, name, density, source) for name, density, source in DENSITIES],
                    sheets=[Sheet(uid(), '1250 × 2500')])
+
+
+def alias_groups(project):
+    """Project materials naming the same catalog grade while two or more are in use (H2).
+
+    Parts placed only on sheets of their own material id, so '304' parts never
+    meet '1.4301 (AISI 304)' sheets. Returns [[Material, …], …]; the first
+    member of each group is the one to keep (used by sheets, else listed first).
+    """
+    used = {item.material for item in (*project.parts, *project.sheets)}
+    with_sheets = {sheet.material for sheet in project.sheets}
+    groups = []
+    for material in project.materials:
+        for group in groups:
+            if any(same_material(material.name, other.name) or same_material(material.id, other.id) for other in group):
+                group.append(material); break
+        else:
+            groups.append([material])
+    result = []
+    for group in groups:
+        members = [m for m in group if m.id in used]
+        if len(members) >= 2:
+            members.sort(key=lambda m: m.id not in with_sheets)      # stable: list order otherwise
+            result.append(members)
+    return result
+
+
+def merge_materials(project, keep, others):
+    """Move parts and sheets of ``others`` (ids) to ``keep`` and drop those materials."""
+    others = set(others) - {keep}
+    if keep not in {m.id for m in project.materials} or not others:
+        raise ValueError('Birleştirilecek malzeme bulunamadı.')
+    project.parts = [replace(p, material=keep) if p.material in others else p for p in project.parts]
+    project.sheets = [replace(s, material=keep) if s.material in others else s for s in project.sheets]
+    project.materials = [m for m in project.materials if m.id not in others]

@@ -1460,6 +1460,22 @@ class NestingPage(BasePage):
                        if not any(s.material == part.material and abs(s.thickness-part.thickness) <= 1e-7 and s.stock > 0
                                   for s in self.project.sheets)})
 
+    def merge_alias_materials(self):
+        """H2: offer to join project materials that are the same grade under two names."""
+        from modules.nesting.materials import alias_groups, merge_materials
+        from PySide6.QtWidgets import QMessageBox
+        for group in alias_groups(self.project):
+            keep, others = group[0], group[1:]
+            names = ', '.join(f"'{m.name}'" for m in group)
+            density = '' if len({m.density for m in group}) == 1 else f' Yoğunluk {keep.density:g} kg/m³ kullanılır.'
+            answer = QMessageBox.question(self,'Aynı malzeme',
+                f'{names} aynı malzeme görünüyor. Ayrı kaldıkça bu parçalar öbür malzemenin saclarına yerleşmez. '
+                f"Hepsi '{keep.name}' altında birleştirilsin mi?{density}")
+            if answer == QMessageBox.Yes:
+                merge_materials(self.project,keep.id,[m.id for m in others])
+                self.invalidate(); self.refresh()
+                self.set_status(f"Malzemeler '{keep.name}' altında birleştirildi.")
+
     def start_nest(self):
         if not self.can_start(): return
         if hasattr(self,'inspector') and not self.inspector.apply_sheet(): return
@@ -1470,6 +1486,7 @@ class NestingPage(BasePage):
         try: self.read_parameters(); self.project.validate()
         except ValueError as error:
             self.set_status(error,True); return self.show_settings(error=str(error))
+        self.merge_alias_materials()
         missing = self.missing_stock()
         if missing:
             error = 'Sac tanımı / stok eksik: '+', '.join(f'{self.project.material(material).name} · {thickness:g} mm' for material,thickness in missing)
