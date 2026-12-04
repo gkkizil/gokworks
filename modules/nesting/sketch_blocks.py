@@ -146,3 +146,58 @@ def write_blocks(document, blocks, write_entity):
 
 __all__ = ['LAYERS', 'Block', 'Line', 'insert_block', 'layer_named', 'layer_of', 'locked_change', 'make_block', 'remove_block',
            'rename_block', 'write_blocks']
+
+
+@dataclass(frozen=True)
+class Pen:
+    """LibreCAD layer and pen of one drawing entity (the geometry classes stay attribute-free).
+
+    ``color`` is an AutoCAD colour index or None for ByLayer, ``linetype`` a DXF linetype name
+    or None for ByLayer, ``width`` a line weight in mm or None for ByLayer. ``insert`` ties the
+    exploded copy of a block insert to its reference so editing the block updates it.
+    """
+    layer: str = '0'
+    color: int | None = None
+    linetype: str | None = None
+    width: float | None = None
+    insert: int | None = None
+
+
+LINETYPES = (('CONTINUOUS', 'Sürekli'), ('DASHED', 'Kesikli'), ('CENTER', 'Eksen'), ('DOT', 'Noktalı'))
+
+
+def inherit_pens(old, old_pens, new, current, sources=()):
+    """Pens for ``new`` entities after an edit of ``old`` (the geometry functions do not carry attributes).
+
+    Unchanged entities keep their pen; an entity changed in place (same index, same kind) keeps the
+    pen it had; when one entity became several (divide, fillet) they all inherit it; copies made
+    from ``sources`` inherit cyclically; anything else is new and gets ``current``.
+    """
+    pens = [None]*len(new)
+    unused = set(range(len(old)))
+    for i, entity in enumerate(new):                      # unchanged entities, same place first
+        if i < len(old) and i in unused and old[i] == entity:
+            pens[i] = old_pens[i]; unused.discard(i)
+    for i, entity in enumerate(new):
+        if pens[i] is None:
+            match = next((k for k in sorted(unused) if old[k] == entity), None)
+            if match is not None:
+                pens[i] = old_pens[match]; unused.discard(match)
+    changed = []
+    for i, entity in enumerate(new):
+        if pens[i] is None and i in unused and type(old[i]) is type(entity):
+            pens[i] = old_pens[i]; changed.append(i)
+    unused -= set(changed)
+    rest = [i for i, pen in enumerate(pens) if pen is None]
+    sources = [k for k in sources if k < len(old_pens)]
+    for n, i in enumerate(rest):
+        if sources:
+            pens[i] = old_pens[sources[n % len(sources)]]
+        elif len(unused) == 1 and len(new) <= len(old)+len(rest):
+            pens[i] = old_pens[next(iter(unused))]
+        else:
+            pens[i] = current
+    return pens
+
+
+__all__ += ['LINETYPES', 'Pen', 'inherit_pens']
