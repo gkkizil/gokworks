@@ -54,6 +54,8 @@ Kaynak: `7793f30` sonrası `main`.
   ve yalnız etkin adımın seçenekleri. Karşılaştırma: [docs/nesting-cizim-librecad.md](docs/nesting-cizim-librecad.md).
 - Nesting çizimine **Eğri** aracı: elips (`EA`), eliptik yay (`AE`), kutuya elips (`EI`)
   ve spline (`SPL`, `SP`); DXF'e tam ELLIPSE/SPLINE yazılır, delik olarak aktarılabilir.
+- Daire yöntemleri: 2 nokta ve yarıçap (`CC`), teğet ve 2 nokta (`TD`), iki teğet ve
+  nokta (`TR`), üç öğeye teğet (`T3`), yaydan daire (`CBA`).
 - Hidrolik ünitede faz basıncı, pompa/yağ dengesi ve sayısal taşma düzeltmeleri.
 - Kullanıcı sayıları için tek kural (`shared/numbers.py`; ağırlık aracı kullanıyor).
 - Dosya yazımı tek ortak atomik yazıcıda toplandı; ekrandaki "SOLIDWORKS"

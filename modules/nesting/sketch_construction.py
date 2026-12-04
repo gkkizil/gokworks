@@ -1,7 +1,7 @@
 """Drafting commands for the existing exact line, arc and circle primitives."""
 
 from dataclasses import dataclass
-from math import acos, atan2, cos, degrees, hypot, isfinite, pi, radians, sin, tan
+from math import acos, atan2, cos, degrees, hypot, isfinite, pi, radians, sin, sqrt, tan
 
 from .sketch import (EPS, Arc, Circle, Line, arc_through, distance, ellipse, ellipse_param, fillet, line_projection,
                      on_curve, rectangle, spline_through)
@@ -86,6 +86,29 @@ METHODS = {
         'tangent': Method('Teğet, teğet, yarıçap', (
             'Radyüsü ayarlayın. İlk teğet nesneyi seçin.',
             'İkinci teğet nesneyi seçin.',
+        )),
+        'two_points_radius': Method('2 nokta ve yarıçap', (
+            'Radyüsü ayarlayın. Çevrede ilk noktayı belirtin.',
+            'Çevrede ikinci noktayı belirtin.',
+            'Merkezin hangi tarafta olacağını tıklayın.',
+        )),
+        'tangent_two_points': Method('Teğet ve 2 nokta', (
+            'Dairenin değeceği çizgi, yay veya daireyi değeceği yerden tıklayın.',
+            'Dairenin geçeceği ilk noktayı belirtin.',
+            'Dairenin geçeceği ikinci noktayı belirtin.',
+        )),
+        'tangent_two_point': Method('İki teğet ve nokta', (
+            'Birinci teğet öğeyi değeceği yerden tıklayın.',
+            'İkinci teğet öğeyi değeceği yerden tıklayın.',
+            'Dairenin geçeceği noktayı belirtin.',
+        )),
+        'tangent_three': Method('Üç öğeye teğet', (
+            'Birinci teğet öğeyi değeceği yerden tıklayın.',
+            'İkinci teğet öğeyi tıklayın.',
+            'Üçüncü teğet öğeyi tıklayın; tıklanan yerlere en yakın çözüm çizilir.',
+        )),
+        'by_arc': Method('Yaydan daire', (
+            'Tam daireye çevrilecek yayı tıklayın.',
         )),
     },
     'arc': {
@@ -578,6 +601,8 @@ def construction(tool, method, points, size, sides=6):
             second = points[1]
             center = ((first[0]+second[0])/2,(first[1]+second[1])/2)
             return [circle_with_radius(center,distance(first,second)/2)]
+        if method=='two_points_radius':
+            return [circle_two_points_radius(*points,size)]
         if method=='through_points':
             reference = arc_through(*points)
             return [circle_with_radius(reference.center,reference.radius)]
@@ -668,3 +693,119 @@ def fillet_pair(entities, first_index, first_pick, second_index, second_pick, ra
         result[first_index],result[second_index] = line_a,line_b
     result.append(curve)
     return result
+
+
+# ---------------------------------------------------------------- LibreCAD td / tr / t3 / cc / cba
+def _det3(m):
+    return (m[0][0]*(m[1][1]*m[2][2]-m[1][2]*m[2][1])-m[0][1]*(m[1][0]*m[2][2]-m[1][2]*m[2][0])
+            + m[0][2]*(m[1][0]*m[2][1]-m[1][1]*m[2][0]))
+
+
+def _apollonius(constraints):
+    """Circles tangent to every constraint (line, circle, arc or point).
+
+    Each circle/point gives (x-a)²+(y-b)² = (r+s·q)² and each line n·p-d = s·r for a
+    side sign s. With w = x²+y²-r² every condition is linear in (x, y, r, w), so three
+    of them leave a one-parameter line whose meeting with w = x²+y²-r² is a quadratic.
+    """
+    from itertools import product
+    rows = []
+    for item in constraints:
+        if isinstance(item, Line):
+            length = distance(item.start, item.end)
+            if length <= EPS:
+                raise ValueError('Sıfır uzunlukta çizgiye teğet daire çizilemez.')
+            nx, ny = (item.start[1]-item.end[1])/length, (item.end[0]-item.start[0])/length
+            rows.append([((nx, ny, -s, 0.), nx*item.start[0]+ny*item.start[1]) for s in (1, -1)])
+        else:
+            (a, b), q = (item, 0.) if isinstance(item, tuple) else (item.center, item.radius)
+            rows.append([((-2*a, -2*b, -2*s*q, 1.), q*q-a*a-b*b) for s in ((1, -1) if q > EPS else (1,))])
+    found = []
+    for choice in product(*rows):
+        matrix = [row for row, _ in choice]
+        values = [value for _, value in choice]
+        # Null vector of the 3×4 matrix from its signed 3×3 minors; a particular solution
+        # sets the variable with the largest minor to zero and uses Cramer's rule.
+        minors = [(-1)**j*_det3([[row[k] for k in range(4) if k != j] for row in matrix]) for j in range(4)]
+        scale = max(abs(m) for m in minors)
+        if scale <= 1e-12*max(1., max(abs(v) for row in matrix for v in row))**3:
+            continue
+        free = [m/scale for m in minors]
+        k = max(range(4), key=lambda j: abs(minors[j]))
+        columns = [j for j in range(4) if j != k]
+        determinant = _det3([[row[j] for j in columns] for row in matrix])
+        base = [0.]*4
+        for position, j in enumerate(columns):
+            replaced = [[values[i] if c == position else matrix[i][columns[c]] for c in range(3)] for i in range(3)]
+            base[j] = _det3(replaced)/determinant
+        px, py, pr, pw = base
+        nx, ny, nr, nw = free
+        a2 = nx*nx+ny*ny-nr*nr
+        b1 = 2*(px*nx+py*ny-pr*nr)-nw
+        c0 = px*px+py*py-pr*pr-pw
+        if abs(a2) <= 1e-12:
+            roots = [-c0/b1] if abs(b1) > 1e-12 else []
+        else:
+            disc = b1*b1-4*a2*c0
+            if disc < -1e-9*max(1., b1*b1):
+                continue
+            disc = sqrt(max(0., disc))
+            roots = [(-b1-disc)/(2*a2), (-b1+disc)/(2*a2)]
+        for t in roots:
+            x, y, r = px+t*nx, py+t*ny, pr+t*nr
+            if r > EPS and r < 1e6 and all(distance((x, y), c.center) > 1e-6 or abs(r-c.radius) > 1e-6 for c in found):
+                found.append(Circle((x, y), r))
+    return found
+
+
+def _touch(item, circle):
+    """Contact point of ``circle`` with a line/circle/arc, or None when it misses an arc's span."""
+    if isinstance(item, Line):
+        return line_projection(item, circle.center, clamp=False) or line_projection(item, circle.center, clamp=True)
+    gap = distance(item.center, circle.center)
+    if gap <= EPS:
+        return None
+    candidates = [tuple(item.center[i]+k*item.radius*(circle.center[i]-item.center[i])/gap for i in range(2))
+                  for k in (1, -1)]
+    point = min(candidates, key=lambda p: abs(distance(p, circle.center)-circle.radius))
+    return point if on_curve(item, point) else None
+
+
+def tangent_circle_through(entities, picks, points=()):
+    """LibreCAD t3 (three entities), tr (two entities and a point) or td (one entity, two points).
+
+    The solution whose contact points lie nearest the clicked places is chosen.
+    """
+    if any(not isinstance(item, (Line, Arc, Circle)) for item in entities):
+        raise ValueError('Teğet daire için çizgi, yay veya daire seçin.')
+    if len(points) == 2 and distance(*points) <= EPS:
+        raise ValueError('İki farklı nokta seçin.')
+    options = []
+    for circle in _apollonius([*entities, *points]):
+        contacts = [_touch(item, circle) for item in entities]
+        if all(contact is not None for contact in contacts):
+            options.append((sum(distance(c, p) for c, p in zip(contacts, picks)), circle))
+    if not options:
+        raise ValueError('Bu seçimlere teğet bir daire bulunamadı.')
+    return min(options, key=lambda option: option[0])[1]
+
+
+def circle_two_points_radius(first, second, side, radius):
+    """LibreCAD cc: circle of ``radius`` through two points, centre on the clicked side."""
+    span = distance(first, second)
+    if span <= EPS:
+        raise ValueError('İki farklı nokta seçin.')
+    if radius < span/2-EPS:
+        raise ValueError(f'Yarıçap en az {span/2:.3f} mm olmalı.'.replace('.', ','))
+    middle = (first[0]+second[0])/2, (first[1]+second[1])/2
+    height = sqrt(max(0., radius*radius-span*span/4))
+    nx, ny = -(second[1]-first[1])/span, (second[0]-first[0])/span
+    centers = [(middle[0]+k*height*nx, middle[1]+k*height*ny) for k in (1, -1)]
+    return Circle(min(centers, key=lambda c: distance(c, side)), radius)
+
+
+def circle_by_arc(arc):
+    """LibreCAD cba: the full circle of an arc."""
+    if not isinstance(arc, Arc):
+        raise ValueError('Yaydan daire için bir yay seçin.')
+    return Circle(arc.center, arc.radius)

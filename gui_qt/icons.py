@@ -124,6 +124,31 @@ def _draft_method_icon(painter, name):
         painter.restore()
 
     if tool=='circle':
+        if method=='two_points_radius':
+            painter.drawEllipse(9,13,30,30)
+            painter.drawLine(24,28,39,28)
+            markers((9,28),(39,28),(24,28))
+            return
+        if method=='tangent_two_points':
+            painter.drawEllipse(9,5,30,30)
+            painter.drawLine(4,35,44,35)
+            markers((24,35),(10,16),(38,16))
+            return
+        if method=='tangent_two_point':
+            painter.drawEllipse(12,12,24,24)
+            painter.drawLine(4,36,44,36); painter.drawLine(36,4,36,44)
+            markers((24,36),(36,24),(16,15))
+            return
+        if method=='tangent_three':
+            painter.drawEllipse(12,14,22,22)
+            painter.drawLine(4,36,44,36); painter.drawLine(12,4,12,44); painter.drawLine(20,6,44,30)
+            markers((23,36),(12,25),(31,17))
+            return
+        if method=='by_arc':
+            _dashed(painter,24,7,41,24)
+            painter.drawArc(7,7,34,34,90*16,270*16)
+            markers((24,7),(41,24))
+            return
         if method=='tangent':
             painter.drawEllipse(11,5,32,32)
             painter.drawLine(11,5,11,43)
