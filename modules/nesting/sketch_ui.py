@@ -330,6 +330,8 @@ class SketchPage(QWidget):
         'l':('line',None),'line':('line',None),'çizgi':('line',None),
         'c':('circle','center_point'),'circle':('circle','center_point'),'daire':('circle','center_point'),
         '2p':('circle','diameter_points'),'3p':('circle','through_points'),'ttr':('circle','tangent'),
+        'c2':('circle','diameter_points'),'c3':('circle','through_points'),'cr':('circle','fixed_radius'),
+        'a3':('arc','through_points'),
         'a':('arc','through_points'),'arc':('arc','through_points'),'yay':('arc','through_points'),
         'rec':('rectangle','corners'),'rectang':('rectangle','corners'),'dikdörtgen':('rectangle','corners'),
         'f':('fillet','two_lines'),'fi':('fillet','two_lines'),'fillet':('fillet','two_lines'),'radyüs':('fillet','two_lines'),

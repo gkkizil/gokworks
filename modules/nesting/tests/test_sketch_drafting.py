@@ -135,7 +135,7 @@ def test_tool_menu_arc_entry_and_xy_rulers_follow_the_view(window,qtbot):
     send_command(qtbot,sketch,'0,0')
     send_command(qtbot,sketch,'20,0')
     assert sketch.entities[-1]==Circle((10.,0.),10.)
-    send_command(qtbot,sketch,'3P')
+    send_command(qtbot,sketch,'C3')
     for text in ('40,10','50,20','60,10'):
         send_command(qtbot,sketch,text)
     assert sketch.entities[-1]==Circle((50.,10.),10.)
