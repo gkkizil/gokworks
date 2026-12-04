@@ -292,6 +292,10 @@ def _draft_method_icon(painter, name):
             painter.drawArc(QRectF(14,18,16,16),90*16,-180*16)
             painter.drawLine(22,34,42,34)
             markers((6,40),(42,34))
+        elif method=='orth_tangent':
+            painter.drawLine(4,40,44,40); painter.drawEllipse(18,6,20,20)
+            painter.drawLine(QPointF(38,16),QPointF(38,40))
+            markers((38,16))
         elif method=='tangent_circles':
             painter.drawEllipse(4,24,16,16); painter.drawEllipse(24,8,20,20)
             painter.drawLine(QPointF(9,24.5),QPointF(31,8.5))

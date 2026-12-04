@@ -53,6 +53,10 @@ METHODS = {
             'Teğetin başlayacağı noktayı belirtin.',
             'Yay veya daireyi teğetin değeceği taraftan tıklayın.',
         )),
+        'orth_tangent': Method('Çizgiye dik, daireye teğet', (
+            'Teğetin dik olacağı çizgiyi seçin.',
+            'Yay veya daireyi teğetin değeceği taraftan tıklayın.',
+        )),
         'tangent_circles': Method('İki daireye teğet', (
             'Birinci daire veya yayı teğetin değeceği yerden tıklayın.',
             'İkinci daire veya yayı tıklayın; dış veya çapraz teğet tıklanan yerlere en yakın olandır.',
@@ -542,6 +546,28 @@ def tangent_from_point(point, curve, pick):
     if not on_curve(curve, touch):
         raise ValueError('Teğet noktası yayın dışında kalıyor; yayın diğer tarafını seçin.')
     return Line(point, touch)
+
+
+def orthogonal_tangent(line, curve, pick):
+    """LibreCAD ``or`` (linetancper): perpendicular to ``line``, tangent to ``curve`` at the side nearer ``pick``.
+
+    The line runs from the tangent point to the (extended) picked line, like ``createLineOrthTan``.
+    """
+    dx,dy = line.end[0]-line.start[0],line.end[1]-line.start[1]
+    size = hypot(dx,dy)
+    ux,uy = dx/size,dy/size
+    cx,cy = curve.center
+    touches = [(cx+s*curve.radius*ux,cy+s*curve.radius*uy) for s in (1,-1)]
+    if isinstance(curve,Arc):
+        touches = [touch for touch in touches if on_curve(curve,touch)]
+        if not touches:
+            raise ValueError('Bu yayda çizgiye dik teğet yok; yayın çizgi yönündeki ucu gerekir.')
+    touch = min(touches,key=lambda point:distance(point,pick))
+    along = (touch[0]-line.start[0])*ux+(touch[1]-line.start[1])*uy
+    foot = line.start[0]+along*ux,line.start[1]+along*uy
+    if distance(touch,foot)<=EPS:
+        raise ValueError('Teğet noktası çizginin üzerinde; dik teğet sıfır uzunlukta olur.')
+    return Line(touch,foot)
 
 
 def tangent_between(first, first_pick, second, second_pick):

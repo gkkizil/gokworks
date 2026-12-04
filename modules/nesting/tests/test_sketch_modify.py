@@ -126,3 +126,14 @@ def test_revert_direction_keeps_the_geometry():
     back = reversed_entity(arc)
     assert back.start == arc.end and back.sweep == -arc.sweep and length(back) == approx(length(arc))
     assert reversed_entity(Line((0, 0), (1, 2))) == Line((1, 2), (0, 0))
+
+
+def test_extend_reaches_a_tangent_boundary_and_trim_changes_only_the_clicked_chain_segment():
+    # A circle touching the extension line is a boundary (one tangent point), like LibreCAD.
+    assert pts(extend([Line((0, 3), (10, 3)), Circle((20, 0), 3)], 1, 0, (9, 3))[0]) == [0, 3, 20, 3]
+    # Polyline kept as touching segments: only the clicked segment is cut, the chain stays as it was.
+    frame = [Line((0, 0), (100, 0)), Line((100, 0), (100, 60)), Line((100, 60), (0, 60)), Line((0, 60), (0, 0))]
+    result = trim([*frame, Line((50, -5), (50, 65))], 4, 0, (80, 0))
+    assert pts(result[0]) == [50, 0, 100, 0] and result[1:4] == frame[1:]
+    other_side = trim([*frame, Line((50, -5), (50, 65))], 4, 0, (20, 0))
+    assert pts(other_side[0]) == [0, 0, 50, 0]                          # the clicked side decides
