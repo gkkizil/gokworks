@@ -32,7 +32,7 @@ Testler `modules/nesting/tests/` altındadır. Qt'siz geometri testleri
 | Alt yöntemler aracın açılır menüsünde | Tamam | Düğme seçili yöntemin simgesini gösterir. `test_sketch_drafting`, `test_sketch_trim_ui` |
 | Yalnız etkin adımın seçenekleri | Tamam | Alt satırda yalnız etkin araca ait alanlar görünür (radyüs, mesafe, öteleme, pah 1/2, kopya, orijinali koru, Konturu kapat). `test_sketch_modify_ui` |
 | Komut satırı, canlı X/Y, Ortho/Yakalama durumu | Tamam | Hepsi çizim sırasında görünür. F3/F8/F12 kısayolları çalışır. |
-| 820×560'ta kırpılmayan komutlar | Tamam | Dar pencerede yalnız simge ve ipucu, ≥1060 px'te simge ve ad. Açık/koyu tema ekran görüntüleri kontrol edildi. `test_manual_layout` (820×560, iki tema) |
+| 820×560'ta kırpılmayan komutlar | Tamam | Dar pencerede yalnız simge ve ipucu; adlar şerit ölçülen genişliğe (~1090 px) sığınca görünür. Şeridin minimumu ikon modu kadar, böylece yan panel (Özellikler) daraltılabilir. Açık/koyu tema, 820×560 ve 1500×900 ekran görüntüleri kontrol edildi (ölçü, açı ölçüsü, kılavuz, nokta ve not içeren çizimle). `test_manual_layout`, `test_fusion_workbench` |
 | Türkçe etiketler, LibreCAD komut adları | Tamam | GOKWORKS komutları korunur. `?` bütün listeyi gösterir. |
 | Önizleme, Esc, geri al/yinele | Tamam | Esc önce noktaları, sonra seçili öğeleri / sınırı, sonra aracı bırakır. |
 
@@ -42,8 +42,8 @@ Testler `modules/nesting/tests/` altındadır. Qt'siz geometri testleri
 | --- | --- | --- |
 | Delikli parça (dış kontur, Ø20 delik, R5 köşe) çiz → Kırp ve Uzat ile düzelt → DXF kaydet → yeniden aç | Geçti: 4 LINE, 1 ARC (R5, merkez 95;55), 1 CIRCLE (R10). Sınırlar 0;0–100;60, bir delik, alan beklenenle aynı. | `test_sketch_acceptance::test_holed_part_edited_with_trim_and_extend_survives_a_dxf_round_trip` |
 | Açık kontur aktarılmaz, Uzat ile kapanınca aktarılır | Geçti | `test_sketch_acceptance::test_open_contour_is_refused_on_transfer_until_extended` |
-| Fare ve komut satırı aynı sonucu verir | Geçti: Kırp, İki öğeyi kırp, Taşı, Döndür | `test_sketch_trim_ui`, `test_sketch_modify_ui` |
-| Ölçü ve yazı kesim geometrisine girmez | Geçti: ölçü ve yazı ayrı listede tutulur. DXF'te `GOKWORKS-OLCU` / `GOKWORKS-YAZI` katmanlarında DIMENSION/TEXT olarak yazılır. Nesting okuyucusu bunları atlar; aktarılan parçanın alanı ölçüsüz parçayla aynı. | `test_sketch_annotation` |
+| Fare ve komut satırı aynı sonucu verir | Geçti: Kırp, İki öğeyi kırp, Taşı, Döndür, Bilgi, teğet yay, nokta | `test_sketch_trim_ui`, `test_sketch_modify_ui` |
+| Ölçü ve yazı kesim geometrisine girmez | Geçti: ölçü, açı ölçüsü, kılavuz, yazı ve noktalar ayrı listede tutulur. DXF'te `GOKWORKS-OLCU` / `GOKWORKS-YAZI` / `GOKWORKS-NOKTA` katmanlarında DIMENSION, LEADER, TEXT, POINT olarak yazılır. Nesting okuyucusu bunları atlar; aktarılan parçanın alanı ölçüsüz parçayla aynı. Sığdır bunları da kadraja alır. | `test_sketch_annotation` |
 | Yardımcı (inşa) çizgileri | Uygulanmadı | Ayrı yardımcı çizgi türü yok. |
 
 ## Düzenleme araçları

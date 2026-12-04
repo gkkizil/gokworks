@@ -182,8 +182,13 @@ class SketchView(QGraphicsView):
         return pen
 
     def fit(self):
-        bounds = self.current_path.boundingRect()
-        if self.current_path.isEmpty():
+        """Zoom to the drawing together with its dimensions, text and points."""
+        paths = [path for path in (self.current_path,self.annotation_lines.path(),self.annotation_text.path())
+                 if not path.isEmpty()]
+        bounds = QRectF()
+        for path in paths:
+            bounds = bounds.united(path.boundingRect())
+        if not paths:
             bounds = QRectF(-20,-170,280,190)
         else:
             padding = max(1.,max(bounds.width(),bounds.height())*.12)
