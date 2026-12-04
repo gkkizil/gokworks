@@ -17,6 +17,8 @@ from .sketch import EPS, Point, distance
 DIMENSION_LAYER = 'GOKWORKS-OLCU'
 TEXT_LAYER = 'GOKWORKS-YAZI'
 POINT_LAYER = 'GOKWORKS-NOKTA'
+GUIDE_LAYER = 'GOKWORKS-YARDIMCI'
+GUIDE_REACH = 2000.   # drawn half length of an infinite construction line (mm)
 ARROW = 2.5          # tick length (mm)
 GAP = 1.             # text clearance from the dimension line (mm)
 
@@ -56,6 +58,26 @@ class Note:
     text: str
     height: float = 3.5
     angle: float = 0.
+
+
+@dataclass(frozen=True)
+class Guide:
+    """Infinite construction line (LibreCAD xline / construction layer): snaps, never cut."""
+    point: Point
+    angle: float                   # degrees
+    height: float = 1.
+
+
+def guide_through(first, second):
+    if distance(first, second) <= EPS:
+        raise ValueError('Yardımcı çizgi için iki farklı nokta seçin.')
+    return Guide(first, degrees(atan2(second[1]-first[1], second[0]-first[0])) % 180)
+
+
+def guide_segment(item):
+    ux, uy = cos(radians(item.angle)), sin(radians(item.angle))
+    x, y = item.point
+    return (x-GUIDE_REACH*ux, y-GUIDE_REACH*uy), (x+GUIDE_REACH*ux, y+GUIDE_REACH*uy)
 
 
 @dataclass(frozen=True)
@@ -166,6 +188,8 @@ def layout(item):
     """(segments, text position, text angle, text) to draw a dimension or a note."""
     if isinstance(item, Note):
         return [], item.position, item.angle, item.text
+    if isinstance(item, Guide):
+        return [guide_segment(item)], item.point, 0., ''
     if isinstance(item, Leader):
         points = item.points
         (tx, ty), (nx, ny) = points[0], points[1]
@@ -242,10 +266,13 @@ def nearest_annotation(annotations, point, tolerance):
 def write_annotations(space, annotations):
     """Real DIMENSION / TEXT entities on their own layers of an ezdxf modelspace."""
     document = space.doc
-    for name, color in ((DIMENSION_LAYER, 3), (TEXT_LAYER, 5), (POINT_LAYER, 1)):
+    for name, color in ((DIMENSION_LAYER, 3), (TEXT_LAYER, 5), (POINT_LAYER, 1), (GUIDE_LAYER, 8)):
         if name not in document.layers:
             document.layers.add(name, color=color)
     for item in annotations:
+        if isinstance(item, Guide):
+            space.add_xline(item.point, (cos(radians(item.angle)), sin(radians(item.angle))), dxfattribs={'layer': GUIDE_LAYER})
+            continue
         if isinstance(item, Leader):
             space.add_leader(item.points, override={'dimasz': ARROW}, dxfattribs={'layer': DIMENSION_LAYER})
             _segments, anchor, _angle, _text = layout(item)

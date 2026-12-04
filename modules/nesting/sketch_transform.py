@@ -22,7 +22,7 @@ The options follow LibreCAD 2.2.1 ``RS_Modification``:
 
 from math import atan2, cos, degrees, hypot, radians, sin, tan
 
-from .sketch import Arc, Circle, EPS, Line, distance, line_projection, translated
+from .sketch import Arc, Circle, Curve, EPS, Line, distance, line_projection, mapped_curve, translated
 
 MAX_COPIES = 100
 
@@ -50,6 +50,8 @@ def rotated(entity, center, angle):
         x, y = point[0]-center[0], point[1]-center[1]
         return center[0]+x*c-y*s, center[1]+x*s+y*c
 
+    if isinstance(entity, Curve):
+        return mapped_curve(entity, turn)
     if isinstance(entity, Line):
         return Line(turn(entity.start), turn(entity.end))
     if isinstance(entity, Circle):
@@ -64,6 +66,8 @@ def scaled(entity, center, factor):
     def grow(point):
         return center[0]+(point[0]-center[0])*factor, center[1]+(point[1]-center[1])*factor
 
+    if isinstance(entity, Curve):
+        return mapped_curve(entity, grow)
     if isinstance(entity, Line):
         return Line(grow(entity.start), grow(entity.end))
     if isinstance(entity, Circle):
@@ -82,6 +86,8 @@ def mirrored(entity, first, second):
         foot = first[0]+t*dx, first[1]+t*dy
         return 2*foot[0]-point[0], 2*foot[1]-point[1]
 
+    if isinstance(entity, Curve):
+        return mapped_curve(entity, flip)
     if isinstance(entity, Line):
         return Line(flip(entity.start), flip(entity.end))
     if isinstance(entity, Circle):
@@ -177,6 +183,8 @@ def offset(entities, index, amount, side, *, number=1):
         raise ValueError('Öteleme mesafesi sıfırdan büyük olmalı.')
     _checked_copies(number)
     entity = entities[index]
+    if isinstance(entity, Curve):
+        raise ValueError('Elips ve spline ötelenemez; çizgi, yay veya daire seçin.')
     made = []
     result = list(entities)
     if isinstance(entity, Line):
@@ -253,6 +261,8 @@ def divide(entities, index, point):
     result = list(entities)
     if isinstance(entity, Circle):
         raise ValueError('Daire bölünemez; önce kırparak yaya çevirin.')
+    if isinstance(entity, Curve):
+        raise ValueError('Elips ve spline bölünemez.')
     if isinstance(entity, Line):
         at = line_projection(entity, point)
         if at is None or min(distance(at, entity.start), distance(at, entity.end)) <= EPS:
@@ -299,7 +309,9 @@ def stretch(entities, corner1, corner2, offset):
 
     result = []
     for entity in entities:
-        if isinstance(entity, Circle):
+        if isinstance(entity, Curve):
+            result.append(moved(entity, dx, dy) if all(map(inside, entity.points)) else entity)
+        elif isinstance(entity, Circle):
             result.append(moved(entity, dx, dy) if inside(entity.center) else entity)
         elif isinstance(entity, Line):
             stretched = Line(shift(entity.start), shift(entity.end))
@@ -321,6 +333,9 @@ def same_shape(a, b, tol=1e-6):
     """Test helper: equal entity kind and coordinates within ``tol``."""
     if type(a) is not type(b):
         return False
+    if isinstance(a, Curve):
+        return (a.kind, len(a.definition), a.params) == (b.kind, len(b.definition), b.params) and all(
+            abs(p-q) <= tol for x, y in zip(a.definition, b.definition) for p, q in zip(x, y))
     names = ('center', 'radius') if isinstance(a, Circle) else ('start', 'end') + (
         ('center', 'radius', 'sweep') if isinstance(a, Arc) else ())
     for name in names:

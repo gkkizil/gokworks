@@ -7,7 +7,7 @@ nothing is added to the drawing.
 
 from math import atan2, degrees, hypot, pi
 
-from .sketch import EPS, Arc, Circle, Line, distance
+from .sketch import EPS, Arc, Circle, Curve, Line, distance
 from .sketch_modify import length
 
 
@@ -33,6 +33,12 @@ def entity_length(entity):
         return (f'Daire çevresi {_number(2*pi*entity.radius)} mm · '
                 f'R {_number(entity.radius)} · Ø {_number(2*entity.radius)}')
     text = f'Uzunluk {_number(length(entity))} mm'
+    if isinstance(entity, Curve):
+        if entity.kind == 'spline':
+            return f'Spline {text} · {len(entity.definition)} kontrol noktası'
+        center, major, minor = entity.definition
+        return (f'Elips {text} · Ana yarı eksen {_number(distance(center, major))} · '
+                f'Yan yarı eksen {_number(distance(center, minor))}')
     if isinstance(entity, Arc):
         return f'Yay {text} · R {_number(entity.radius)} · Açı {_number(abs(entity.sweep))}°'
     return f'Çizgi {text} · Yön {_number(_direction(entity.start, entity.end))}°'

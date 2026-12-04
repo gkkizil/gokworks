@@ -16,10 +16,10 @@ from gui_qt.components import ElidedLabel, button, label
 from gui_qt.icons import icon
 from gui_qt.theme import COLORS
 from shared.numbers import parse
-from .sketch import Arc, Circle, Line, distance, distance_to_entity, drawn_part, fillet, save_sketch_dxf
+from .sketch import Arc, Circle, Curve, Line, distance, distance_to_entity, drawn_part, fillet, save_sketch_dxf
 from .sketch_construction import METHODS, bisector_line, circle_with_radius, line_construction, orthogonal_line, relative_line, tangent_arc, tangent_between, tangent_from_point,\
-     construction, coordinate, fillet_pair, position, scalar, tangent_circle
-from .sketch_annotation import AngularDimension, Leader, Mark, Note, RadialDimension, angular_dimension, layout, leader, linear_dimension, nearest_annotation
+     circle_by_arc, construction, coordinate, fillet_pair, tangent_circle_through, position, scalar, tangent_circle
+from .sketch_annotation import AngularDimension, Guide, Leader, Mark, Note, RadialDimension, angular_dimension, guide_segment, guide_through, layout, leader, linear_dimension, nearest_annotation
 from .sketch_properties import properties, with_properties
 from .sketch_info import entity_length, line_angle, point_distance, polygon_area
 from .sketch_modify import extend, length, lengthen, reversed_entity, trim, trim_two
@@ -39,7 +39,11 @@ def checked_menu_text(action, title):
 def entity_path(entities):
     path = QPainterPath()
     for entity in entities:
-        if isinstance(entity,Line):
+        if isinstance(entity,Curve):
+            path.moveTo(entity.points[0][0],-entity.points[0][1])
+            for x,y in entity.points[1:]:
+                path.lineTo(x,-y)
+        elif isinstance(entity,Line):
             path.moveTo(entity.start[0],-entity.start[1])
             path.lineTo(entity.end[0],-entity.end[1])
         else:
@@ -119,11 +123,13 @@ class SketchView(QGraphicsView):
         self.preview = self.scene().addPath(QPainterPath(),self.pen('accent',Qt.DashLine))
         self.guide = self.scene().addPath(QPainterPath(),self.pen('muted',Qt.DashLine,width=1.))
         self.annotation_lines = self.scene().addPath(QPainterPath(),self.pen('muted',width=1.))
+        self.guide_lines = self.scene().addPath(QPainterPath(),self.pen('muted',Qt.DashDotLine,width=1.))
         self.annotation_text = self.scene().addPath(QPainterPath(),Qt.NoPen,QColor(self.colors['muted']))
         self.annotation_draft = self.scene().addPath(QPainterPath(),self.pen('accent',Qt.DashLine,width=1.))
 
     def set_annotations(self, annotations):
-        lines,text = annotation_paths(annotations)
+        lines,text = annotation_paths([item for item in annotations if not isinstance(item,Guide)])
+        self.guide_lines.setPath(annotation_paths([item for item in annotations if isinstance(item,Guide)])[0])
         self.annotation_lines.setPath(lines)
         self.annotation_text.setPath(text)
         self.show_annotation_preview(())
@@ -141,6 +147,7 @@ class SketchView(QGraphicsView):
         self.preview.setPen(self.pen('accent',Qt.DashLine))
         self.guide.setPen(self.pen('muted',Qt.DashLine,width=1.))
         self.annotation_lines.setPen(self.pen('muted',width=1.))
+        self.guide_lines.setPen(self.pen('muted',Qt.DashDotLine,width=1.))
         self.annotation_text.setBrush(QColor(self.colors['muted']))
         self.annotation_draft.setPen(self.pen('accent',Qt.DashLine,width=1.))
         self.refresh_rulers()
@@ -385,12 +392,12 @@ def millimetres(minimum, initial):
 
 class SketchPage(QWidget):
     TOOLS = (('Seç','select'),('Çizgi','line'),('Daire','circle'),('Yay','arc'),('Dikdörtgen','rectangle'),
-             ('Çokgen','polygon'),('Nokta','point'))
+             ('Çokgen','polygon'),('Eğri','curve'),('Nokta','point'))
     COMMANDS = {
         'l':('line','chain'),'li':('line','chain'),'line':('line','chain'),'çizgi':('line','chain'),
         'aline':('line','angle'),'lh':('line','horizontal'),'lv':('line','vertical'),'bi':('line','bisector'),
         'pl':('line','polyline'),'polyline':('line','polyline'),'çokluçizgi':('line','polyline'),
-        'lt':('line','tangent_point'),'lc':('line','tangent_circles'),'or':('line','orthogonal'),'lr':('line','relative'),'lo':('line','orthogonal'),
+        'lt':('line','tangent_point'),'lc':('line','tangent_circles'),'or':('line','orthogonal'),'lr':('line','relative'),'xl':('line','construction'),'xline':('line','construction'),'yardımcı':('line','construction'),'lo':('line','orthogonal'),
         'c':('circle','center_point'),'circle':('circle','center_point'),'daire':('circle','center_point'),
         '2p':('circle','diameter_points'),'3p':('circle','through_points'),'ttr':('circle','tangent'),
         'pp':('polygon','center_corner'),'pv':('polygon','center_side'),'p2':('polygon','two_corners'),
@@ -425,6 +432,17 @@ class SketchPage(QWidget):
         'len':('info','length'),'uzunluk':('info','length'),'ang':('info','angle'),'açıölç':('info','angle'),
         'area':('info','area'),'alan':('info','area'),
         'id':('info','distance'),'ii':('info','length'),'ia':('info','angle'),'aa':('info','area'),
+        'ea':('curve','ellipse_axes'),'ellipsec2p':('curve','ellipse_axes'),'el':('curve','ellipse_axes'),'elips':('curve','ellipse_axes'),
+        'ae':('curve','ellipse_arc'),'arcellc2ax':('curve','ellipse_arc'),'eliptikyay':('curve','ellipse_arc'),
+        'ei':('curve','ellipse_box'),'ie':('curve','ellipse_box'),'ellipseinscribed':('curve','ellipse_box'),'elipskutu':('curve','ellipse_box'),
+        'spl':('curve','spline_control'),'sf':('curve','spline_control'),'spline':('curve','spline_control'),
+        'sp':('curve','spline_points'),'stp':('curve','spline_points'),'spline2':('curve','spline_points'),'eğri':('curve','spline_points'),
+        'tc':('circle','tangent'),'circletan2cr':('circle','tangent'),
+        'cc':('circle','two_points_radius'),'circle2pr':('circle','two_points_radius'),
+        'td':('circle','tangent_two_points'),'circletan2p':('circle','tangent_two_points'),
+        'tr':('circle','tangent_two_point'),'circletan2cp':('circle','tangent_two_point'),
+        't3':('circle','tangent_three'),'ct3':('circle','tangent_three'),'tan3':('circle','tangent_three'),
+        'circletan3':('circle','tangent_three'),'cba':('circle','by_arc'),'circlebyarc':('circle','by_arc'),
         'po':('point','single'),'point':('point','single'),'nokta':('point','single'),
         'di':('divide','point'),'div':('divide','point'),'cut':('divide','point'),'böl':('divide','point'),
     }
@@ -433,11 +451,13 @@ class SketchPage(QWidget):
                           'sa':'all','tümü':'all','is':'invert','tersseç':'invert',
                           'mp':'properties','properties':'properties','özellik':'properties','ozellik':'properties'}
     TARGET_TOOLS = ('trim','extend','offset','divide')
+    # Circle methods that pick entities, then points: (entities, points).
+    CIRCLE_PICKS = {'tangent_two_points':(1,2),'tangent_two_point':(2,1),'tangent_three':(3,0),'by_arc':(1,0)}
     INFO_TARGETS = ('length','angle')
 
     HELP = ('Komutlar: L çizgi · PL çoklu çizgi (Yay kutusu) · C daire · 2P/3P/TTR daire yöntemleri · A yay · AT teğet yay · PO nokta · REC dikdörtgen · F radyüs · '
             'TM kırp · T2 iki öğeyi kırp · EX uzat · LE boy değiştir (eksi kısaltır) · BOYT toplam uzunluk · '
-            'ALINE açılı, LH/LV yatay/dikey, BI açıortay, LT teğet, LC iki daireye teğet, OR dik çizgi, LR çizgiye göre açılı · PP/PV/P2 çokgen (sayı: kenar) · DA/DH/DV/DR/DD/DG ölçü · TX yazı · LD kılavuz · ID/DIST mesafe · II uzunluk · IA açı · AA alan · MV taşı · MR taşı ve döndür · R2 iki merkezli döndür · RO döndür · SZ ölçekle · MI aynala · SS gerdir · MO ötele · CH pah · DI böl · '
+            'EA elips · AE eliptik yay · EI kutuya elips · SPL/SP spline · ALINE açılı, LH/LV yatay/dikey, BI açıortay, LT teğet, LC iki daireye teğet, OR dik çizgi, LR çizgiye göre açılı, XL yardımcı çizgi · PP/PV/P2 çokgen (sayı: kenar) · DA/DH/DV/DR/DD/DG ölçü · TX yazı · LD kılavuz · ID/DIST mesafe · II uzunluk · IA açı · AA alan · MV taşı · MR taşı ve döndür · R2 iki merkezli döndür · RO döndür · SZ ölçekle · MI aynala · SS gerdir · MO ötele · CH pah · DI böl · '
             'N sayı kopya · ER sil · MD yön çevir (seçime) · SA tümünü seç · MP özellikler · IS seçimi ters çevir · '
             'SEÇ seçim · C (çizgide) konturu kapat · U geri al · YİNELE · ESC iptal. '
             'Nokta: X,Y · @X,Y göreli · @mesafe<açı · RZ X,Y göreli sıfır, RZL kilitle. Daire/radyüs: R değer, D değer (çap). '
@@ -459,6 +479,7 @@ class SketchPage(QWidget):
         self.diameter_override = None
         self.dynamic_input = nesting.settings.get('nesting_sketch_dynamic_input',True) is not False
         self.line_steps = 0
+        self.circle_picks = []
         self.active_tool = 'select'
         self.fitted = False
         self.last_transfer = None
@@ -774,7 +795,7 @@ class SketchPage(QWidget):
                 control.setToolTip(f'{title} · {next(iter(METHODS[key].values())).title}')
             return control
 
-        for index,(title,key) in enumerate(self.TOOLS[1:]):
+        for index,(title,key) in enumerate(self.TOOLS[1:-1]):
             drawing.addWidget(tool(title,key),index%2,index//2)
         for index,(title,key) in enumerate((('Köşe','fillet'),('Kırp','trim'),('Uzat','extend'),
                                             ('Dönüştür','transform'),('Ötele','offset'),('Böl','divide'))):
@@ -788,6 +809,7 @@ class SketchPage(QWidget):
         dimensioning.addWidget(tool('Ölçü','dimension'),0,0)
         dimensioning.addWidget(tool('Yazı','text'),1,0)
         dimensioning.addWidget(tool('Bilgi','info'),0,1)
+        dimensioning.addWidget(tool(*self.TOOLS[-1]),1,1)     # points are marks: never part of the cut
         choosing.addWidget(tool('Seç','select'),0,0)
         self.tool_buttons['select'].setToolTip('Öğe seçin ve sürükleyin. Ctrl ile çoklu seçim, çift tıkla kontur seçimi.')
         self.delete_button = self.command('Seçiliyi sil','delete',self.selection.delete)
@@ -1292,7 +1314,8 @@ class SketchPage(QWidget):
 
     def update_tools(self):
         key = self.active_tool
-        measured_circle = key=='circle' and self.method not in ('diameter_points','through_points')
+        measured_circle = key=='circle' and self.method in ('center_point','center_diameter','fixed_radius','tangent',
+                                                            'two_points_radius')
         self.radius.setEnabled(measured_circle or key=='fillet')
         measuring = self.measures_length()
         shown = self.visible_options()
@@ -1324,7 +1347,7 @@ class SketchPage(QWidget):
                               else 'Sonraki noktayı tıklayın, uzunluk girin veya C ile kapatın.')
             return
         method = METHODS[key][self.method]
-        step = len(self.pending)+int(self.first_target is not None)
+        step = len(self.pending)+(len(self.circle_picks) if self.circle_picking() else int(self.first_target is not None))
         message = method.steps[min(step,len(method.steps)-1)]
         if self.diameter_override is not None and self.pending:
             message = ('Çapı' if self.using_diameter else 'Yarıçapı')+' yazın veya çevreyi tıklayın.'
@@ -1349,8 +1372,12 @@ class SketchPage(QWidget):
             axis = 1 if abs(x-start[0])>=abs(y-start[1]) else 0
             point = (x,start[1]) if axis==1 else (start[0],y)
         reference = start if self.active_tool=='line' else None
-        return self.acquire_snap(point,self.entities,reference=reference,axis=axis,
+        return self.acquire_snap(point,self.snap_entities(),reference=reference,axis=axis,
                                  pending=self.pending,endpoint_only=self.active_tool=='fillet')
+
+    def snap_entities(self):
+        """Drawing entities plus construction lines, which snap but are never cut."""
+        return [*self.entities,*(Line(*guide_segment(item)) for item in self.annotations if isinstance(item,Guide))]
 
     def acquire_snap(self, point, entities, *, endpoint_only=False, **options):
         modes = {'endpoint'} if endpoint_only else set()
@@ -1385,6 +1412,8 @@ class SketchPage(QWidget):
             return self.annotation_preview(point)
         if key=='info':
             return self.info_preview(point)
+        if self.circle_picking():
+            return self.circle_pick_preview(point)
         if self.picks_objects():
             hit = self.target_at(point)
             if hit is None:
@@ -1408,12 +1437,18 @@ class SketchPage(QWidget):
             index,pick = self.first_target
             curve = tangent_arc(self.entities[index],pick,point)
             return (curve,),(),f'R {measurement(curve.radius)} mm · {measurement(abs(curve.sweep),1)}°'
+        if key=='line' and method=='construction':
+            if not self.pending or distance(self.pending[0],point)<=1e-9:
+                return (),(),None
+            return (),(Line(*guide_segment(guide_through(self.pending[0],point))),),None
         if key=='line' and method=='relative' and self.first_target is not None:
             edge = relative_line(self.entities[self.first_target[0]],point,self.line_angle.value(),self.line_length.value())
             return (edge,),(self.entities[self.first_target[0]],),f'{measurement(self.line_angle.value(),1)}°'
         if key=='line' and method=='orthogonal' and self.first_target is not None:
             edge = orthogonal_line(self.entities[self.first_target[0]],point)
             return (edge,),(),f'L {measurement(distance(edge.start,edge.end))} mm'
+        if key=='curve':
+            return self.curve_preview(points)
         if self.chaining():
             if not self.pending:
                 return (),(),None
@@ -1438,6 +1473,36 @@ class SketchPage(QWidget):
         elif key=='arc' and method in ('center_ccw','center_cw'):
             arc = entities[0]
             guide = (Line(arc.center,arc.start),Line(arc.center,arc.end))
+        return entities,guide,self.geometry_measure(entities)
+
+    def curve_preview(self,points):
+        method = self.method
+        if self.collects_points():
+            if len(points)<2:
+                return (),(),None
+            guide = (tuple(Line(a,b) for a,b in zip(points,points[1:]) if distance(a,b)>1e-9)
+                     if method=='spline_control' else ())
+            if method=='spline_control' and len(points)<4:
+                return (),guide,None
+            entities = self.build(points)
+            return entities,guide,self.geometry_measure(entities)
+        needed = len(METHODS['curve'][method].steps)
+        if method=='ellipse_box' and len(points)==2:
+            (x1,y1),(x2,y2) = points
+            corners = ((x1,y1),(x2,y1),(x2,y2),(x1,y2),(x1,y1))
+            guide = tuple(Line(a,b) for a,b in zip(corners,corners[1:]) if distance(a,b)>1e-9)
+            return self.build(points),guide,f'{measurement(abs(x2-x1))} × {measurement(abs(y2-y1))} mm'
+        if len(points)<3:
+            guide = (Line(points[0],points[1]),) if len(points)==2 else ()
+            return (),guide,(f'L {measurement(distance(*points))} mm' if len(points)==2 else None)
+        whole = construction('curve','ellipse_axes',points[:3],0.)
+        center = points[0]
+        guide = (Line(center,whole[0].definition[1]),Line(center,whole[0].definition[2]))
+        if len(points)==3 and needed>3:
+            return whole,guide,None
+        if len(points)==4:
+            return (),(*guide,*whole,Line(center,points[3])),None
+        entities = self.build(points)
         return entities,guide,self.geometry_measure(entities)
 
     def annotation_at(self,point):
@@ -1537,6 +1602,8 @@ class SketchPage(QWidget):
 
     def geometry_measure(self,entities):
         entity = entities[-1]
+        if isinstance(entity,Curve):
+            return f'L {measurement(length(entity))} mm'
         if isinstance(entity,Circle):
             size = entity.radius*(2 if self.using_diameter else 1)
             return f"{'Ø' if self.using_diameter else 'R'} {measurement(size)} mm"
@@ -1599,6 +1666,8 @@ class SketchPage(QWidget):
                 self.accept_info(point)
             elif key=='point':
                 self.finish_construction(self.entities,annotations=[*self.annotations,Mark(point)])
+            elif self.circle_picking():
+                self.accept_circle_pick(point)
             elif self.picks_objects():
                 self.accept_target(point)
             elif key=='offset':
@@ -1615,6 +1684,13 @@ class SketchPage(QWidget):
             elif key=='arc' and self.method=='tangential' and self.first_target is not None:
                 index,pick = self.first_target
                 self.finish_construction([*self.entities,tangent_arc(self.entities[index],pick,point)])
+            elif key=='line' and self.method=='construction':
+                if not self.pending:
+                    self.pending = [point]
+                    self.update_tools()
+                else:
+                    item = guide_through(self.pending[0],point)
+                    self.finish_construction(self.entities,annotations=[*self.annotations,item])
             elif key=='line' and self.method=='relative' and self.first_target is not None:
                 edge = relative_line(self.entities[self.first_target[0]],point,self.line_angle.value(),
                                      self.line_length.value())
@@ -1622,6 +1698,8 @@ class SketchPage(QWidget):
             elif key=='line' and self.method=='orthogonal' and self.first_target is not None:
                 edge = orthogonal_line(self.entities[self.first_target[0]],point)
                 self.finish_construction([*self.entities,edge])
+            elif self.collects_points():
+                self.add_spline_point(point)
             elif self.chaining() and self.pending:
                 self.extend_line(point)
             elif key=='fillet':
@@ -1642,6 +1720,77 @@ class SketchPage(QWidget):
         if not self.relative_locked:
             self.set_relative_zero(point)
         return True
+
+    def circle_picking(self):
+        return self.active_tool=='circle' and self.method in self.CIRCLE_PICKS
+
+    def circle_hit(self,point):
+        """Nearest line/arc/circle (only arcs for Yaydan daire) not picked yet."""
+        picked = {index for index,_ in self.circle_picks}
+        kinds = (Arc,) if self.method=='by_arc' else (Line,Arc,Circle)
+        candidates = ((distance_to_entity(entity,point),i) for i,entity in enumerate(self.entities)
+                      if i not in picked and isinstance(entity,kinds))
+        gap,index = min(candidates,default=(float('inf'),None))
+        return index if gap<=7/self.view.transform().m11() else None
+
+    def circle_result(self,picks,points):
+        if self.method=='by_arc':
+            index,_ = picks[0]
+            entities = list(self.entities)
+            entities[index] = circle_by_arc(entities[index])
+            return entities
+        circle = tangent_circle_through([self.entities[i] for i,_ in picks],[p for _,p in picks],points)
+        return [*self.entities,circle]
+
+    def accept_circle_pick(self,point):
+        wanted,points = self.CIRCLE_PICKS[self.method]
+        if len(self.circle_picks)<wanted:
+            hit = self.circle_hit(point)
+            if hit is None:
+                raise ValueError('Yay seçin.' if self.method=='by_arc' else 'Çizgi, yay veya daire seçin.')
+            picks = [*self.circle_picks,(hit,point)]
+        else:
+            if self.pending and distance(self.pending[-1],point)<=1e-7:
+                raise ValueError('Bir önceki noktadan farklı bir nokta seçin.')
+            picks = self.circle_picks
+            self.pending = [*self.pending,point]
+        if len(picks)==wanted and len(self.pending)==points:
+            self.finish_construction(self.circle_result(picks,self.pending))
+            return
+        self.circle_picks = picks
+        self.view.set_selection(tuple(self.entities[i] for i,_ in picks),())
+        self.update_tools()
+
+    def circle_pick_preview(self,point):
+        wanted,points = self.CIRCLE_PICKS[self.method]
+        picks,chosen = self.circle_picks,list(self.pending)
+        if len(picks)<wanted:
+            hit = self.circle_hit(point)
+            if hit is None:
+                return (),(),None
+            picks = [*picks,(hit,point)]
+            if len(picks)<wanted or points:
+                return (),(self.entities[hit],),None
+        else:
+            chosen.append(point)
+            if len(chosen)<points:
+                return (),(),None
+        result = self.circle_result(picks,chosen)
+        circle = result[-1] if self.method!='by_arc' else result[picks[0][0]]
+        return (circle,),(),self.geometry_measure([circle])
+
+    def collects_points(self):
+        """Splines take any number of points; Enter (or the first point again) finishes them."""
+        return self.active_tool=='curve' and self.method.startswith('spline')
+
+    def add_spline_point(self,point):
+        if self.pending and distance(self.pending[-1],point)<=1e-7:
+            raise ValueError('Bir önceki noktadan farklı bir nokta seçin.')
+        if len(self.pending)>=2 and distance(self.pending[0],point)<=1e-7:
+            self.finish_construction([*self.entities,*self.build([*self.pending,point])])
+            return
+        self.pending = [*self.pending,point]
+        self.update_tools()
 
     def set_relative_zero(self,point,locked=None):
         """LibreCAD relative zero: @X,Y and @d<a start here; it follows each point unless locked."""
@@ -1763,8 +1912,12 @@ class SketchPage(QWidget):
                     or self.gathering())
         radial = ((self.active_tool=='dimension' and self.method!='angular')
                   or self.method in ('tangent_point','tangent_circles'))
+        # Ellipses and splines are only selected, used as a trim/extend boundary or measured.
+        curves = (self.gathering() or self.method=='length'
+                  or (self.keeps_limit() and self.first_target is None))
         candidates = ((distance_to_entity(entity,point),i) for i,entity in enumerate(self.entities)
-                      if i!=excluded and (not isinstance(entity,Line) if radial else
+                      if i!=excluded and (curves if isinstance(entity,Curve) else
+                                          not isinstance(entity,Line) if radial else
                                           any_kind or isinstance(entity,Line)))
         gap,index = min(candidates,default=(float('inf'),None))
         return index if gap<=7/self.view.transform().m11() else None
@@ -1885,6 +2038,8 @@ class SketchPage(QWidget):
             self.finish_construction(self.entities,annotations=[*self.annotations,item])
         elif self.active_tool=='info' and self.method=='area' and self.pending:
             self.report(polygon_area(self.pending))
+        elif self.collects_points() and self.pending:
+            self.finish_construction([*self.entities,*self.build(self.pending)])
 
     def selection_command(self,name):
         if name in ('all','invert'):
@@ -1945,6 +2100,7 @@ class SketchPage(QWidget):
 
     def finish_construction(self,entities,annotations=None):
         self.pending.clear()
+        self.circle_picks = []
         self.first_target = None
         if self.active_tool=='transform':
             self.modify_indices, self.modify_ready = set(), False
@@ -1961,6 +2117,9 @@ class SketchPage(QWidget):
 
     def cancel_points(self):
         self.pending.clear(); self.line_steps = 0
+        if self.circle_picks:
+            self.circle_picks = []
+            self.view.set_selection((),())
         self.dimension_lines = []
         if self.active_tool=='dimension':
             self.view.set_selection((),())
@@ -1981,7 +2140,7 @@ class SketchPage(QWidget):
         if self.active_tool=='select':
             if not self.selection.cancel():
                 self.selection.select(())
-        elif self.pending or self.first_target is not None:
+        elif self.pending or self.first_target is not None or self.circle_picks:
             self.cancel_points()
         elif self.active_tool=='transform' and self.modify_indices:
             self.modify_indices, self.modify_ready = set(), False

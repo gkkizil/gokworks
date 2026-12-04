@@ -24,7 +24,7 @@ Behaviour follows LibreCAD 2.2.1 (``RS_Modification::trim`` / ``trimAmount``,
 from dataclasses import replace
 from math import atan2, cos, degrees, hypot, radians, sin, sqrt
 
-from .sketch import Arc, Circle, Line, arc_midpoint, distance
+from .sketch import Arc, Circle, Curve, Line, arc_midpoint, curve_lines, curve_param_range, distance, ellipse_param
 
 TOL = 1e-7
 
@@ -70,8 +70,49 @@ def _circle_circle(c1, r1, c2, r2):
     return [(base[0]-h*uy, base[1]+h*ux), (base[0]+h*uy, base[1]-h*ux)]
 
 
+def _curve_intersections(curve, other):
+    """Points where ``other``'s support crosses the curve (a curve is only ever a boundary).
+
+    Line × ellipse is exact (the ellipse frame turns it into line × unit circle);
+    anything else uses the drawn polyline, within its chord error.
+    """
+    if isinstance(other, Curve):
+        raise ValueError('İki elips/spline arasında kesişim aranmaz; çizgi, yay veya daire seçin.')
+    if curve.kind == 'ellipse' and isinstance(other, Line):
+        (cx, cy), (mx, my), (nx, ny) = curve.definition
+        ax, ay, bx, by = mx-cx, my-cy, nx-cx, ny-cy
+        det = ax*by-ay*bx
+
+        def local(point):
+            return (((point[0]-cx)*by-(point[1]-cy)*bx)/det, (ax*(point[1]-cy)-ay*(point[0]-cx))/det)
+        p, q = local(other.start), local(other.end)
+        low, high = curve_param_range(curve)
+        found = []
+        for u, v in _line_circle(p, (q[0]-p[0], q[1]-p[1]), (0., 0.), 1.):
+            point = (cx+u*ax+v*bx, cy+u*ay+v*by)
+            if ellipse_param(curve, point) <= high+1e-9:
+                found.append(point)
+        return found
+    kind, *support = _support(other)
+    found = []
+    for piece in curve_lines(curve):
+        d = (piece.end[0]-piece.start[0], piece.end[1]-piece.start[1])
+        points = (_line_line(piece.start, d, support[0], support[1]) if kind == 'line'
+                  else _line_circle(piece.start, d, support[0], support[1]))
+        span = d[0]*d[0]+d[1]*d[1]
+        for point in points:
+            t = ((point[0]-piece.start[0])*d[0]+(point[1]-piece.start[1])*d[1])/span
+            if -1e-9 <= t <= 1+1e-9 and all(distance(point, seen) > 1e-6 for seen in found):
+                found.append(point)
+    return found
+
+
 def intersections(first, second):
     """Intersections of the two supports (infinite line / full circle)."""
+    if isinstance(first, Curve):
+        return _curve_intersections(first, second)
+    if isinstance(second, Curve):
+        return _curve_intersections(second, first)
     a, b = _support(first), _support(second)
     if a[0] == 'line' and b[0] == 'line':
         return _line_line(a[1], a[2], b[1], b[2])
@@ -167,6 +208,8 @@ def _trim_circle(circle, click, points):
 
 def trim_entity(entity, click, points):
     """Trim/extend one entity with the given support intersections."""
+    if isinstance(entity, Curve):
+        raise ValueError('Elips ve spline kırpılamaz; onları yalnız sınır olarak kullanın.')
     if isinstance(entity, Line):
         point = _line_point(entity, click, points)
         if point is None:
@@ -214,12 +257,16 @@ def length(entity):
         return distance(entity.start, entity.end)
     if isinstance(entity, Arc):
         return abs(radians(entity.sweep))*entity.radius
+    if isinstance(entity, Curve):
+        return sum(distance(a, b) for a, b in zip(entity.points, entity.points[1:]))
     raise ValueError('Dairenin ucu yok; boyu değiştirilemez.')
 
 
 def lengthen(entities, index, click, amount, *, total=False):
     """Lengthen (LibreCAD ``le``): the end nearer the click moves by ``amount`` mm."""
     entity = entities[index]
+    if isinstance(entity, Curve):
+        raise ValueError('Elips ve spline uzatılamaz.')
     current = length(entity)
     delta = abs(amount)-current if total else amount
     if current+delta <= TOL:
@@ -249,8 +296,8 @@ def extend(entities, limit, index, click):
     if limit == index:
         raise ValueError('Sınır öğesinden farklı bir öğe seçin.')
     entity = entities[index]
-    if isinstance(entity, Circle):
-        raise ValueError('Daire uzatılamaz; çizgi veya yay seçin.')
+    if isinstance(entity, (Circle, Curve)):
+        raise ValueError('Yalnız çizgi veya yay uzatılabilir.')
     points = intersections(entity, entities[limit])
     which = _nearer_end(entity, click)
     result = list(entities)
@@ -287,7 +334,14 @@ def reversed_entity(entity):
     if isinstance(entity, Arc):
         return replace(entity, start=entity.end, end=entity.start,
                        angle=(entity.angle+entity.sweep) % 360, sweep=-entity.sweep)
+    if isinstance(entity, Curve) and entity.kind == 'spline':
+        return _reversed_spline(entity)
     return entity
+
+
+def _reversed_spline(curve):
+    from .sketch import _spline_curve
+    return _spline_curve(curve.definition[::-1], curve.params[0])
 
 
 __all__ = ['intersections', 'trim', 'trim_two', 'trim_entity', 'lengthen', 'extend', 'length',

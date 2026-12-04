@@ -164,3 +164,27 @@ def test_fit_keeps_dimensions_and_text_in_view(window, qtbot):
     sketch.view.fit()
     visible = sketch.view.mapToScene(sketch.view.viewport().rect()).boundingRect()
     assert visible.contains(0., -140.) and visible.contains(-80., -30.) and visible.contains(100., 0.)
+
+
+def test_construction_lines_snap_but_never_reach_the_cut_or_the_fit(window, qtbot, tmp_path):
+    sketch = start(qtbot, window, PLATE)
+    send_command(qtbot, sketch, 'XL')
+    assert sketch.method == 'construction'
+    send_command(qtbot, sketch, '0,0')
+    send_command(qtbot, sketch, '100,60')                         # the plate diagonal, infinite
+    guide = sketch.annotations[-1]
+    assert guide.point == (0., 0.) and guide.angle == approx(30.9637565, abs=1e-6)
+    assert sketch.entities == PLATE and not sketch.view.guide_lines.path().isEmpty()
+    assert any(isinstance(e, Line) and abs(e.start[0]) > 1000 for e in sketch.snap_entities())
+    sketch.view.fit()
+    visible = sketch.view.mapToScene(sketch.view.viewport().rect()).boundingRect()
+    assert visible.width() < 600                                  # the 4 m construction line is not fitted
+    path = save_sketch_dxf(sketch.entities, tmp_path / 'Yardımcı.dxf', annotations=sketch.annotations)
+    xline, = ezdxf.readfile(path).modelspace().query('XLINE')
+    assert xline.dxf.layer == 'GOKWORKS-YARDIMCI'
+    part, = read_dxf(path, material='S235JR', thickness=2., quantity=1)
+    assert part.polygon.area == approx(drawn_part(PLATE, 'x', 'S235JR', 2., 1).polygon.area)
+    sketch.code.setText('Yardımcılı')
+    sketch.transfer()
+    transferred = window.pages['nesting'].project.parts[-1]
+    assert transferred.polygon.bounds == approx((0, 0, 100, 60))

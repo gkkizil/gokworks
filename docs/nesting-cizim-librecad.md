@@ -32,7 +32,7 @@ Testler `modules/nesting/tests/` altındadır. Qt'siz geometri testleri
 | Alt yöntemler aracın açılır menüsünde | Tamam | Düğme seçili yöntemin simgesini gösterir. `test_sketch_drafting`, `test_sketch_trim_ui` |
 | Yalnız etkin adımın seçenekleri | Tamam | Alt satırda yalnız etkin araca ait alanlar görünür (radyüs, mesafe, öteleme, pah 1/2, kopya, orijinali koru, Konturu kapat). `test_sketch_modify_ui` |
 | Komut satırı, canlı X/Y, Ortho/Yakalama durumu | Tamam | Hepsi çizim sırasında görünür. F3/F8/F12 kısayolları çalışır. |
-| 820×560'ta kırpılmayan komutlar | Tamam | Dar pencerede yalnız simge ve ipucu; adlar şerit ölçülen genişliğe (~1090 px) sığınca görünür. Şeridin minimumu ikon modu kadar, böylece yan panel (Özellikler) daraltılabilir. Açık/koyu tema, 820×560 ve 1500×900 ekran görüntüleri kontrol edildi (ölçü, açı ölçüsü, kılavuz, nokta ve not içeren çizimle). `test_manual_layout`, `test_fusion_workbench` |
+| 820×560'ta kırpılmayan komutlar | Tamam | Dar pencerede yalnız simge ve ipucu; adlar şerit ölçülen genişliğe (~1090 px) sığınca görünür. Şeridin minimumu ikon modu kadar, böylece yan panel (Özellikler) daraltılabilir. Açık/koyu tema, 820×560 ve 1500×900 ekran görüntüleri kontrol edildi (ölçü, açı ölçüsü, kılavuz, nokta, not, elips ve spline içeren çizimle; Eğri aracı eklenince Nokta, kesime girmediği için Ölçülendirme grubuna taşındı ve şerit genişliği değişmedi). `test_manual_layout`, `test_fusion_workbench` |
 | Türkçe etiketler, LibreCAD komut adları | Tamam | GOKWORKS komutları korunur. `?` bütün listeyi gösterir. |
 | Önizleme, Esc, geri al/yinele | Tamam | Esc önce noktaları, sonra seçili öğeleri / sınırı, sonra aracı bırakır. |
 
@@ -42,9 +42,10 @@ Testler `modules/nesting/tests/` altındadır. Qt'siz geometri testleri
 | --- | --- | --- |
 | Delikli parça (dış kontur, Ø20 delik, R5 köşe) çiz → Kırp ve Uzat ile düzelt → DXF kaydet → yeniden aç | Geçti: 4 LINE, 1 ARC (R5, merkez 95;55), 1 CIRCLE (R10). Sınırlar 0;0–100;60, bir delik, alan beklenenle aynı. | `test_sketch_acceptance::test_holed_part_edited_with_trim_and_extend_survives_a_dxf_round_trip` |
 | Açık kontur aktarılmaz, Uzat ile kapanınca aktarılır | Geçti | `test_sketch_acceptance::test_open_contour_is_refused_on_transfer_until_extended` |
-| Fare ve komut satırı aynı sonucu verir | Geçti: Kırp, İki öğeyi kırp, Taşı, Döndür, Bilgi, teğet yay, nokta | `test_sketch_trim_ui`, `test_sketch_modify_ui` |
+| Fare ve komut satırı aynı sonucu verir | Geçti: Kırp, İki öğeyi kırp, Taşı, Döndür, Bilgi, teğet yay, nokta, elips, üç öğeye teğet daire | `test_sketch_trim_ui`, `test_sketch_modify_ui` |
 | Ölçü ve yazı kesim geometrisine girmez | Geçti: ölçü, açı ölçüsü, kılavuz, yazı ve noktalar ayrı listede tutulur. DXF'te `GOKWORKS-OLCU` / `GOKWORKS-YAZI` / `GOKWORKS-NOKTA` katmanlarında DIMENSION, LEADER, TEXT, POINT olarak yazılır. Nesting okuyucusu bunları atlar; aktarılan parçanın alanı ölçüsüz parçayla aynı. Sığdır bunları da kadraja alır. | `test_sketch_annotation` |
-| Yardımcı (inşa) çizgileri | Uygulanmadı | Ayrı yardımcı çizgi türü yok. |
+| Elips ve spline delikli parça DXF gidiş-dönüş | Geçti: dış kontur, elips delik, döndürülmüş elips delik, spline+çizgi delik → 2 ELLIPSE, 1 SPLINE, 5 LINE; yeniden okununca tek parça, 3 delik, alan beklenenle %1 içinde. | `test_sketch_curve::test_holed_part_with_ellipse_and_spline_round_trip` |
+| Yardımcı (inşa) çizgileri kesime girmez | Geçti: Çizgi › Yardımcı çizgi (`XL`) sonsuz çizgi olarak ayrı listede tutulur, yakalamaya katılır, Sığdır'ı büyütmez. DXF'te `GOKWORKS-YARDIMCI` katmanında XLINE; Nesting okuyucusu XLINE/RAY'i atlar. Aktarılan parça 0;0–100;60. | `test_sketch_annotation::test_construction_lines_snap_but_never_reach_the_cut_or_the_fit` |
 
 ## Düzenleme araçları
 
@@ -89,11 +90,14 @@ Geometri türleri: Ç = çizgi, Y = yay, D = daire.
 | Relative angle (`lr`) | Çizgi › Çizgiye göre açılı (`LR`) | Tamam | Temel çizgi, üzerindeki yer; açı ve uzunluk alanlardan. `test_sketch_transform`, `test_sketch_modify_ui` |
 | Freehand (`fh`) | — | Yok | Kesim için uygun değil. |
 | Circle center, point (`c`, `ci`) | Daire (`C`) › Merkez ve çevre | Tamam | |
-| Circle 2 points (`c2`), 3 points (`c3`), center–radius (`cr`), tan-tan-radius (`tr`) | Daire › Çap üzerinden 2 nokta (`2P`), Çevreden 3 nokta (`3P`), Merkez ve sabit yarıçap, Teğet-teğet-yarıçap (`TTR`) | Tamam | `C2`, `C3`, `CR` LibreCAD adlarıyla da çalışır. |
-| Diğer daire yöntemleri (`cc`, `td`, `tc`, `t3`) | — | Yok | |
+| Circle 2 points (`c2`), 3 points (`c3`), center–radius (`cr`), tan-tan-radius (`tc`) | Daire › Çap üzerinden 2 nokta (`2P`), Çevreden 3 nokta (`3P`), Merkez ve sabit yarıçap, Teğet-teğet-yarıçap (`TTR`) | Tamam | `C2`, `C3`, `CR`, `TC` LibreCAD adlarıyla da çalışır (2.2.1 `rs_commands.cpp`: `tc` = circletan2cr). |
+| 2 nokta + yarıçap (`cc`), teğet + 2 nokta (`td`), iki teğet + nokta (`tr`), üç öğeye teğet (`t3`), yaydan daire (`cba`) | Daire › 2 nokta ve yarıçap, Teğet ve 2 nokta, İki teğet ve nokta, Üç öğeye teğet, Yaydan daire | Tamam | Teğetler çizgi, yay veya daire olabilir (Apollonius çözümü; tüm çözümlerden tıklanan yerlere en yakını). `cc`'de merkez tıklanan taraftadır. `cba` yayı tam daireyle değiştirir. 2.2.1'de `tr` = circletan2cp; GOKWORKS `TTR` teğet-teğet-yarıçaptır (`tc`). Esc seçimleri bırakır. `test_sketch_circle_methods` |
 | Arc 3 points (`a3`), center (`a`) | Yay (`A`) › 3 nokta, Merkez-başlangıç-bitiş (iki yön) | Tamam | |
 | Tangent arc (`at`) | Yay › Teğet yay (uçtan devam) (`AT`) | Tamam | Çizgi veya yay ucundan teğet devam eder; bitiş noktası tıklanır. LibreCAD'deki yarıçap/açı ile bitirme yok. `test_sketch_transform`, `test_sketch_modify_ui` |
-| Ellipse (`ea`, `ef`, `e4`, `e3`, `ei`), spline (`sp`), freehand (`fh`) | — | Yok | Kesim için çokgenleştirme gerekir. |
+| Ellipse axis (`ea`), elliptic arc (`ae`) | Eğri › Elips (merkez, iki eksen) (`EA`, `EL`), Eliptik yay (`AE`) | Tamam | DXF'e tam ELLIPSE yazılır (kesim okuyucusu düzleştirir). Taşı/döndür/ölçekle/aynala tanımı tam dönüştürür; aynalanan yay da doğru yazılır. Kırp/Uzat'ta sınır olabilir (çizgi × elips tam çözüm), kendisi kırpılamaz/ötelenemez/bölünemez. Yakalama: merkez, çeyrek, uç, kesişim. `test_sketch_curve` |
+| Ellipse inscribed (`ei`) | Eğri › Kutuya oturan elips (`EI`) | Kısmi | LibreCAD dört çizgiye teğet elips çizer; GOKWORKS iki köşeli eksene paralel kutu kullanır. `ef`, `e4`, `e3` yok. `test_sketch_curve` |
+| Spline (`spl`, `sf`), spline through points (`sp`, `stp`) | Eğri › Kontrol noktalı spline, Noktalardan geçen spline | Tamam | Kübik B-spline; Enter bitirir, ilk noktaya tıklamak kapatır, Esc vazgeçer. DXF SPLINE kontrol noktalarıyla yazılır, böylece kesim çizilenle aynıdır. Yön çevir (`MD`) çalışır. `test_sketch_curve` |
+| Freehand (`fh`) | — | Yok | Kesim için uygun değil. |
 | Polyline (`pl`) | Çizgi › Çoklu çizgi (`PL`), "Yay" kutusu | Kısmi | Çizgi ve teğet yay parçaları, `C` ile kapatma. Tek nesne değil: ayrı LINE/ARC olarak kaydedilir, Nesting uçları birleştirir. Polyline düzenleme komutları yok. `test_sketch_modify_ui` |
 | Text (`tx`, `mt`) | Yazı › Yazı ekle (`TX`, `MT`), Ölçü veya yazıyı sil | Kısmi | Tek satır, yükseklik seçilir. Çok satır, yazı tipi ve açı yok. `test_sketch_annotation` |
 | Dimensions aligned (`da`), horizontal (`dh`), vertical (`dv`), radius (`dr`), diameter (`dd`) | Ölçü (`DA`, `DH`, `DV`, `DR`, `DD`) | Tamam | Yazı yüksekliği seçilir, ondalık virgül. Ölçüler geometriye bağlı değil, geometri değişince güncellenmez. `test_sketch_annotation` |

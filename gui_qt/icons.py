@@ -124,6 +124,31 @@ def _draft_method_icon(painter, name):
         painter.restore()
 
     if tool=='circle':
+        if method=='two_points_radius':
+            painter.drawEllipse(9,13,30,30)
+            painter.drawLine(24,28,39,28)
+            markers((9,28),(39,28),(24,28))
+            return
+        if method=='tangent_two_points':
+            painter.drawEllipse(9,5,30,30)
+            painter.drawLine(4,35,44,35)
+            markers((24,35),(10,16),(38,16))
+            return
+        if method=='tangent_two_point':
+            painter.drawEllipse(12,12,24,24)
+            painter.drawLine(4,36,44,36); painter.drawLine(36,4,36,44)
+            markers((24,36),(36,24),(16,15))
+            return
+        if method=='tangent_three':
+            painter.drawEllipse(12,14,22,22)
+            painter.drawLine(4,36,44,36); painter.drawLine(12,4,12,44); painter.drawLine(20,6,44,30)
+            markers((23,36),(12,25),(31,17))
+            return
+        if method=='by_arc':
+            _dashed(painter,24,7,41,24)
+            painter.drawArc(7,7,34,34,90*16,270*16)
+            markers((24,7),(41,24))
+            return
         if method=='tangent':
             painter.drawEllipse(11,5,32,32)
             painter.drawLine(11,5,11,43)
@@ -163,6 +188,30 @@ def _draft_method_icon(painter, name):
                 painter.drawPolyline([QPointF(38,20),QPointF(42,26),QPointF(45,20)])
             else:
                 painter.drawPolyline([QPointF(31,5),QPointF(24,8),QPointF(30,13)])
+    elif tool=='curve':
+        if method=='ellipse_axes':
+            painter.drawEllipse(QRectF(4,12,40,24))
+            painter.drawLine(24,24,44,24); painter.drawLine(24,24,24,12)
+            markers((24,24),(44,24),(24,12))
+        elif method=='ellipse_arc':
+            painter.drawArc(QRectF(4,12,40,24),0,200*16)
+            _dashed(painter,24,24,44,24)
+            markers((44,24),(5,28))
+        elif method=='ellipse_box':
+            _dashed(painter,4,12,44,12); _dashed(painter,44,12,44,36)
+            _dashed(painter,44,36,4,36); _dashed(painter,4,36,4,12)
+            painter.drawEllipse(QRectF(4,12,40,24))
+            markers((4,36),(44,12))
+        else:
+            path = QPainterPath(QPointF(5,36))
+            path.cubicTo(QPointF(14,4),QPointF(30,44),QPointF(43,12))
+            painter.drawPath(path)
+            if method=='spline_control':
+                for a,b in (((5,36),(14,4)),((14,4),(30,44)),((30,44),(43,12))):
+                    _dashed(painter,*a,*b)
+                markers((5,36),(14,4),(30,44),(43,12))
+            else:
+                markers((5,36),(19,24),(30,27),(43,12))
     elif tool=='rectangle':
         if method=='corners':
             painter.drawRect(7,11,34,26)
@@ -213,6 +262,9 @@ def _draft_method_icon(painter, name):
         elif method=='orthogonal':
             painter.drawLine(6,40,42,40); painter.drawLine(24,40,24,8)
             painter.drawPolyline([QPointF(24,32),QPointF(32,32),QPointF(32,40)])
+        elif method=='construction':
+            _dashed(painter,2,44,46,4)
+            markers((16,31),(32,17))
         elif method=='relative':
             painter.drawLine(4,40,44,28); painter.drawLine(22,35,30,8)
             painter.drawArc(QRectF(12,25,20,20),16*20,16*50)
@@ -451,6 +503,11 @@ def icon(name, color=ICON_NEUTRAL):
         painter.drawArc(QRectF(18,18,22,22),90*16,90*16)
         painter.drawLine(28,18,42,18)
         painter.drawLine(28,8,42,8)
+    elif name == 'sketch_curve':
+        painter.drawEllipse(QRectF(4,14,26,18))
+        path = QPainterPath(QPointF(18,40))
+        path.cubicTo(QPointF(26,22),QPointF(38,44),QPointF(44,8))
+        painter.drawPath(path)
     elif name == 'sketch_point':
         painter.drawLine(14,24,34,24); painter.drawLine(24,14,24,34)
         painter.drawEllipse(QRectF(20,20,8,8))

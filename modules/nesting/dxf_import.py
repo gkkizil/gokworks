@@ -64,7 +64,8 @@ class PartDxfWriter:
                 self.modelspace.delete_entity(entity)
 
 SUPPORTED = {'LINE', 'ARC', 'CIRCLE', 'LWPOLYLINE', 'POLYLINE', 'SPLINE', 'ELLIPSE'}
-ANNOTATIONS = {'TEXT', 'MTEXT', 'DIMENSION', 'LEADER', 'MLEADER', 'POINT', 'HATCH', 'SOLID', 'ATTDEF', 'ATTRIB'}
+ANNOTATIONS = {'TEXT', 'MTEXT', 'DIMENSION', 'LEADER', 'MLEADER', 'POINT', 'HATCH', 'SOLID', 'ATTDEF', 'ATTRIB',
+               'XLINE', 'RAY'}    # construction lines are infinite and never cut
 POINT_LIMIT = 20000
 
 

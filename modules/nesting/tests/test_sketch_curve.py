@@ -1,0 +1,214 @@
+"""Ellipse and spline (LibreCAD ``ea``/``ei``/``spl``/``stp``) without Qt."""
+
+from math import pi
+
+import ezdxf
+import pytest
+from pytest import approx
+
+from modules.nesting.dxf_import import read_dxf
+from modules.nesting.sketch import (
+    Circle, Line, distance, drawn_part, ellipse, nearest_on_entity, save_sketch_dxf, spline_through,
+)
+from modules.nesting.sketch_info import entity_length
+from modules.nesting.sketch_modify import extend, intersections, length, reversed_entity, trim
+from modules.nesting.sketch_snap import snap_point
+from modules.nesting.sketch_transform import mirrored, rotated, scaled, stretch
+
+
+def frame(width=200, height=120):
+    x, y = width/2, height/2
+    corners = [(-x, -y), (x, -y), (x, y), (-x, y)]
+    return [Line(a, b) for a, b in zip(corners, corners[1:]+corners[:1])]
+
+
+def test_ellipse_points_follow_axes():
+    curve = ellipse((10, 5), (60, 5), (10, 30))
+    assert curve.closed and curve.kind == 'ellipse'
+    assert curve.definition[2] == approx((10, 30))
+    assert min(p[1] for p in curve.points) == approx(-20, abs=.05)
+    assert max(p[0] for p in curve.points) == approx(60)
+    # The minor end may be given anywhere on its side: only its distance from the axis counts.
+    assert ellipse((10, 5), (60, 5), (35, -20)).definition[2] == approx((10, 30))
+
+
+def test_ellipse_rejects_degenerate_input():
+    with pytest.raises(ValueError, match='ana ekseni'):
+        ellipse((0, 0), (0, 0), (0, 5))
+    with pytest.raises(ValueError, match='ana eksenin dışında'):
+        ellipse((0, 0), (50, 0), (20, 0))
+    with pytest.raises(ValueError, match='farklı'):
+        ellipse((0, 0), (50, 0), (0, 20), (1., 1.))
+
+
+def test_elliptic_arc_ends():
+    curve = ellipse((0, 0), (50, 0), (0, 20), (0., pi/2))
+    assert not curve.closed
+    assert curve.start == approx((50, 0)) and curve.end == approx((0, 20))
+
+
+def test_spline_passes_through_fit_points():
+    fit = [(0, 0), (20, 15), (45, -10), (70, 5)]
+    curve = spline_through(fit)
+    assert curve.start == approx(fit[0]) and curve.end == approx(fit[-1])
+    for point in fit[1:-1]:
+        assert distance(nearest_on_entity(curve, point), point) < .05
+    assert len(spline_through(fit[:2]).definition) == 2           # two points: a straight degree-1 spline
+    with pytest.raises(ValueError, match='en az iki'):
+        spline_through([(0, 0)])
+    with pytest.raises(ValueError, match='en az dört'):
+        spline_through(fit[:3], control=True)
+
+
+def test_transforms_map_the_definition_exactly():
+    curve = ellipse((0, 0), (50, 0), (0, 20))
+    turned = rotated(curve, (0, 0), 90)
+    assert turned.definition[1] == approx((0, 50)) and turned.definition[2] == approx((-20, 0))
+    assert scaled(curve, (0, 0), 2).definition[1] == approx((100, 0))
+    flipped = mirrored(ellipse((0, 0), (50, 0), (0, 20), (0., pi/2)), (0, 0), (0, 1))
+    assert flipped.start == approx((-50, 0)) and flipped.end == approx((0, 20))
+    moved = stretch([curve], (-60, -30), (60, 30), (5, 5))[0]
+    assert moved.definition[0] == approx((5, 5))
+
+
+def test_curve_is_a_trim_and_extend_boundary():
+    curve = ellipse((0, 0), (50, 0), (0, 20))
+    line = Line((-80, 0), (0, 0))
+    points = intersections(line, curve)
+    assert sorted(points) == [approx((-50, 0)), approx((50, 0))]
+    entities = [curve, line]
+    trimmed = trim(entities, 0, 1, (-70, 0))                       # the clicked side stays (LibreCAD)
+    assert trimmed[1].start == approx((-80, 0)) and trimmed[1].end == approx((-50, 0))
+    short = [curve, Line((-30, 0), (0, 0))]
+    assert extend(short, 0, 1, (-29, 0))[1].start == approx((-50, 0))
+    with pytest.raises(ValueError, match='kırpılamaz'):
+        trim([line, curve], 0, 1, (40, 0))
+
+
+def test_ellipse_arc_limits_its_intersections():
+    arc = ellipse((0, 0), (50, 0), (0, 20), (0., pi/2))
+    assert intersections(Line((-80, 0), (80, 0)), arc) == [approx((50, 0))]
+    assert intersections(Circle((0, 0), 30), ellipse((0, 0), (50, 0), (0, 20)))
+
+
+def test_length_reverse_and_info():
+    circle_like = ellipse((0, 0), (40, 0), (0, 40))
+    assert length(circle_like) == approx(2*pi*40, rel=1e-3)
+    spline = spline_through([(0, 0), (20, 15), (45, -10), (70, 5)])
+    back = reversed_entity(spline)
+    assert back.start == approx(spline.end) and back.end == approx(spline.start)
+    assert entity_length(circle_like).startswith('Elips Uzunluk 251,')
+    assert 'kontrol noktası' in entity_length(spline)
+
+
+def test_snaps_on_ellipse():
+    curve = ellipse((0, 0), (50, 0), (0, 20))
+    modes = {'center', 'quadrant', 'intersection'}
+    assert snap_point((1, 1), [curve], modes, 5).point == approx((0, 0))
+    assert snap_point((-49, 1), [curve], modes, 5).point == approx((-50, 0))
+    crossing = snap_point((-40, 11), [curve, Line((-40, -40), (-40, 40))], modes, 5)
+    assert crossing.mode == 'intersection' and crossing.point == approx((-40, 12), abs=.05)
+
+
+def test_holed_part_with_ellipse_and_spline_round_trip(tmp_path):
+    hole = ellipse((-40, 0), (-10, 0), (-40, 20))
+    rotated_hole = rotated(ellipse((50, 0), (75, 0), (50, 10)), (50, 0), 30)
+    slot = [spline_through([(10, -30), (20, -20), (30, -30)]), Line((30, -30), (10, -30))]
+    entities = [*frame(), hole, rotated_hole, *slot]
+    part = drawn_part(entities, 'P1', 'S235JR', 2, 1)
+    path = tmp_path/'curve.dxf'
+    save_sketch_dxf(entities, path)
+    space = ezdxf.readfile(path).modelspace()
+    assert sorted(e.dxftype() for e in space) == ['ELLIPSE', 'ELLIPSE', 'LINE', 'LINE', 'LINE', 'LINE', 'LINE', 'SPLINE']
+    again = read_dxf(path, material='S235JR', thickness=2, quantity=1)
+    assert len(again) == 1 and len(again[0].polygon.interiors) == 3 == len(part.polygon.interiors)
+    expected = 200*120-pi*30*20-pi*25*10
+    assert again[0].area < expected and again[0].area == approx(expected, rel=.01)
+
+
+def test_mirrored_ellipse_arc_writes_the_same_dxf_curve(tmp_path):
+    arc = mirrored(ellipse((0, 0), (50, 0), (0, 20), (.3, 2.)), (0, 0), (1, 1))
+    path = tmp_path/'arc.dxf'
+    save_sketch_dxf([arc], path)
+    written = next(iter(ezdxf.readfile(path).modelspace()))
+    ends = {tuple(round(v, 6) for v in tuple(point)[:2]) for point in (written.start_point, written.end_point)}
+    assert ends == {tuple(round(v, 6) for v in point) for point in (arc.start, arc.end)}
+
+
+# ---------------------------------------------------------------- drawing tab (Qt)
+from PySide6.QtCore import Qt  # noqa: E402
+
+from .test_nesting_gui import window  # noqa: E402,F401
+from .test_sketch_drafting import send_command  # noqa: E402
+from .test_sketch_trim_ui import click, start  # noqa: E402
+
+
+def drawn_curves(sketch):
+    return [entity for entity in sketch.entities if type(entity).__name__ == 'Curve']
+
+
+def test_ellipse_by_mouse_and_command_line_match(window, qtbot):
+    typed = start(qtbot, window, frame())
+    for text in ('ea', '0,0', '50,0', '0,20'):
+        send_command(qtbot, typed, text)
+    [a] = drawn_curves(typed)                                     # the same page is reused below
+    clicked = start(qtbot, window, frame())
+    clicked.activate_tool('curve')
+    assert clicked.method == 'ellipse_axes'
+    for point in ((0, 0), (50, 0), (0, 20)):
+        click(qtbot, clicked, point)
+    [b] = drawn_curves(clicked)
+    assert a.definition == (approx((0, 0)), approx((50, 0)), approx((0, 20)))
+    for p, q in zip(a.definition, b.definition):
+        assert q == approx(p, abs=.3)
+
+
+def test_elliptic_arc_and_box_from_the_command_line(window, qtbot):
+    sketch = start(qtbot, window, frame())
+    for text in ('ae', '0,0', '50,0', '0,20', '60,0', '0,30'):
+        send_command(qtbot, sketch, text)
+    [arc] = drawn_curves(sketch)
+    assert arc.start == approx((50, 0)) and arc.end == approx((0, 20))
+    for text in ('ei', '-80,-50', '@40,20'):
+        send_command(qtbot, sketch, text)
+    box = drawn_curves(sketch)[-1]
+    assert box.definition == (approx((-60, -40)), approx((-40, -40)), approx((-60, -30)))
+
+
+def test_spline_collects_points_until_enter_and_supports_escape_and_undo(window, qtbot):
+    sketch = start(qtbot, window, frame())
+    before = len(sketch.entities)
+    for text in ('sp', '0,0', '20,15'):
+        send_command(qtbot, sketch, text)
+    qtbot.keyClick(sketch.view.viewport(), Qt.Key_Escape)
+    assert not sketch.pending and len(sketch.entities) == before
+    for text in ('0,0', '20,15', '45,-10', '70,5', ''):
+        send_command(qtbot, sketch, text)
+    [spline] = drawn_curves(sketch)
+    assert spline.start == approx((0, 0)) and spline.end == approx((70, 5))
+    assert sketch.view.scene() is not None
+    sketch.undo()
+    assert not drawn_curves(sketch)
+    sketch.redo()
+    assert drawn_curves(sketch)
+
+
+def test_control_spline_needs_four_points(window, qtbot):
+    sketch = start(qtbot, window, frame())
+    for text in ('spl', '0,0', '10,20', '30,20'):
+        send_command(qtbot, sketch, text)
+    sketch.command_input.setText('')
+    qtbot.keyClick(sketch.command_input, Qt.Key_Return)
+    assert 'dört' in sketch.note.text() and not drawn_curves(sketch)
+    for text in ('40,0', ''):
+        send_command(qtbot, sketch, text)
+    [spline] = drawn_curves(sketch)
+    assert spline.start == approx((0, 0)) and spline.end == approx((40, 0))
+
+
+def test_line_trims_at_a_drawn_ellipse(window, qtbot):
+    sketch = start(qtbot, window, [*frame(), ellipse((0, 0), (50, 0), (0, 20)), Line((-80, 0), (0, 0))])
+    send_command(qtbot, sketch, 'tm')
+    click(qtbot, sketch, (0, -20))
+    click(qtbot, sketch, (-70, 0))
+    assert sketch.entities[-1].end == approx((-50, 0), abs=1e-6)
