@@ -187,3 +187,15 @@ def test_tangent_arc_continues_from_the_picked_end():
         tangent_arc(edge, (9., 0.), (30., 0.))
     with pytest.raises(ValueError, match='ucundan'):
         tangent_arc(Circle((0., 0.), 5.), (5., 0.), (9., 9.))
+
+
+def test_rotate_two_turns_about_both_centres():
+    from modules.nesting.sketch_transform import rotate_two_copy
+    edge = [Line((10., 0.), (20., 0.))]
+    result, _made = rotate_two_copy(edge, [0], (0., 0.), (10., 0.), 90., 0.)
+    assert [*result[0].start, *result[0].end] == approx([0, 10, 0, 20])
+    # 90° about the origin carries the second centre to (0, 10); −90° about it brings the edge back level.
+    result, _made = rotate_two_copy(edge, [0], (0., 0.), (10., 0.), 90., -90.)
+    assert [*result[0].start, *result[0].end] == approx([0, 10, 10, 10])
+    with pytest.raises(ValueError, match='en az biri'):
+        rotate_two_copy(edge, [0], (0., 0.), (10., 0.), 0., 360.)

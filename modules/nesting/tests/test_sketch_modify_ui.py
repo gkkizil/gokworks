@@ -286,3 +286,16 @@ def test_relative_zero_can_be_set_and_locked(window, qtbot):
     assert sketch.view.relative_zero == ((0., 0.), True)
     send_command(qtbot, sketch, 'RZL')
     assert not sketch.relative_locked
+
+
+def test_rotate_two_from_the_command_line(window, qtbot):
+    sketch = start(qtbot, window, (Line((10., 0.), (20., 0.)),))
+    sketch.selection.select([0])
+    send_command(qtbot, sketch, 'R2')
+    assert sketch.line_angle.isVisibleTo(sketch) and sketch.second_angle.isVisibleTo(sketch)
+    send_command(qtbot, sketch, '90 -90')
+    assert (sketch.line_angle.value(), sketch.second_angle.value()) == (90., -90.)
+    send_command(qtbot, sketch, '0,0')
+    send_command(qtbot, sketch, '10,0')
+    assert [*sketch.entities[0].start, *sketch.entities[0].end] == approx([0, 10, 10, 10])
+

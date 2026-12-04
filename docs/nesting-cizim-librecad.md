@@ -66,7 +66,7 @@ Geometri türleri: Ç = çizgi, Y = yay, D = daire.
 | Scale (`sz`) | Dönüştür › Ölçekle (`SZ`) | Kısmi | Ç, Y, D | Yalnız eş oranlı (X/Y ayrı ölçek yok). Çarpan `2` ya da `F 1,5`. | aynı |
 | Mirror (`mi`) | Dönüştür › Aynala (`MI`) | Tamam | Ç, Y, D | Orijinali koru. Yayın yönü çevrilir. | aynı |
 | Move and Rotate (`mr`) | Dönüştür › Taşı ve döndür (`MR`) | Tamam | D | Açı alanı veya `A 30`; kopya k, k·Δ taşınıp taşınmış taban çevresinde k·açı döner (LibreCAD gibi). | `test_sketch_transform`, `test_sketch_modify_ui` |
-| Rotate Two (`r2`) | — | Yok | | | |
+| Rotate Two (`r2`) | Dönüştür › İki merkezli döndür (`R2`) | Tamam | D | İki açı alanı veya `90 -90`; ikinci merkez birinci dönüşle taşınır (LibreCAD gibi). Kopya/orijinali koru. | `test_sketch_transform`, `test_sketch_modify_ui` |
 | Revert direction (`md`, `rev`) | Seçime `MD` | Tamam | Ç, Y | Yalnız komut satırından. | `test_sketch_modify`, `test_sketch_modify_ui` |
 | Delete (`er`, `del`) | Seçiliyi sil, Delete, `ER` | Tamam | Hepsi | | `test_sketch_modify_ui` |
 | Properties (`mp`) | Seç + `MP` › Özellikler penceresi | Kısmi | S | Tek öğe: çizgi uçları, daire merkez/yarıçap, yay merkez/yarıçap/açılar; geri alınabilir. Katman/renk yok. | `test_sketch_properties` |

@@ -24,7 +24,7 @@ from .sketch_properties import properties, with_properties
 from .sketch_info import entity_length, line_angle, point_distance, polygon_area
 from .sketch_modify import extend, length, lengthen, reversed_entity, trim, trim_two
 from .sketch_transform import (bevel, distance_to_support, divide, mirror_copy, move_copy, move_rotate_copy, offset,
-                               rotate_copy,
+                               rotate_copy, rotate_two_copy,
                                scale_copy, stretch)
 from .sketch_rulers import CoordinateRuler, RULER_HEIGHT, RULER_WIDTH, draw_coordinates, measurement, ruler_spacing
 from .sketch_selection import SketchSelection
@@ -402,7 +402,7 @@ class SketchPage(QWidget):
         'le':('extend','amount'),'lengthen':('extend','amount'),'modlengthen':('extend','amount'),
         'boy':('extend','amount'),'boyt':('extend','total'),
         'mv':('transform','move'),'move':('transform','move'),'taşı':('transform','move'),'tasi':('transform','move'),
-        'mr':('transform','move_rotate'),'moverotate':('transform','move_rotate'),
+        'mr':('transform','move_rotate'),'r2':('transform','rotate_two'),'rotate2':('transform','rotate_two'),'moverotate':('transform','move_rotate'),
         'ro':('transform','rotate'),'rotate':('transform','rotate'),'döndür':('transform','rotate'),
         'sz':('transform','scale'),'scale':('transform','scale'),'ölçekle':('transform','scale'),
         'mi':('transform','mirror'),'mirror':('transform','mirror'),'aynala':('transform','mirror'),
@@ -429,7 +429,7 @@ class SketchPage(QWidget):
 
     HELP = ('Komutlar: L çizgi · C daire · 2P/3P/TTR daire yöntemleri · A yay · AT teğet yay · PO nokta · REC dikdörtgen · F radyüs · '
             'TM kırp · T2 iki öğeyi kırp · EX uzat · LE boy değiştir (eksi kısaltır) · BOYT toplam uzunluk · '
-            'ALINE açılı, LH/LV yatay/dikey, BI açıortay, LT teğet, LC iki daireye teğet, OR dik çizgi · PP/PV/P2 çokgen (sayı: kenar) · DA/DH/DV/DR/DD ölçü · TX yazı · ID/DIST mesafe · II uzunluk · IA açı · AA alan · MV taşı · MR taşı ve döndür · RO döndür · SZ ölçekle · MI aynala · SS gerdir · MO ötele · CH pah · DI böl · '
+            'ALINE açılı, LH/LV yatay/dikey, BI açıortay, LT teğet, LC iki daireye teğet, OR dik çizgi · PP/PV/P2 çokgen (sayı: kenar) · DA/DH/DV/DR/DD ölçü · TX yazı · ID/DIST mesafe · II uzunluk · IA açı · AA alan · MV taşı · MR taşı ve döndür · R2 iki merkezli döndür · RO döndür · SZ ölçekle · MI aynala · SS gerdir · MO ötele · CH pah · DI böl · '
             'N sayı kopya · ER sil · MD yön çevir (seçime) · SA tümünü seç · MP özellikler · IS seçimi ters çevir · '
             'SEÇ seçim · C (çizgide) konturu kapat · U geri al · YİNELE · ESC iptal. '
             'Nokta: X,Y · @X,Y göreli · @mesafe<açı · RZ X,Y göreli sıfır, RZL kilitle. Daire/radyüs: R değer, D değer (çap). '
@@ -838,6 +838,12 @@ class SketchPage(QWidget):
         self.line_angle.setValue(30.)
         self.line_angle.setKeyboardTracking(False)
         self.line_angle_label = field('Açı (°)',self.line_angle)
+        self.second_angle = QDoubleSpinBox()
+        self.second_angle.setDecimals(3)
+        self.second_angle.setRange(-360.,360.)
+        self.second_angle.setValue(0.)
+        self.second_angle.setKeyboardTracking(False)
+        self.second_angle_label = field('Açı 2 (°)',self.second_angle)
         self.line_length = millimetres(.001,50.)
         self.line_length_label = field('Uzunluk (mm)',self.line_length)
         self.text_height = millimetres(.1,3.5)
@@ -874,12 +880,13 @@ class SketchPage(QWidget):
             'sides':(self.sides_label,self.sides),
             'height':(self.text_height_label,self.text_height),
             'angle':(self.line_angle_label,self.line_angle),
+            'angle2':(self.second_angle_label,self.second_angle),
             'length':(self.line_length_label,self.line_length),
             'text':(self.note_text,),
         }
         box.setMinimumHeight(self.radius.sizeHint().height())
         for control in (self.radius,self.amount,self.offset_distance,self.bevel_first,self.bevel_second,
-                        self.copies,self.sides,self.text_height,self.line_angle,self.line_length):
+                        self.copies,self.sides,self.text_height,self.line_angle,self.second_angle,self.line_length):
             control.valueChanged.connect(self.update_preview)
         self.keep_original.toggled.connect(self.update_preview)
         self.bevel_trim.toggled.connect(self.update_preview)
@@ -904,7 +911,8 @@ class SketchPage(QWidget):
         if key=='offset':
             return {'offset','copies'} if method=='side' else {'copies'}
         if key=='transform':
-            return {'stretch':set(),'mirror':{'keep'},'move_rotate':{'angle','copies','keep'}}.get(method,{'copies','keep'})
+            return {'stretch':set(),'mirror':{'keep'},'move_rotate':{'angle','copies','keep'},
+                    'rotate_two':{'angle','angle2','copies','keep'}}.get(method,{'copies','keep'})
         return set()
 
     @property
@@ -1175,6 +1183,10 @@ class SketchPage(QWidget):
             if values[0]<=0:
                 raise ValueError('Öteleme mesafesi sıfırdan büyük olmalı.')
             self.offset_distance.setValue(values[0])
+        elif (key,method)==('transform','rotate_two') and len(values) in (1,2) and ',' not in original:
+            self.line_angle.setValue(values[0])
+            if len(values)==2:
+                self.second_angle.setValue(values[1])
         elif key=='fillet' and method=='bevel' and len(values) in (1,2):
             if min(values)<=0:
                 raise ValueError('Pah uzunlukları sıfırdan büyük olmalı.')
@@ -1771,6 +1783,9 @@ class SketchPage(QWidget):
         if method=='move':
             base,target = points
             return move_copy(self.entities,self.modify_indices,(target[0]-base[0],target[1]-base[1]),**options)
+        if method=='rotate_two':
+            return rotate_two_copy(self.entities,self.modify_indices,*points,self.line_angle.value(),
+                                   self.second_angle.value(),**options)
         if method=='move_rotate':
             return move_rotate_copy(self.entities,self.modify_indices,*points,self.line_angle.value(),**options)
         center,reference,target = points

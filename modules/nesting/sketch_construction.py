@@ -174,6 +174,10 @@ METHODS = {
             'Taban noktasını belirtin; açıyı alana veya A 30 diye yazın.',
             'Hedef noktayı belirtin veya @X,Y girin; öğeler hedefte açı kadar döner.',
         )),
+        'rotate_two': Method('İki merkezli döndür', (
+            'Birinci döndürme merkezini belirtin; açıları alanlara veya "30 15" diye yazın.',
+            'İkinci döndürme merkezini belirtin; öğeler önce birinci, sonra ikinci merkez çevresinde döner.',
+        )),
         'scale': Method('Ölçekle', (
             'Ölçek merkezini belirtin.',
             'Çarpanı yazın (ör. 2 veya F 1,5) ya da referans noktasını belirtin.',
