@@ -24,7 +24,7 @@ from .sketch_blocks import Insertion, exploded, regenerate_inserts, ACI_COLORS, 
 from .sketch_polyline import delete_between, delete_node, join, offset_chain, trim_segments
 from .sketch_construction import METHODS, orthogonal_tangent, bisector_lines, circle_with_radius, line_construction, orthogonal_line, relative_line, tangent_arc, tangent_between, tangent_from_point,\
      circle_by_arc, construction, coordinate, ellipse_inscribed, fillet_pair, tangent_circle_through, position, scalar, tangent_circle
-from .sketch_annotation import ALIGNMENTS, FONTS, GUIDE_LAYER, AngularDimension, Guide, Hatch, Leader, Mark, Note, RadialDimension, angular_dimension, guide_segment, guide_through, hatch_at, layout, leader, leader_points_left, linear_dimension, nearest_annotation
+from .sketch_annotation import ALIGNMENTS, FONTS, GUIDE_LAYER, AngularDimension, Guide, Hatch, Leader, Mark, Note, RadialDimension, Segment, angular_dimension, guide_segment, guide_through, hatch_at, layout, leader, leader_points_left, linear_dimension, nearest_annotation
 from .sketch_properties import properties, with_properties
 from .sketch_info import entity_distance, entity_length, line_angle, point_distance, polygon_area, total_length
 from .sketch_modify import crossed_by, extend, length, lengthen, reversed_entity, trim, trim_two
@@ -164,8 +164,8 @@ class SketchView(QGraphicsView):
 
     def set_annotations(self, annotations):
         annotations = [item for item in annotations if layer_of(item) not in self.hidden_layers]
-        lines,text = annotation_paths([item for item in annotations if not isinstance(item,Guide)])
-        self.guide_lines.setPath(annotation_paths([item for item in annotations if isinstance(item,Guide)])[0])
+        lines,text = annotation_paths([item for item in annotations if not isinstance(item,(Guide,Segment))])
+        self.guide_lines.setPath(annotation_paths([item for item in annotations if isinstance(item,(Guide,Segment))])[0])
         self.annotation_lines.setPath(lines)
         self.annotation_text.setPath(text)
         self.show_annotation_preview(())
@@ -1746,8 +1746,10 @@ class SketchPage(QWidget):
     def snap_entities(self):
         """Drawing entities plus construction lines, which snap but are never cut (hidden layers do not snap)."""
         hidden = self.hidden_indices()
-        return [*(entity for i,entity in enumerate(self.entities) if i not in hidden),*(Line(*guide_segment(item)) for item in self.annotations
-                                 if isinstance(item,Guide) and GUIDE_LAYER not in self.hidden_layers)]
+        helpers = [] if GUIDE_LAYER in self.hidden_layers else [
+            Line(*guide_segment(item)) if isinstance(item,Guide) else Line(item.start,item.end)
+            for item in self.annotations if isinstance(item,(Guide,Segment)) and distance(*layout(item)[0][0])>1e-9]
+        return [*(entity for i,entity in enumerate(self.entities) if i not in hidden),*helpers]
 
     def acquire_snap(self, point, entities, *, endpoint_only=False, **options):
         modes = {'endpoint'} if endpoint_only else set()
