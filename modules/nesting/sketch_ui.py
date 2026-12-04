@@ -20,7 +20,7 @@ from .sketch import Arc, Circle, Curve, Line, distance, distance_to_entity, draw
 from .sketch_blocks import LAYERS, insert_block, layer_named, layer_of, make_block
 from .sketch_polyline import delete_between, delete_node, join, offset_chain, trim_segments
 from .sketch_construction import METHODS, bisector_lines, circle_with_radius, line_construction, orthogonal_line, relative_line, tangent_arc, tangent_between, tangent_from_point,\
-     circle_by_arc, construction, coordinate, fillet_pair, tangent_circle_through, position, scalar, tangent_circle
+     circle_by_arc, construction, coordinate, ellipse_inscribed, fillet_pair, tangent_circle_through, position, scalar, tangent_circle
 from .sketch_annotation import GUIDE_LAYER, AngularDimension, Guide, Hatch, Leader, Mark, Note, RadialDimension, angular_dimension, guide_segment, guide_through, hatch_at, layout, leader, leader_points_left, linear_dimension, nearest_annotation
 from .sketch_properties import properties, with_properties
 from .sketch_info import entity_distance, entity_length, line_angle, point_distance, polygon_area, total_length
@@ -445,7 +445,8 @@ class SketchPage(QWidget):
         'ef':('curve','ellipse_foci'),'ellipse3p':('curve','ellipse_foci'),
         'e3':('curve','ellipse_center3'),'ellipsec3p':('curve','ellipse_center3'),
         'e4':('curve','ellipse_points4'),'ellipse4p':('curve','ellipse_points4'),
-        'ei':('curve','ellipse_box'),'ie':('curve','ellipse_box'),'ellipseinscribed':('curve','ellipse_box'),'elipskutu':('curve','ellipse_box'),
+        'ei':('curve','ellipse_lines'),'ie':('curve','ellipse_lines'),'ellipseinscribed':('curve','ellipse_lines'),
+        'eb':('curve','ellipse_box'),'elipskutu':('curve','ellipse_box'),
         'spl':('curve','spline_control'),'sf':('curve','spline_control'),'spline':('curve','spline_control'),
         'sp':('curve','spline_points'),'stp':('curve','spline_points'),'spline2':('curve','spline_points'),'eğri':('curve','spline_points'),
         'tc':('circle','tangent'),'circletan2cr':('circle','tangent'),
@@ -473,12 +474,13 @@ class SketchPage(QWidget):
                           'mp':'properties','properties':'properties','özellik':'properties','ozellik':'properties'}
     TARGET_TOOLS = ('trim','extend','offset','divide')
     # Circle methods that pick entities, then points: (entities, points).
-    CIRCLE_PICKS = {'tangent_two_points':(1,2),'tangent_two_point':(2,1),'tangent_three':(3,0),'by_arc':(1,0)}
+    CIRCLE_PICKS = {'tangent_two_points':(1,2),'tangent_two_point':(2,1),'tangent_three':(3,0),'by_arc':(1,0),
+                    'ellipse_lines':(4,0)}
     INFO_TARGETS = ('length','angle')
 
     HELP = ('Komutlar: L çizgi · PL çoklu çizgi (Yay kutusu) · C daire · 2P/3P/TTR daire yöntemleri · A yay · AT teğet yay · PO nokta · REC dikdörtgen · F radyüs · '
             'TM kırp · T2 iki öğeyi kırp · EX uzat · LE boy değiştir (eksi kısaltır) · BOYT toplam uzunluk · '
-            'EA elips · AE eliptik yay · EI kutuya elips · SPL/SP spline · ALINE açılı, LH/LV yatay/dikey, BI açıortay, LT teğet, LC iki daireye teğet, OR dik çizgi, LR çizgiye göre açılı, XL yardımcı çizgi · PP/PV/P2 çokgen (sayı: kenar) · DA/DH/DV/DR/DD/DG ölçü · TX yazı · LD kılavuz · ID/DIST mesafe · IP nokta-öğe mesafesi · II uzunluk (seçimde toplam) · IA açı · AA alan · MV taşı · MR taşı ve döndür · R2 iki merkezli döndür · RO döndür · SZ ölçekle · MI aynala · SS gerdir · MO ötele · CH pah · DI böl · '
+            'EA elips · AE eliptik yay · EI dört çizgiye teğet elips · EB kutuya elips · EF/E3/E4 elips · SPL/SP spline · ALINE açılı, LH/LV yatay/dikey, BI açıortay, LT teğet, LC iki daireye teğet, OR dik çizgi, LR çizgiye göre açılı, XL yardımcı çizgi · PP/PV/P2 çokgen (sayı: kenar) · DA/DH/DV/DR/DD/DG ölçü · TX yazı · LD kılavuz · ID/DIST mesafe · IP nokta-öğe mesafesi · II uzunluk (seçimde toplam) · IA açı · AA alan · MV taşı · MR taşı ve döndür · R2 iki merkezli döndür · RO döndür · SZ ölçekle · MI aynala · SS gerdir · MO ötele · CH pah · DI böl · '
             'N sayı kopya · ER sil · MD yön çevir (seçime) · SA tümünü seç · TN seçimi kaldır · SI çizginin kestiklerini seç · MP özellikler · IS seçimi ters çevir · '
             'SEÇ seçim · C (çizgide) konturu kapat · U geri al · YİNELE · ESC iptal. '
             'Nokta: X,Y · @X,Y göreli · @mesafe<açı · RZ X,Y göreli sıfır, RZL kilitle. Daire/radyüs: R değer, D değer (çap). '
@@ -1922,18 +1924,21 @@ class SketchPage(QWidget):
         return delete_between(self.entities,*points)
 
     def circle_picking(self):
-        return self.active_tool=='circle' and self.method in self.CIRCLE_PICKS
+        return (self.active_tool=='circle' and self.method in self.CIRCLE_PICKS
+                or (self.active_tool,self.method)==('curve','ellipse_lines'))
 
     def circle_hit(self,point):
         """Nearest line/arc/circle (only arcs for Yaydan daire) not picked yet."""
         picked = {index for index,_ in self.circle_picks}
-        kinds = (Arc,) if self.method=='by_arc' else (Line,Arc,Circle)
+        kinds = (Arc,) if self.method=='by_arc' else (Line,) if self.method=='ellipse_lines' else (Line,Arc,Circle)
         candidates = ((distance_to_entity(entity,point),i) for i,entity in enumerate(self.entities)
                       if i not in picked and isinstance(entity,kinds))
         gap,index = min(candidates,default=(float('inf'),None))
         return index if gap<=7/self.view.transform().m11() else None
 
     def circle_result(self,picks,points):
+        if self.method=='ellipse_lines':
+            return [*self.entities,ellipse_inscribed([self.entities[i] for i,_ in picks])]
         if self.method=='by_arc':
             index,_ = picks[0]
             entities = list(self.entities)
@@ -1947,7 +1952,8 @@ class SketchPage(QWidget):
         if len(self.circle_picks)<wanted:
             hit = self.circle_hit(point)
             if hit is None:
-                raise ValueError('Yay seçin.' if self.method=='by_arc' else 'Çizgi, yay veya daire seçin.')
+                raise ValueError('Yay seçin.' if self.method=='by_arc' else 'Çizgi seçin.' if self.method=='ellipse_lines'
+                                 else 'Çizgi, yay veya daire seçin.')
             picks = [*self.circle_picks,(hit,point)]
         else:
             if self.pending and distance(self.pending[-1],point)<=1e-7:

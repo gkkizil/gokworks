@@ -63,7 +63,8 @@ Kaynak: `7793f30` sonrası `main`.
   köşede "Kırp" seçeneği (ölçü/yazı DXF'te ayrı katmanda, kesime girmez);
   LibreCAD komut adları (TM, T2, LE, MO, CH, DI, MV, RO, SZ, MI, SS…), araç grupları
   ve yalnız etkin adımın seçenekleri. Karşılaştırma: [docs/nesting-cizim-librecad.md](docs/nesting-cizim-librecad.md).
-- Nesting çizimine **Eğri** aracı: elips (`EA`), eliptik yay (`AE`), kutuya elips (`EI`),
+- Nesting çizimine **Eğri** aracı: elips (`EA`), eliptik yay (`AE`), dört çizgiye teğet elips (`EI`),
+  kutuya elips (`EB`),
   odaklardan (`EF`), merkez ve üç nokta (`E3`), dört nokta (`E4`)
   ve spline (`SPL`, `SP`); DXF'e tam ELLIPSE/SPLINE yazılır, delik olarak aktarılabilir.
   Elips Özellikler (`MP`) penceresinde düzenlenebilir.

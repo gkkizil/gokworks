@@ -210,6 +210,9 @@ def _draft_method_icon(painter, name):
         elif method=='ellipse_points4':
             painter.drawEllipse(QRectF(4,12,40,24))
             markers((4,24),(44,24),(24,12),(24,36))
+        elif method=='ellipse_lines':
+            painter.drawPolygon([QPointF(2,40),QPointF(46,40),QPointF(38,6),QPointF(8,10)])
+            painter.drawEllipse(QRectF(7,12,34,27))
         elif method=='ellipse_box':
             _dashed(painter,4,12,44,12); _dashed(painter,44,12,44,36)
             _dashed(painter,44,36,4,36); _dashed(painter,4,36,4,12)

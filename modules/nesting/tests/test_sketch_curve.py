@@ -169,7 +169,7 @@ def test_elliptic_arc_and_box_from_the_command_line(window, qtbot):
         send_command(qtbot, sketch, text)
     [arc] = drawn_curves(sketch)
     assert arc.start == approx((50, 0)) and arc.end == approx((0, 20))
-    for text in ('ei', '-80,-50', '@40,20'):
+    for text in ('eb', '-80,-50', '@40,20'):
         send_command(qtbot, sketch, text)
     box = drawn_curves(sketch)[-1]
     assert box.definition == (approx((-60, -40)), approx((-40, -40)), approx((-60, -30)))
@@ -272,3 +272,33 @@ def test_ellipse_foci_from_the_command_line(window, qtbot):
     for text in ('ef', '-30,0', '30,0', '0,40'):
         send_command(qtbot, sketch, text)
     assert drawn_curves(sketch)[0].definition[1] == approx((50, 0))
+
+
+def test_ellipse_inscribed_in_four_lines_by_mouse(window, qtbot):
+    from modules.nesting.sketch_construction import ellipse_inscribed
+    sides = [Line((0., 0.), (20., 0.)), Line((20., 0.), (20., 10.)), Line((20., 10.), (0., 10.)), Line((0., 10.), (0., 0.))]
+    box = ellipse_inscribed(sides)
+    assert box.definition == (approx((10, 5)), approx((20, 5)), approx((10, 10)))
+    quad = [Line((0., 0.), (40., 0.)), Line((40., 0.), (30., 20.)), Line((30., 20.), (5., 25.)), Line((5., 25.), (0., 0.))]
+    general = ellipse_inscribed(quad)
+    for side in quad:                         # touches every side, stays on its inner side
+        (x1, y1), (x2, y2) = side.start, side.end
+        size = ((x2-x1)**2+(y2-y1)**2)**.5
+        gaps = [((x2-x1)*(p[1]-y1)-(y2-y1)*(p[0]-x1))/size for p in general.points]
+        assert min(gaps) == approx(0, abs=0.02) and min(gaps) > -1e-6
+    with pytest.raises(ValueError, match='teğet elips yok'):
+        ellipse_inscribed([Line((0., 0.), (10., 0.)), Line((0., 1.), (10., 1.)), Line((0., 2.), (10., 2.)), Line((0., 3.), (10., 3.))])
+    sketch = start(qtbot, window, quad)
+    send_command(qtbot, sketch, 'EI')
+    assert (sketch.active_tool, sketch.method) == ('curve', 'ellipse_lines')
+    for side in quad:
+        middle = ((side.start[0]+side.end[0])/2, (side.start[1]+side.end[1])/2)
+        click(qtbot, sketch, middle)
+    [made] = drawn_curves(sketch)
+    assert made.definition == tuple(approx(p, abs=1e-6) for p in general.definition)
+    sketch.undo()
+    assert sketch.entities == quad
+    send_command(qtbot, sketch, 'EI')
+    click(qtbot, sketch, (20., 0.))
+    send_command(qtbot, sketch, 'ESC')
+    assert not sketch.circle_picks
