@@ -41,6 +41,16 @@ class RadialDimension:
 
 
 @dataclass(frozen=True)
+class AngularDimension:
+    """Angle between two lines, drawn as an arc about their intersection (LibreCAD ``dg``)."""
+    vertex: Point
+    start: float                   # degrees, counter-clockwise from +X
+    sweep: float                   # degrees, positive
+    radius: float
+    height: float = 3.5
+
+
+@dataclass(frozen=True)
 class Note:
     position: Point
     text: str
@@ -80,7 +90,27 @@ def linear_dimension(start, end, location, kind='aligned', height=3.5):
     return dimension
 
 
+def angular_dimension(first, second, location, height=3.5):
+    """The angle of the sector of two crossing lines that contains ``location``."""
+    from .sketch_transform import corner_of
+    vertex = corner_of(first, second)
+    radius = distance(vertex, location)
+    if radius <= EPS:
+        raise ValueError('Ölçü yayının yeri köşeden farklı olmalı.')
+    if not height > 0:
+        raise ValueError('Yazı yüksekliği sıfırdan büyük olmalı.')
+    bounds = sorted({round(degrees(atan2(line.end[1]-line.start[1], line.end[0]-line.start[0]))+turn, 9) % 360
+                     for line in (first, second) for turn in (0, 180)})
+    aim = degrees(atan2(location[1]-vertex[1], location[0]-vertex[0])) % 360
+    for low, high in zip(bounds, bounds[1:]+[bounds[0]+360]):
+        if (aim-low) % 360 < high-low:
+            return AngularDimension(vertex, low, high-low, radius, height)
+    return AngularDimension(vertex, bounds[0], bounds[1]-bounds[0], radius, height)
+
+
 def measured(item):
+    if isinstance(item, AngularDimension):
+        return item.sweep
     if isinstance(item, RadialDimension):
         return item.radius*(2 if item.diameter else 1)
     ux, uy = _direction(item)
@@ -88,6 +118,8 @@ def measured(item):
 
 
 def label(item):
+    if isinstance(item, AngularDimension):
+        return _number(item.sweep)+'°'
     if isinstance(item, RadialDimension):
         return ('Ø' if item.diameter else 'R')+_number(measured(item))
     return _number(measured(item))
@@ -120,6 +152,17 @@ def layout(item):
     if isinstance(item, Mark):
         x, y = item.position
         return [((x-ARROW/2, y), (x+ARROW/2, y)), ((x, y-ARROW/2), (x, y+ARROW/2))], item.position, 0., ''
+    if isinstance(item, AngularDimension):
+        cx, cy = item.vertex
+        count = max(8, int(item.sweep/4))
+        arc = [(cx+item.radius*cos(radians(item.start+item.sweep*k/count)),
+                cy+item.radius*sin(radians(item.start+item.sweep*k/count))) for k in range(count+1)]
+        segments = list(zip(arc, arc[1:]))
+        for angle, sign in ((item.start, -1), (item.start+item.sweep, 1)):
+            segments += _ticks(arc[0] if sign < 0 else arc[-1], -sin(radians(angle)), cos(radians(angle)), sign)
+        middle = radians(item.start+item.sweep/2)
+        anchor = cx+(item.radius+GAP)*cos(middle), cy+(item.radius+GAP)*sin(middle)
+        return segments, anchor, _readable(degrees(middle)-90), label(item)
     if isinstance(item, RadialDimension):
         ux, uy = cos(radians(item.angle)), sin(radians(item.angle))
         cx, cy = item.center
@@ -188,7 +231,11 @@ def write_annotations(space, annotations):
             continue
         attributes = {'layer': DIMENSION_LAYER}
         overrides = {'dimtxt': item.height, 'dimasz': ARROW, 'dimdec': 3, 'dimdsep': ord(',')}
-        if isinstance(item, RadialDimension):
+        if isinstance(item, AngularDimension):
+            overrides = {'dimtxt': item.height, 'dimasz': ARROW, 'dimadec': 2, 'dimdsep': ord(',')}
+            dimension = space.add_angular_dim_cra(item.vertex, item.radius, item.start, item.start+item.sweep, 0.,
+                                                  override=overrides, dxfattribs=attributes)
+        elif isinstance(item, RadialDimension):
             if item.diameter:
                 dimension = space.add_diameter_dim(item.center, radius=item.radius, angle=item.angle,
                                                    override=overrides, dxfattribs=attributes)

@@ -230,6 +230,11 @@ METHODS = {
         'diameter': Method('Çap', (
             'Yay veya daireyi ölçünün duracağı yerden tıklayın.',
         )),
+        'angular': Method('Açı', (
+            'Birinci çizgiyi tıklayın.',
+            'İkinci çizgiyi tıklayın.',
+            'Ölçü yayının yerini belirtin; yayın bulunduğu bölgedeki açı ölçülür.',
+        )),
     },
     'text': {
         'place': Method('Yazı ekle', (

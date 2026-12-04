@@ -6,8 +6,9 @@ from PySide6.QtCore import Qt
 
 from modules.nesting.dxf_import import read_dxf
 from modules.nesting.sketch import Circle, Line, drawn_part, rectangle, save_sketch_dxf
-from modules.nesting.sketch_annotation import (DIMENSION_LAYER, POINT_LAYER, TEXT_LAYER, Mark, Note, RadialDimension,
-                                               label, layout, linear_dimension, measured)
+from modules.nesting.sketch_annotation import (DIMENSION_LAYER, POINT_LAYER, TEXT_LAYER, AngularDimension, Mark, Note, RadialDimension,
+                                               angular_dimension, label, layout, linear_dimension,
+                                               measured)
 from .test_nesting_gui import window  # noqa: F401
 from .test_sketch_drafting import send_command
 from .test_sketch_trim_ui import click, start
@@ -111,4 +112,29 @@ def test_points_are_dxf_points_on_their_own_layer_and_not_cut(window, qtbot, tmp
     sketch.method_actions['text']['erase'].trigger()
     click(qtbot, sketch, (20., 20.))
     assert not sketch.annotations
+
+
+def test_angular_dimension_measures_the_sector_of_the_location(window, qtbot, tmp_path):
+    base, slope = Line((0., 0.), (50., 0.)), Line((0., 0.), (30., 30.))
+    inside = angular_dimension(base, slope, (20., 5.))
+    assert isinstance(inside, AngularDimension) and inside.vertex == approx((0., 0.))
+    assert (inside.start, inside.sweep, label(inside)) == (0, 45, '45°') and inside.radius == approx(20.6155, abs=1e-4)
+    assert label(angular_dimension(base, slope, (0., 20.))) == '135°'
+    assert label(angular_dimension(base, slope, (-20., -5.))) == '45°'
+    segments, anchor, angle, text = layout(inside)
+    assert len(segments) > 8 and text == '45°' and -90 < angle <= 90
+    with pytest.raises(ValueError, match='Paralel'):
+        angular_dimension(base, Line((0., 5.), (10., 5.)), (5., 3.))
+
+    path = save_sketch_dxf([base, slope], tmp_path / 'Açı.dxf', annotations=[inside])
+    dimension, = ezdxf.readfile(path).modelspace().query('DIMENSION')
+    assert dimension.dxf.layer == DIMENSION_LAYER and dimension.get_measurement() == approx(45.)
+
+    sketch = start(qtbot, window, (base, slope))
+    send_command(qtbot, sketch, 'DG')
+    assert sketch.method == 'angular'
+    click(qtbot, sketch, (40., 0.))
+    click(qtbot, sketch, (20., 20.))
+    send_command(qtbot, sketch, '0,25')
+    assert label(sketch.annotations[-1]) == '135°' and sketch.entities == [base, slope]
 

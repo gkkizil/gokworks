@@ -39,6 +39,11 @@ def _dimension_icon(painter, method):
         else:
             painter.drawLine(13,35,35,13); arrow(35,13,-.7,.7); arrow(13,35,.7,-.7)
         return
+    if method=='angular':
+        painter.drawLine(6,40,42,40); painter.drawLine(6,40,34,10)
+        painter.drawArc(QRectF(-18,16,48,48),0,47*16)
+        arrow(30,40,0,-1)
+        return
     if method=='vertical':
         painter.drawLine(34,8,34,40); painter.drawLine(10,8,38,8); painter.drawLine(10,40,38,40)
         arrow(34,8,0,1); arrow(34,40,0,-1)

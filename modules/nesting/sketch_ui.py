@@ -19,7 +19,7 @@ from shared.numbers import parse
 from .sketch import Arc, Circle, Line, distance, distance_to_entity, drawn_part, fillet, save_sketch_dxf
 from .sketch_construction import METHODS, bisector_line, circle_with_radius, line_construction, orthogonal_line, tangent_arc, tangent_between, tangent_from_point,\
      construction, coordinate, fillet_pair, position, scalar, tangent_circle
-from .sketch_annotation import Mark, Note, RadialDimension, layout, linear_dimension, nearest_annotation
+from .sketch_annotation import AngularDimension, Mark, Note, RadialDimension, angular_dimension, layout, linear_dimension, nearest_annotation
 from .sketch_properties import properties, with_properties
 from .sketch_info import entity_length, line_angle, point_distance, polygon_area
 from .sketch_modify import extend, length, lengthen, reversed_entity, trim, trim_two
@@ -411,6 +411,7 @@ class SketchPage(QWidget):
         'mo':('offset','side'),'moff':('offset','side'),'offset':('offset','side'),'ötele':('offset','side'),
         'ch':('fillet','bevel'),'bevel':('fillet','bevel'),'chamfer':('fillet','bevel'),'pah':('fillet','bevel'),
         'da':('dimension','aligned'),'dh':('dimension','horizontal'),'dv':('dimension','vertical'),
+        'dg':('dimension','angular'),'dimangular':('dimension','angular'),'açıölçü':('dimension','angular'),
         'dr':('dimension','radius'),'dd':('dimension','diameter'),'dim':('dimension','aligned'),
         'ölçü':('dimension','aligned'),'tx':('text','place'),'mt':('text','place'),'text':('text','place'),
         'yazı':('text','place'),
@@ -430,7 +431,7 @@ class SketchPage(QWidget):
 
     HELP = ('Komutlar: L çizgi · PL çoklu çizgi (Yay kutusu) · C daire · 2P/3P/TTR daire yöntemleri · A yay · AT teğet yay · PO nokta · REC dikdörtgen · F radyüs · '
             'TM kırp · T2 iki öğeyi kırp · EX uzat · LE boy değiştir (eksi kısaltır) · BOYT toplam uzunluk · '
-            'ALINE açılı, LH/LV yatay/dikey, BI açıortay, LT teğet, LC iki daireye teğet, OR dik çizgi · PP/PV/P2 çokgen (sayı: kenar) · DA/DH/DV/DR/DD ölçü · TX yazı · ID/DIST mesafe · II uzunluk · IA açı · AA alan · MV taşı · MR taşı ve döndür · R2 iki merkezli döndür · RO döndür · SZ ölçekle · MI aynala · SS gerdir · MO ötele · CH pah · DI böl · '
+            'ALINE açılı, LH/LV yatay/dikey, BI açıortay, LT teğet, LC iki daireye teğet, OR dik çizgi · PP/PV/P2 çokgen (sayı: kenar) · DA/DH/DV/DR/DD/DG ölçü · TX yazı · ID/DIST mesafe · II uzunluk · IA açı · AA alan · MV taşı · MR taşı ve döndür · R2 iki merkezli döndür · RO döndür · SZ ölçekle · MI aynala · SS gerdir · MO ötele · CH pah · DI böl · '
             'N sayı kopya · ER sil · MD yön çevir (seçime) · SA tümünü seç · MP özellikler · IS seçimi ters çevir · '
             'SEÇ seçim · C (çizgide) konturu kapat · U geri al · YİNELE · ESC iptal. '
             'Nokta: X,Y · @X,Y göreli · @mesafe<açı · RZ X,Y göreli sıfır, RZL kilitle. Daire/radyüs: R değer, D değer (çap). '
@@ -446,6 +447,7 @@ class SketchPage(QWidget):
         self.last_point = (0.,0.)                 # relative zero for @ coordinates
         self.relative_locked = False
         self.first_target = None
+        self.dimension_lines = []                 # lines picked for an angular dimension
         self.modify_indices, self.modify_ready = set(), False
         self.method_ids = {tool:next(iter(methods)) for tool,methods in METHODS.items()}
         self.diameter_override = None
@@ -1447,17 +1449,21 @@ class SketchPage(QWidget):
         points = [*self.pending,point]
         if len(points)<3:
             return None
+        if method=='angular':
+            first,second = (self.entities[i] for i in self.dimension_lines)
+            return angular_dimension(first,second,point,height)
         return linear_dimension(*points,kind=method,height=height)
 
     def annotation_preview(self,point):
         if (self.active_tool,self.method)==('text','erase'):
             return (),(),None
-        guide = (Line(self.pending[-1],point),) if len(self.pending)==1 and distance(self.pending[-1],point)>1e-9 else ()
+        guide = (Line(self.pending[-1],point),) if (len(self.pending)==1 and self.method!='angular'
+                                                     and distance(self.pending[-1],point)>1e-9) else ()
         item = self.annotation_at(point)
         if item is None:
             return (),guide,None
         self.annotation_draft = (item,)
-        detail = None if isinstance(item,Note) else layout(item)[3]+' mm'
+        detail = None if isinstance(item,Note) else layout(item)[3]+('' if isinstance(item,AngularDimension) else ' mm')
         return (),(),detail
 
     def accept_annotation(self,point):
@@ -1472,6 +1478,12 @@ class SketchPage(QWidget):
             raise ValueError('Bir önceki noktadan farklı bir nokta seçin.')
         item = self.annotation_at(point)
         if item is None:
+            if self.method=='angular':
+                hit = self.target_at(point)
+                if hit is None or hit in self.dimension_lines:
+                    raise ValueError('Açı ölçüsü için iki farklı çizgi tıklayın.')
+                self.dimension_lines = [*self.dimension_lines[:len(self.pending)],hit]
+                self.view.set_selection(tuple(self.entities[i] for i in self.dimension_lines),())
             self.pending = [*self.pending,point]
             self.update_tools()
             return
@@ -1730,7 +1742,8 @@ class SketchPage(QWidget):
         excluded = self.first_target[0] if self.first_target is not None else None
         any_kind = (self.method in ('tangent','length','tangential') or self.active_tool in self.TARGET_TOOLS
                     or self.gathering())
-        radial = self.active_tool=='dimension' or self.method in ('tangent_point','tangent_circles')
+        radial = ((self.active_tool=='dimension' and self.method!='angular')
+                  or self.method in ('tangent_point','tangent_circles'))
         candidates = ((distance_to_entity(entity,point),i) for i,entity in enumerate(self.entities)
                       if i!=excluded and (not isinstance(entity,Line) if radial else
                                           any_kind or isinstance(entity,Line)))
@@ -1926,6 +1939,9 @@ class SketchPage(QWidget):
 
     def cancel_points(self):
         self.pending.clear(); self.line_steps = 0
+        self.dimension_lines = []
+        if self.active_tool=='dimension':
+            self.view.set_selection((),())
         if self.first_target is not None:
             self.first_target = None
             self.view.set_selection((),())
