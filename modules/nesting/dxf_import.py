@@ -339,6 +339,8 @@ def _read_dxf(filename, *, material='S235JR', thickness=2, quantity=1, unit=None
         raise ValueError('DXF dosyası 100 MB sınırını aşıyor; kesim katmanlarını ayrı dosyaya aktarın.')
     before = filename.read_bytes()
     doc = _document if _document is not None else open_dxf(filename)
+    if 'GOKWORKS_CAM' in doc.appids:
+        raise ValueError('Bu DXF telafili takım yolu içeriyor. Yerleştirme için nominal parça DXF’ini seçin.')
     code = doc.header.get('$INSUNITS', 0)
     if not code:
         if unit not in ('mm', 'cm', 'inch'):

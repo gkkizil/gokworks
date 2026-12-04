@@ -351,6 +351,20 @@ dosyalara dokunulmaz.
 5. Plakaları inceleyin; **Dışa aktar** menüsünden DXF, Excel veya PDF alın.
    Projeyi **DOSYA → Kaydet…** ile saklayın.
 
+**Dışa aktar → Kerf telafili takım yolu DXF’i…** her levha için doğrulanmış
+kesici merkez yolunu yazar. Yerleşimde kullanılan kesim genişliğiyle dış hat
+fireye doğru, delikler içe doğru ötelenir. Giriş ve çıkış çizgi veya yay olabilir.
+Mikro bağlantılar dış yolda açık aralık olarak bırakılır. Ortak kesim seçilirse
+karşılıklı telafili düz hat, iki tarafta da girilen kayma sınırına uyuyorsa
+tek yola birleştirilir.
+
+`KESIM-YOLU.csv` hareket yönünü, iç kontur önceliğini ve delme başlangıçlarını
+gösterir. Sıra, uygun konturlar içinde yakın kesimleri ayırıp boş hareketi
+kısaltmayı hedefler. `KESIM-HESABI.csv` levha başına yazılan kesim uzunluğunu,
+delme sayısını, süreyi ve maliyeti verir. Kesim hızı ve delme süresi malzeme ve
+kalınlık tablosundan alınır. CAM aktarımında telafili yola ikinci kerf telafisi
+uygulamayın. Bitmiş ölçüler için nominal DXF komutu da kullanılabilir.
+
 Ana yerleşim aramasını Sparrow yürütür. GOKWORKS özgün konturlarla sonucu
 doğrular. NFP iyileştirmesi sol-alt temasları ve delik içlerini değerlendirir.
 Kalan süre içinde benzetimli tavlama, parça sırası ve izinli açı adaylarını dener.
