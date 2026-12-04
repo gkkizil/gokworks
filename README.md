@@ -584,7 +584,11 @@ olarak kaydedilir. Sonuçlar ön boyutlandırma içindir.
   bileşenlerini girin. İki yöntemin kullanım oranını ve sınır uyarılarını görün.
 - **Rulman ömrü:** Dinamik yük kapasitesini, radyal/eksenel yükleri, üreticinin
   X/Y katsayılarını ve devri girin. Nominal ömrü ve seçilen güvenilirlikteki
-  ömrü okuyun.
+  ömrü saat ve yıl olarak okuyun. *Rulman ve yükler* çizimi yüklerin yönünü ve
+  eşdeğer yükün C'ye oranını, *Güvenilirlik ve ömür* grafiği her güvenilirlik
+  düzeyindeki ömrü gösterir. Alanların üzerine gelince değerin nereden
+  alınacağı yazar; *Nasıl kullanılır?*, *Değerler nereden alınır?* ve
+  *Formüller* bölümleri sayfada açılır.
 - **Ağırlık:** Malzeme, kesit, ölçü ve adedi girin.
 
 </details>
