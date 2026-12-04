@@ -179,12 +179,12 @@ takım ve %10 yedek gerekiyor.
 
 1. **DXF / DWG → Aktif montajı tara** ile parçayı bulun. **Malzeme eşleme…**
    penceresinde SolidWorks adını doğrulanmış katalog malzemesine bağlayın.
-   *Takım adedi* alanına 2, *Yedek · %* alanına 10 yazın. Tabloda montaj
-   adedi 12, yuvarlanmış üretim adedi 27 görünür.
+   Tabloda montaj adedi 12 görünür.
 2. **Seçili parçaları dışa aktar** ile DXF ve `GOKWORKS-aktarim.json`
-   dosyalarını aynı çıktı ağacına kaydedin. Ardından **Nesting'e gönder** ile
-   boş bir Nesting projesine aktarın. İçe aktarma önizlemesini onayladıktan
-   sonra parça listesinde *Adet* 12 ve *Toplam* 27 görünür.
+   dosyalarını aynı çıktı ağacına kaydedin. Ardından çıktı klasörünü boş bir
+   Nesting projesine içe aktarın. **Takım / yedek…** penceresinde takım
+   adedine 2, yedek yüzdesine 10 yazın. Parça listesinde *Adet* 12 ve
+   *Toplam* 27 görünür.
 3. **Sac ve fiyat yönetimi…** menüsünde 1,5 mm S235JR levhayı ve stok adedini
    seçin. **Kalınlığa göre kesim fiyatları…** tablosuna levhanın metre ve
    delme fiyatlarını, varsa kesim hızını ve delme süresini yazın.
@@ -260,18 +260,14 @@ SOLIDWORKS'te kontrol edin.
 Bu dosyalar doğrudan Nesting'e eklenebilir. Çok gövdeli parçada her gövde ayrı
 dosyaya gider.
 
-**Takım ve yedek:** *Takım adedi*, *Yedek · %* ve *Yedek · adet* alanları montaj
-adedini üretim adedine çevirir (toplam = adet × takım + % yedek, yukarı
-yuvarlanır, + yedek adet). Tabloda *Montaj adedi* ve *Toplam adet* yan yana görünür.
-
 **Malzeme eşleme…** SolidWorks'teki malzeme adını (ör. *Plain Carbon Steel*)
 katalogdaki ada (ör. *S235JR*) bağlar; eşleme bir kez girilir, sonraki
 aktarımlarda kullanılır.
 
 **Aktarım listesi:** Her aktarım çıktı klasörünün köküne `GOKWORKS-aktarim.json`
-yazar: dosya başına kaynak, konfigürasyon, kalınlık, malzeme, montaj adedi,
-toplam adet, uygulanan takım/yedek, büküm sayısı ve SHA-256. **Nesting'e gönder**
-son aktarımı doğrudan Nesting'e açar; Nesting bu listeyi dosya adından önce okur. Aynı
+yazar: dosya başına kaynak, konfigürasyon, kalınlık, malzeme, adet, büküm
+sayısı ve SHA-256. Takım ve yedek yalnız Nesting'de girilir. Nesting'e içe
+aktarırken bu liste dosya adından önce okunur. Aynı
 klasöre yeniden aktarınca değişen dosyalar günlükte listelenir.
 
 Envanter taraması kaynakları kaydetmez. Önizleme ve aktarım, değiştirilmiş açık
@@ -313,12 +309,7 @@ Excel, okunan montajın tamamını kapsar; ekrandaki filtreler raporu daraltmaz.
 **Malzeme ve özellikleri oku** açıksa her parça için malzeme, istediğiniz özel
 özellikler (*Özel özellik sütunları*, `;` ile ayrılır) ve kanıtıyla üretim türü
 (sac, profil, satınalma/standart, talaşlı) okunur. Excel'de türe göre ayrı
-sayfalar ve *Toplam adet* (takım/yedek uygulanmış) sütunu bulunur.
-
-**Resim seti PDF…** komutu, PDF aktarımıyla oluşturduğunuz teknik resimleri ürün
-ağacı sırasıyla tek PDF'te birleştirir. İlk sayfa içindekiler kapağıdır;
-PDF'i bulunamayan konumlarda “PDF yok”, aynı adlı teknik resimden önce
-kaydedilmiş PDF'lerde “PDF eski” yazılır.
+sayfalar bulunur.
 
 </details>
 
@@ -433,7 +424,7 @@ Sonuç geometrik bir ön kontroldür; bağlantı dayanımı hesaplanmaz.
 İlk deneme için **Örnekle dene**: 1200 mm'den 4 ve 800 mm'den 6 adet, 6000 mm
 çubuk ve 3 mm testere payıyla 2 çubuk eder.
 
-*Takım adedi* ve *Yedek* alanları listedeki adetleri çarpar. İki ucu aynı açıda
+İki ucu aynı açıda
 gönyeli parçalar ard arda gelince ikinci parça çevrilerek tek testere kesimi
 paylaşılır; kazanç plana ve kesim listesine yazılır, çevrilen parçalar işaretlenir.
 
@@ -585,11 +576,19 @@ olarak kaydedilir. Sonuçlar ön boyutlandırma içindir.
   **Ön yük ve sıkma momenti** bölümünde sürtünme, sıkma faktörü ve oturma
   girdileriyle montaj ön yükünü ve momenti tahmin edin.
 - **Hızlı tork:** Çap, sınıf, diş tipi ve bağlantı koşullarını seçin; tork ve ön yükü okuyun.
-- **Kaynak dikişi:** Etkin boğaz ölçüsünü, dikiş boyunu, malzemeyi ve kuvvet
-  bileşenlerini girin. İki yöntemin kullanım oranını ve sınır uyarılarını görün.
+- **Kaynak dikişi:** Malzemeyi, kaynak yöntemini (MAG, MIG, örtülü elektrot, TIG,
+  tozaltı, lazer, lazer hibrit, plazma; ISO 4063 numarasıyla), kaynak ölçüsünü (boğaz a veya bacak z), dikiş
+  boyunu ve sayısını, yükü de kN veya kg olarak *dikiş boyunca* ve *dikişe dik* girin.
+  *Kaynak ve yükler* çizimi kesiti ve kuvvet yönlerini, *Sonuç* sekmesi dikişin
+  gücünün ne kadarının kullanıldığını, taşıyabileceği yükü ve yetmezse hangi boğaz
+  ya da dikiş boyunun yeteceğini sade dille gösterir.
 - **Rulman ömrü:** Dinamik yük kapasitesini, radyal/eksenel yükleri, üreticinin
   X/Y katsayılarını ve devri girin. Nominal ömrü ve seçilen güvenilirlikteki
-  ömrü okuyun.
+  ömrü saat ve yıl olarak okuyun. *Rulman ve yükler* çizimi yüklerin yönünü ve
+  eşdeğer yükün C'ye oranını, *Güvenilirlik ve ömür* grafiği her güvenilirlik
+  düzeyindeki ömrü gösterir. Alanların üzerine gelince değerin nereden
+  alınacağı yazar; *Nasıl kullanılır?*, *Değerler nereden alınır?* ve
+  *Formüller* bölümleri sayfada açılır.
 - **Ağırlık:** Malzeme, kesit, ölçü ve adedi girin.
 
 </details>
@@ -708,7 +707,6 @@ ekranından okunabilir ve dışa aktarılabilir; depoda
 | ezdxf | 1.4.3 | MIT | DXF okuma/yazma |
 | Shapely / GEOS | 2.1.2 | BSD-3-Clause / LGPL-2.1 | Geometri, nesting, bölme |
 | openpyxl | 3.1.5 | MIT | Excel raporları |
-| pypdf | 7.2.0 | BSD-3-Clause | Teknik resim setini tek PDF'te birleştirme |
 | [Segno](https://pypi.org/project/segno/1.6.6/) | 1.6.6 | BSD-3-Clause | Nesting etiket PDF'inde isteğe bağlı QR kodu |
 | Pillow | 13.0.0 | MIT-CMU | Görseller |
 | pywin32 | 312 | PSF tarzı | SOLIDWORKS COM bağlantısı |

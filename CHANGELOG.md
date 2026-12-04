@@ -19,6 +19,11 @@ Kaynak: `7793f30` sonrası `main`.
 - Aynı malzeme iki adla kalmışsa (ör. *304* / *AISI 304*) **Yerleştir** öncesi
   birleştirme önerisi.
 - Fiyat tablosu **CSV’den al… / CSV’ye ver…** ile atölyeler arasında paylaşılır.
+- DXF/DWG'deki **Nesting'e gönder** düğmesi kaldırıldı; aktarım listesi Nesting'e
+  klasör içe aktarılırken okunur.
+- Takım ve yedek adedi yalnız Nesting'de girilir: DXF/DWG, BOM ve Profil kesimden
+  kaldırıldı. Takım/yedekle kaydedilmiş eski profil projelerinde kesilecek adet
+  satırın *Adet* değerine yazılır, plan değişmez.
 - Aynı klasöre yeniden DXF/DWG aktarımında değişen, yeni ve aynı kalan dosyalar günlüğe yazılır.
 - Nesting parça etiketleri DXF markalama katmanı veya isteğe bağlı QR kodlu
   3 × 8 A4 PDF olarak alınabilir.
@@ -36,14 +41,20 @@ Kaynak: `7793f30` sonrası `main`.
 **Profil kesim, BOM, adlandırma**
 - Profil kesimde gönye eşleştirme: aynı açılı uçlar tek kesimi paylaşır,
   çevrilen parça işaretlenir (canlı doğrulama gerekli).
-- BOM sırasıyla **Resim seti PDF'i** ve içindekiler kapağı. Teknik resimden
-  eski kalan PDF'ler kapakta işaretlenir.
 - İsimlendirmede **Parça no şablonu** ve yeni pakete `Parça No` özelliği
   (canlı doğrulama gerekli).
 
 **Diğer**
-- Köşe kaynağı için yönsel ve basitleştirilmiş ön boyutlandırma.
+- Köşe kaynağı için yönsel ve basitleştirilmiş ön boyutlandırma. Kaynak ölçüsü
+  boğaz a veya bacak z, dikiş sayısı ve yük kN veya kg olarak *dikiş boyunca / dikişe
+  dik* girilir. Kesit ve üstten görünüş çizimi, sade dilde “yeterli / yetersiz” sonucu,
+  taşınabilecek yük ve yetmezse önerilen boğaz ya da dikiş boyu gösterilir.
+  Kaynak yöntemi (MAG, MIG, örtülü elektrot, TIG, tozaltı, lazer, lazer hibrit, plazma)
+  ISO 4063 numarasıyla seçilir; EN 1993-1-8'e göre köşe kaynağı dayanımını değiştirmez,
+  çizime ve rapora yazılır, yönteme özgü notları gösterir.
 - Rulmanlarda ISO 281 temel nominal ömür, devirden saate dönüşüm ve a1 katsayısı.
+  Sayfada yükleri gösteren şematik rulman kesiti, güvenilirliğe göre ömür
+  grafiği, alan açıklamaları, formüller ve yıl karşılığı bulunur.
 - Cıvata hesabında isteğe bağlı montaj ön yükü, oturma kaybı ve sıkma momenti.
 - Nesting çizim sekmesinde `?` komutu bütün komutları ve kısayolları listeler.
 - Nesting çizim sekmesine LibreCAD 2.2.1 davranışıyla **Kırp, İki öğeyi kırp, Uzat,

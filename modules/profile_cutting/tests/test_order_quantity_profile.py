@@ -43,18 +43,16 @@ def test_saved_version_follows_the_use_of_sets(tmp_path):
     data = json.loads(ordered.read_text(encoding='utf-8'))
     assert data['version'] == 2 and data['project']['sets'] == '3'
     loaded = load(ordered)[0]
-    assert [loaded.total(d) for d in loaded.demands] == [14, 11]
+    # The page has no sets/spares any more: the cut counts become the rows' Adet.
+    assert [d.count for d in loaded.demands] == [14, 11] and loaded.order.is_default
     data['version'] = 1; ordered.write_text(json.dumps(data), encoding='utf-8')
     with pytest.raises(ValueError):
         load(ordered)
 
 
-def test_page_fields_show_total_column_and_are_project_values(page):
+def test_page_has_no_sets_or_spares(page):
     p, w = page
     p.project.demands = project().demands; p.refresh_demands()
-    assert p.demands.isColumnHidden(6)
-    p.form.set_value('sets', '2')
-    assert p.project.sets == '2' and not p.demands.isColumnHidden(6)
-    assert p.demand_model.index(0, 6).data() == 8 and p.demand_model.index(0, 3).data() == 4
-    assert '14 parça' in p.input_summary.text()
-    assert w.settings.get('profile_cutting_sets') is None   # not remembered for new projects
+    assert not any(key in p.form.fields for key in ('sets', 'spare_percent', 'spare_fixed'))
+    assert p.demand_model.columnCount() == 6
+    assert '7 parça' in p.input_summary.text()
