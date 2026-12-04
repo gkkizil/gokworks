@@ -10,19 +10,17 @@ class SheetTableModel(TableModel):
     def __init__(self):
         super().__init__((Column('Seç', 'selected'), Column('Parça / kod', 'source_label'),
                           Column('Gövde', 'body_name'), Column('Kalınlık · mm', 'thickness_mm', lambda v:f'{v:g}' if isinstance(v,(float,int)) else ''),
-                          Column('Malzeme', 'material'), Column('Montaj adedi', 'quantity'),
-                          Column('Durum', 'status', lambda v:LABELS.get(v,v)), Column('Açıklama', 'detail'),
-                          Column('Toplam adet', 'order_total', lambda v:'—' if v is None else str(v))))
+                          Column('Malzeme', 'material'), Column('Adet', 'quantity'),
+                          Column('Durum', 'status', lambda v:LABELS.get(v,v)), Column('Açıklama', 'detail')))
         self.locked = False
 
-    NUMERIC = (3, 5, 8)  # thickness and quantities: right-aligned like a technical table
+    NUMERIC = (3, 5)  # thickness and quantity: right-aligned like a technical table
 
     def headerData(self, section, orientation, role=Qt.DisplayRole):
         if role == Qt.TextAlignmentRole and orientation == Qt.Horizontal:
             return (Qt.AlignRight if section in self.NUMERIC else Qt.AlignLeft) | Qt.AlignVCenter
         if role == Qt.ToolTipRole and orientation == Qt.Horizontal:
-            return {0: 'Aktarılacak gövdeleri işaretleyin', 6: 'Açınım durumu',
-                    8: 'Takım adedi ve yedeklerle dosya adına yazılan adet'}.get(section, self.columns[section].title)
+            return {0: 'Aktarılacak gövdeleri işaretleyin', 6: 'Açınım durumu'}.get(section, self.columns[section].title)
         return super().headerData(section, orientation, role)
 
     @staticmethod

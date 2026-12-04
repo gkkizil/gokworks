@@ -19,8 +19,11 @@ Kaynak: `7793f30` sonrası `main`.
 - Aynı malzeme iki adla kalmışsa (ör. *304* / *AISI 304*) **Yerleştir** öncesi
   birleştirme önerisi.
 - Fiyat tablosu **CSV’den al… / CSV’ye ver…** ile atölyeler arasında paylaşılır.
-- DXF/DWG'deki **Nesting'e gönder** düğmesi ve BOM'daki takım/yedek alanları
-  kaldırıldı; aktarım listesi Nesting'e klasör içe aktarılırken okunur.
+- DXF/DWG'deki **Nesting'e gönder** düğmesi kaldırıldı; aktarım listesi Nesting'e
+  klasör içe aktarılırken okunur.
+- Takım ve yedek adedi yalnız Nesting'de girilir: DXF/DWG, BOM ve Profil kesimden
+  kaldırıldı. Takım/yedekle kaydedilmiş eski profil projelerinde kesilecek adet
+  satırın *Adet* değerine yazılır, plan değişmez.
 - Aynı klasöre yeniden DXF/DWG aktarımında değişen, yeni ve aynı kalan dosyalar günlüğe yazılır.
 - Nesting parça etiketleri DXF markalama katmanı veya isteğe bağlı QR kodlu
   3 × 8 A4 PDF olarak alınabilir.

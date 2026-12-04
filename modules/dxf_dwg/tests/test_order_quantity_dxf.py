@@ -1,4 +1,4 @@
-"""S1: sets and spares multiply the DXF/DWG file-name count; the table keeps both counts."""
+"""The exporter still accepts sets and spares; the page no longer offers them."""
 import csv
 
 from PySide6.QtCore import Qt
@@ -26,29 +26,15 @@ def test_file_name_carries_the_production_count(tmp_path):
     assert plan_destinations([row], tmp_path, tmp_path/'out', ('dxf',), order=OrderQuantity())[row['sheet_id']] == plain
 
 
-def test_table_csv_and_export_arguments_use_sets_and_spares(page, tmp_path):
+def test_page_has_no_sets_or_spares_and_exports_the_assembly_count(page, tmp_path):
+    """Takım/yedek is only a Nesting setting; DXF/DWG writes the assembly count."""
     p, w, files = page
     install(p, files)
     model = p.results.model
-    assert model.headerData(5, Qt.Horizontal) == 'Montaj adedi' and model.headerData(8, Qt.Horizontal) == 'Toplam adet'
-    assert model.data(model.index(0, 8)) == '3' and p.export_arguments()['order'] is None
-    p.options_form.set_value('order_sets', '2'); p.options_form.set_value('order_spare_percent', '10')
-    p.options_form.set_value('order_spare_fixed', '1')
-    # 3 · 2 · 1.1 = 6.6 → 7, +1 → 8; the assembly count column is unchanged.
-    assert model.data(model.index(0, 5)) == 3 and model.data(model.index(0, 8)) == '8'
-    assert p.export_arguments()['order'] == OrderQuantity(2, 10, 1)
-    assert p.settings.get('dxf_dwg_order_sets') == '2'
+    assert model.columnCount() == 8 and model.headerData(5, Qt.Horizontal) == 'Adet'
+    assert not any(key.startswith('order_') for key in p.form.fields)
+    assert 'order' not in p.export_arguments()
     path = tmp_path/'sheets.csv'; p.results.save_csv(path)
     with path.open(encoding='utf-8-sig') as stream:
         rows = list(csv.DictReader(stream, delimiter=';'))
-    assert rows[0]['Montaj adedi'] == '3' and rows[0]['Toplam adet'] == '8'
-
-
-def test_invalid_sets_block_the_export_with_a_turkish_message(page, tmp_path):
-    p, w, files = page
-    install(p, files)
-    p.output.setText(str(tmp_path/'out'))
-    p.options_form.set_value('order_sets', '0')
-    assert p.results.model.data(p.results.model.index(0, 8)) == '—'
-    p.start_export()
-    assert not w.jobs.busy and 'Takım adedi' in p.status_text
+    assert rows[0]['Montaj adedi'] == '3' and 'Toplam adet' not in rows[0]

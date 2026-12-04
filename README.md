@@ -179,12 +179,12 @@ takım ve %10 yedek gerekiyor.
 
 1. **DXF / DWG → Aktif montajı tara** ile parçayı bulun. **Malzeme eşleme…**
    penceresinde SolidWorks adını doğrulanmış katalog malzemesine bağlayın.
-   *Takım adedi* alanına 2, *Yedek · %* alanına 10 yazın. Tabloda montaj
-   adedi 12, yuvarlanmış üretim adedi 27 görünür.
+   Tabloda montaj adedi 12 görünür.
 2. **Seçili parçaları dışa aktar** ile DXF ve `GOKWORKS-aktarim.json`
    dosyalarını aynı çıktı ağacına kaydedin. Ardından çıktı klasörünü boş bir
-   Nesting projesine içe aktarın. İçe aktarma önizlemesini onayladıktan
-   sonra parça listesinde *Adet* 12 ve *Toplam* 27 görünür.
+   Nesting projesine içe aktarın. **Takım / yedek…** penceresinde takım
+   adedine 2, yedek yüzdesine 10 yazın. Parça listesinde *Adet* 12 ve
+   *Toplam* 27 görünür.
 3. **Sac ve fiyat yönetimi…** menüsünde 1,5 mm S235JR levhayı ve stok adedini
    seçin. **Kalınlığa göre kesim fiyatları…** tablosuna levhanın metre ve
    delme fiyatlarını, varsa kesim hızını ve delme süresini yazın.
@@ -260,17 +260,13 @@ SOLIDWORKS'te kontrol edin.
 Bu dosyalar doğrudan Nesting'e eklenebilir. Çok gövdeli parçada her gövde ayrı
 dosyaya gider.
 
-**Takım ve yedek:** *Takım adedi*, *Yedek · %* ve *Yedek · adet* alanları montaj
-adedini üretim adedine çevirir (toplam = adet × takım + % yedek, yukarı
-yuvarlanır, + yedek adet). Tabloda *Montaj adedi* ve *Toplam adet* yan yana görünür.
-
 **Malzeme eşleme…** SolidWorks'teki malzeme adını (ör. *Plain Carbon Steel*)
 katalogdaki ada (ör. *S235JR*) bağlar; eşleme bir kez girilir, sonraki
 aktarımlarda kullanılır.
 
 **Aktarım listesi:** Her aktarım çıktı klasörünün köküne `GOKWORKS-aktarim.json`
-yazar: dosya başına kaynak, konfigürasyon, kalınlık, malzeme, montaj adedi,
-toplam adet, uygulanan takım/yedek, büküm sayısı ve SHA-256. Nesting'e içe
+yazar: dosya başına kaynak, konfigürasyon, kalınlık, malzeme, adet, büküm
+sayısı ve SHA-256. Takım ve yedek yalnız Nesting'de girilir. Nesting'e içe
 aktarırken bu liste dosya adından önce okunur. Aynı
 klasöre yeniden aktarınca değişen dosyalar günlükte listelenir.
 
@@ -428,7 +424,7 @@ Sonuç geometrik bir ön kontroldür; bağlantı dayanımı hesaplanmaz.
 İlk deneme için **Örnekle dene**: 1200 mm'den 4 ve 800 mm'den 6 adet, 6000 mm
 çubuk ve 3 mm testere payıyla 2 çubuk eder.
 
-*Takım adedi* ve *Yedek* alanları listedeki adetleri çarpar. İki ucu aynı açıda
+İki ucu aynı açıda
 gönyeli parçalar ard arda gelince ikinci parça çevrilerek tek testere kesimi
 paylaşılır; kazanç plana ve kesim listesine yazılır, çevrilen parçalar işaretlenir.
 
