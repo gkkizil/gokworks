@@ -92,3 +92,16 @@ def test_suggested_throat_is_flagged_when_it_does_not_fit_on_the_thin_plate():
     thin = calculate(**inputs(along_force=200000, thin_plate=8))
     assert thin.required_throat_mm > thin.maximum_throat_mm and not thin.throat_fits
     assert calculate(**inputs(along_force=200000, thin_plate=20)).throat_fits
+
+
+def test_process_is_recorded_with_its_iso_4063_number_and_does_not_change_the_resistance():
+    mag = calculate(**inputs())
+    assert mag.process.startswith('MAG') and mag.process_code == '135'
+    for process in ('Lazer', 'Tozaltı', 'Örtülü elektrot (elektrik ark)', 'TIG · tungsten elektrot'):
+        other = calculate(**inputs(process=process))
+        assert other.directional_ratio == mag.directional_ratio and other.resistance_n_per_mm == mag.resistance_n_per_mm
+    assert calculate(**inputs(process='Lazer')).process_code == '52'
+    assert any('MAG (135)' in w for w in calculate(**inputs(process='MIG · gazaltı, soy gaz')).warnings)
+    assert not any('MAG (135)' in w for w in mag.warnings)
+    with pytest.raises(ValueError):
+        calculate(**inputs(process='Kaynak'))

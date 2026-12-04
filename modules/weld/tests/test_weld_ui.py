@@ -69,6 +69,17 @@ def test_forces_are_typed_in_kn_or_kg_and_converted_when_the_unit_changes(qtbot,
     assert page.form.value('along_force') == '10'
 
 
+def test_process_choice_is_shown_on_the_form_sketch_and_report(qtbot, tmp_path):
+    window, page = open_page(qtbot, tmp_path)
+    assert 'ISO 4063 · 135' in page.process_note.text()
+    page.form.set_value('process', 'Lazer')
+    qtbot.waitUntil(lambda: page.result.process == 'Lazer')
+    assert 'ISO 4063 · 52' in page.process_note.text()
+    assert 'Lazer · ISO 4063 52' in labels(page.diagrams['weld'].vector, 'process')
+    assert ('Kaynak yöntemi', 'Lazer · ISO 4063 52') in page.report
+    assert page.headline.text() == 'Dikiş yeterli · kullanım %12'
+
+
 def test_every_input_explains_itself(qtbot, tmp_path):
     window, page = open_page(qtbot, tmp_path)
     assert all(widget.toolTip() for widget in page.form.fields.values())

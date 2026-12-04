@@ -82,10 +82,10 @@ def draw_weld(scene, result, appearance):
     text(210, 168, f'a = {number(result.throat_mm)} mm', color=c['accent'], bold=True, anchor='sw')
     dimension(172, 236, 256, f'z = {number(result.leg_mm)} mm')
     text(130, 72, f't = {number(result.thin_plate_mm)} mm', color=c['muted'], size=12, anchor='e')
-    if result.count > 1:
-        text(30, 286, f'{result.count} dikiş · şematik, ölçekli değildir', color=c['muted'], size=12, anchor='w')
-    else:
-        text(30, 286, 'Şematik kesit, ölçekli değildir', color=c['muted'], size=12, anchor='w')
+    text(40, 44, f'{result.process} · ISO 4063 {result.process_code}', color=c['muted'], size=12, anchor='w',
+         tag=('labels', 'process'))
+    welds = f'{result.count} dikiş · ' if result.count > 1 else ''
+    text(30, 286, f'{welds}şematik kesit, ölçekli değildir', color=c['muted'], size=12, anchor='w')
 
     # From above: the weld bead with its length and the two load directions.
     left, right, middle = 380, 600, 172

@@ -23,6 +23,27 @@ DEFAULT_GAMMA_M2 = 1.25  # EN 1993-1-8 önerilen değeri; ulusal ek farklı olab
 SIZE_KINDS = ('Boğaz a', 'Bacak z')
 # Force units the user may type in; kg means the weight of that mass (standard gravity).
 FORCE_UNITS = {'kN': 1000.0, 'kg': 9.80665, 'N': 1.0}
+# Welding processes with their ISO 4063 reference numbers. EN 1993-1-8 gives a fillet weld the
+# same design resistance whatever the process, provided the filler metal matches the parent
+# metal (§4.2); the process only adds the notes below.
+PROCESSES = {
+    'MAG · gazaltı, dolu tel': ('135', 'Yapı çeliğinde en yaygın gazaltı yöntemi (aktif gaz: CO₂ veya Ar/CO₂ karışımı).'),
+    'MAG · gazaltı, özlü tel': ('136', 'Özlü telle gazaltı; yüksek dolgu hızı, cüruf temizlenir.'),
+    'MIG · gazaltı, soy gaz': ('131', 'Soy gazla (Ar, He) gazaltı. Daha çok alüminyumda; '
+                               'karbon çeliğinde gazaltı genelde MAG (135) olur.'),
+    'Örtülü elektrot (elektrik ark)': ('111', 'Şantiyede ve her pozisyonda kullanılır; '
+                                       'elektrot ana malzemeye uygun seçilmeli ve kuru tutulmalı.'),
+    'TIG · tungsten elektrot': ('141', 'İnce levha ve kök paso için temiz, yavaş yöntem.'),
+    'Tozaltı': ('121', 'Uzun, düz dikişlerde otomatik. Derin nüfuziyet ancak deneyle '
+                       'kanıtlanırsa ek boğaz sayılır (EN 1993-1-8 §4.5.2(3)); burada sayılmaz.'),
+    'Lazer': ('52', 'Dar, derin dikiş; bacak ölçüsü küçük kalır. Derin nüfuziyet burada '
+                    'sayılmaz, boğaz görünen köşe kaynağından ölçülür.'),
+    'Lazer hibrit (lazer + MAG)': ('52 + 135', 'Lazer derinliği ile MAG dolgusu birlikte. '
+                                               'Derin nüfuziyet burada sayılmaz.'),
+    'Plazma': ('15', 'Plazma ark kaynağı; ince ve orta kalınlıkta kullanılır.'),
+}
+PROCESS_NOTE = ('Kaynak yöntemi köşe kaynağının hesap dayanımını değiştirmez: dolgu metali ana '
+                'malzemeye uygunsa (EN 1993-1-8 §4.2) bütün yöntemlerde aynı formül geçerlidir.')
 SOURCE = 'https://www.dlubal.com/en-US/support-and-learning/support/knowledge-base/001469'
 SCOPE = ('Ön boyutlandırma · EN 1993-1-8:2005 §4.5.1–4.5.3, Tablo 4.1. '
          'Tek dikişte eş dağılımlı statik yük varsayılır. Standart bütünüyle uygulanmaz. '
@@ -37,6 +58,7 @@ GEOMETRY = ('Eş kollu, 90° köşe kaynağı: boğaz a = z / √2 ≈ 0,7·z. '
 @dataclass(frozen=True)
 class Result:
     material: str
+    process: str
     fu_mpa: float
     fu_source: str
     beta_w: float
@@ -76,6 +98,11 @@ class Result:
         return newton/FORCE_UNITS[self.force_unit]
 
     @property
+    def process_code(self):
+        """ISO 4063 reference number of the chosen process."""
+        return PROCESSES[self.process][0]
+
+    @property
     def throat_fits(self):
         """The suggested throat still fits on the thinner plate (equal legs, 90°)."""
         return self.required_throat_mm <= self.maximum_throat_mm
@@ -90,11 +117,13 @@ def round_up(value, step=.5):
     return ceil(value/step - 1e-9)*step
 
 
-def calculate(*, material, size_kind=SIZE_KINDS[0], size, length, count='1', thin_plate,
+def calculate(*, material, process=next(iter(PROCESSES)), size_kind=SIZE_KINDS[0], size, length, count='1', thin_plate,
               along_force, across_force, force_unit='N', gamma_m2=DEFAULT_GAMMA_M2, fu=''):
     grade = find(material)
     if grade is None or grade.name not in BETA:
         raise ValueError('Malzeme için S235JR, S275JR veya S355JR seçin.')
+    if process not in PROCESSES:
+        raise ValueError('Listeden bir kaynak yöntemi seçin.')
     if size_kind not in SIZE_KINDS:
         raise ValueError('Kaynak ölçüsü için boğaz a veya bacak z seçin.')
     beta = BETA[grade.name]
@@ -138,6 +167,9 @@ def calculate(*, material, size_kind=SIZE_KINDS[0], size, length, count='1', thi
     required_length = max(30.0, 6*a, ceil(weld_length*directional))
     maximum = plate/sqrt(2)
     warnings = []
+    if PROCESSES[process][0] == '131':
+        warnings.append('Bu malzemeler karbon çeliği: gazaltında genelde MAG (135) kullanılır; '
+                        'MIG soy gazla daha çok alüminyumda tercih edilir.')
     if a < 3:
         warnings.append('Boğaz kalınlığı 3 mm alt sınırının altında.')
     if a > maximum:
@@ -147,7 +179,7 @@ def calculate(*, material, size_kind=SIZE_KINDS[0], size, length, count='1', thi
     if weld_length > 150*a:
         warnings.append('Dikiş boyu 150 × a üstünde: uzun birleşim azaltması (EN 1993-1-8 §4.11) '
                         'hesaba katılmadı.')
-    return Result(grade.name, tensile, source, beta, gamma, a, a*sqrt(2), weld_length, welds, force_unit, total_length,
+    return Result(grade.name, process, tensile, source, beta, gamma, a, a*sqrt(2), weld_length, welds, force_unit, total_length,
                   plate, along, across, area, normal, transverse, longitudinal, equivalent, equivalent_limit,
                   normal_limit, directional, load_per_mm, resistance, simplified, capacity, required_throat,
                   required_length, maximum, tuple(warnings))

@@ -16,6 +16,8 @@ def fmt(value):
 # Field help: what the value means and where it comes from. Shown as tooltips.
 HELP = dict(
     material='Birleşen iki parçadan dayanımı düşük olanı seçin. Kaynak teli ana malzemeye uygun kabul edilir.',
+    process='Dikişin hangi yöntemle çekileceği. Hesap dayanımı yönteme göre değişmez; '
+            'yöntem rapora ISO 4063 numarasıyla yazılır ve gerekiyorsa uyarı verir.',
     size_kind='Teknik resimde “a4” yazıyorsa boğaz a, “z6” yazıyorsa bacak z seçin. '
               'Kaynakçı genelde bacağı (kenar boyunu) ölçer: a ≈ 0,7 × z.',
     size='Seçtiğiniz ölçünün değeri. Köşe kaynağında boğaz en az 3 mm olmalı.',
@@ -52,6 +54,9 @@ class WeldPage(CalculationPage):
         form.form.addRow(section_header('Malzeme'))
         self.hint(form.combo('material', 'Ana malzeme', tuple(rules.BETA)), 'material')
         form.form.addRow(section_header('Kaynak'))
+        self.hint(form.combo('process', 'Kaynak yöntemi', tuple(rules.PROCESSES)), 'process')
+        self.process_note = label('', 'muted')
+        form.form.addRow(self.process_note)
         self.hint(form.combo('size_kind', 'Ölçü türü', rules.SIZE_KINDS), 'size_kind')
         self.hint(form.text('size', 'Kaynak ölçüsü · mm', '4'), 'size')
         self.hint(form.text('length', 'Bir dikişin boyu · mm', '100'), 'length')
@@ -72,6 +77,9 @@ class WeldPage(CalculationPage):
         guide_layout.addWidget(self.rich(GUIDE))
         self.extra_layout.addWidget(guide)
         self.extra_layout.addWidget(Disclosure('Formüller', self.rich(FORMULAS)))
+        processes = self.rich(rules.PROCESS_NOTE+'<br><br>'+'<br>'.join(
+            f'<b>{name} ({code}):</b> {note}' for name, (code, note) in rules.PROCESSES.items()))
+        self.extra_layout.addWidget(Disclosure('Kaynak yöntemleri', processes))
         assumptions = self.rich(rules.SCOPE+'<br><br>'+rules.GEOMETRY+'<br><br>'
                                 +f'<a href="{rules.SOURCE}">Yönsel ve basitleştirilmiş yöntemin kaynağı</a>')
         assumptions.setOpenExternalLinks(True)
@@ -124,6 +132,10 @@ class WeldPage(CalculationPage):
         self.diagrams['verdict'].render_geometry(lambda scene: draw_verdict(scene, result, appearance))
 
     def update_result(self):
+        process = self.form.value('process')
+        if process in rules.PROCESSES:
+            code, note = rules.PROCESSES[process]
+            self.process_note.setText(f'ISO 4063 · {code}. {note}')
         try:
             self.result = result = rules.calculate(**self.form.values())
         except ValueError as error:
@@ -151,6 +163,8 @@ class WeldPage(CalculationPage):
         self.render(result)
         self.present([
             ('Kapsam', rules.SCOPE), ('Geometri varsayımı', rules.GEOMETRY), ('Kaynak', rules.SOURCE),
+            ('Kaynak yöntemi', f'{result.process} · ISO 4063 {result.process_code}'),
+            ('Yöntemin etkisi', rules.PROCESS_NOTE),
             ('Ana malzeme', result.material), ('fu kaynağı', result.fu_source), ('fu · MPa', fmt(result.fu_mpa)),
             ('βw / γM2', f'{fmt(result.beta_w)} / {fmt(result.gamma_m2)}'),
             ('Boğaz a / bacak z · mm', f'{fmt(result.throat_mm)} / {fmt(result.leg_mm)}'),
