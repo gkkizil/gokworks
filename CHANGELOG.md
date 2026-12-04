@@ -19,6 +19,8 @@ Kaynak: `7793f30` sonrası `main`.
 - Aynı malzeme iki adla kalmışsa (ör. *304* / *AISI 304*) **Yerleştir** öncesi
   birleştirme önerisi.
 - Fiyat tablosu **CSV’den al… / CSV’ye ver…** ile atölyeler arasında paylaşılır.
+- DXF/DWG'deki **Nesting'e gönder** düğmesi ve BOM'daki takım/yedek alanları
+  kaldırıldı; aktarım listesi Nesting'e klasör içe aktarılırken okunur.
 - Aynı klasöre yeniden DXF/DWG aktarımında değişen, yeni ve aynı kalan dosyalar günlüğe yazılır.
 - Nesting parça etiketleri DXF markalama katmanı veya isteğe bağlı QR kodlu
   3 × 8 A4 PDF olarak alınabilir.
@@ -36,14 +38,14 @@ Kaynak: `7793f30` sonrası `main`.
 **Profil kesim, BOM, adlandırma**
 - Profil kesimde gönye eşleştirme: aynı açılı uçlar tek kesimi paylaşır,
   çevrilen parça işaretlenir (canlı doğrulama gerekli).
-- BOM sırasıyla **Resim seti PDF'i** ve içindekiler kapağı. Teknik resimden
-  eski kalan PDF'ler kapakta işaretlenir.
 - İsimlendirmede **Parça no şablonu** ve yeni pakete `Parça No` özelliği
   (canlı doğrulama gerekli).
 
 **Diğer**
 - Köşe kaynağı için yönsel ve basitleştirilmiş ön boyutlandırma.
 - Rulmanlarda ISO 281 temel nominal ömür, devirden saate dönüşüm ve a1 katsayısı.
+  Sayfada yükleri gösteren şematik rulman kesiti, güvenilirliğe göre ömür
+  grafiği, alan açıklamaları, formüller ve yıl karşılığı bulunur.
 - Cıvata hesabında isteğe bağlı montaj ön yükü, oturma kaybı ve sıkma momenti.
 - Nesting çizim sekmesinde `?` komutu bütün komutları ve kısayolları listeler.
 - Hidrolik ünitede faz basıncı, pompa/yağ dengesi ve sayısal taşma düzeltmeleri.
