@@ -83,11 +83,13 @@ def test_live_nesting_preview_shows_metrics_and_becomes_result_only_after_cancel
     qtbot.waitUntil(lambda:page.search_preview is not None,timeout=5000)
     assert page.result is None and not page.export_button.isEnabled()
     assert page.sheet_tabs.isEnabled() and page.canvas.mode == 'layout'
+    assert page.stop_button.isVisible() and page.stop_button.isEnabled()
     assert 'En iyi doğrulanmış plan' in page.current_note.text()
     assert '3/3 parça' in page.summary.text() and 'Verim' in page.summary.text() and 'Fire' in page.summary.text()
     page.stop_button.click()
     qtbot.waitUntil(lambda:not window.jobs.busy,timeout=5000)
     assert page.result.stopped and page.search_preview is None and page.export_button.isEnabled()
+    assert not page.stop_button.isVisible()
     assert 'Arama durduruldu' in page.status_text
 
 
