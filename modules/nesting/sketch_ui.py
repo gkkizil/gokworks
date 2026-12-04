@@ -813,7 +813,7 @@ class SketchPage(QWidget):
         self.keep_original.setToolTip('İşaretliyse orijinal öğeler yerinde kalır; değilse ilk kopya onların yerini alır.')
         self.bevel_trim = QCheckBox('Kırp')
         self.bevel_trim.setChecked(True)
-        self.bevel_trim.setToolTip('Çizgileri pahın uçlarına kadar kırpar.')
+        self.bevel_trim.setToolTip('Çizgileri yuvarlatmanın veya pahın uçlarına kadar kırpar; kapalıyken çizgiler olduğu gibi kalır.')
         for control in (self.keep_original,self.bevel_trim,self.close_line):
             row.addWidget(control)
         row.addStretch(1)
@@ -821,7 +821,8 @@ class SketchPage(QWidget):
             'radius':(self.radius_label,self.radius),
             'amount':(self.amount_label,self.amount),
             'offset':(self.offset_label,self.offset_distance),
-            'bevel':(self.bevel_first_label,self.bevel_first,self.bevel_second_label,self.bevel_second,self.bevel_trim),
+            'bevel':(self.bevel_first_label,self.bevel_first,self.bevel_second_label,self.bevel_second),
+            'trim':(self.bevel_trim,),
             'copies':(self.copies_label,self.copies),
             'keep':(self.keep_original,),
             'close':(self.close_line,),
@@ -852,7 +853,7 @@ class SketchPage(QWidget):
         if key=='circle' and method not in ('diameter_points','through_points'):
             return {'radius'}
         if key=='fillet':
-            return {'bevel'} if method=='bevel' else {'radius'}
+            return {'bevel':{'bevel','trim'},'two_lines':{'radius','trim'}}.get(method,{'radius'})
         if self.measures_length():
             return {'amount'}
         if key=='offset':
@@ -1603,7 +1604,8 @@ class SketchPage(QWidget):
         if key=='extend':
             return extend(self.entities,first,hit,point)
         if method=='two_lines':
-            return fillet_pair(self.entities,first,first_pick,hit,point,self.radius.value())
+            return fillet_pair(self.entities,first,first_pick,hit,point,self.radius.value(),
+                               trim=self.bevel_trim.isChecked())
         circle = tangent_circle(self.entities[first],first_pick,self.entities[hit],point,self.radius.value())
         return [*self.entities,circle]
 

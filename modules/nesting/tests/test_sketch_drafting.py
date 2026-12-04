@@ -63,6 +63,8 @@ def test_construction_methods_and_cad_coordinate_syntax_are_exact():
     assert rounded[0].end==horizontal.end and rounded[1].end==vertical.end
     assert rounded[2].radius==pytest.approx(2.)
     assert rounded[0].start==pytest.approx((2.,0.)) and rounded[1].start==pytest.approx((0.,2.))
+    kept = fillet_pair([horizontal,vertical],0,(9.,0.),1,(0.,9.),2.,trim=False)
+    assert kept[:2]==[horizontal,vertical] and kept[2]==rounded[2]
 
 
 def test_default_circle_takes_two_mouse_points_and_accepts_typed_sizes(window,qtbot,tmp_path):

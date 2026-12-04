@@ -57,7 +57,7 @@ Geometri türleri: Ç = çizgi, Y = yay, D = daire.
 | Lengthen (`le`) | Uzat › Mesafe kadar (`LE`), Toplam uzunluğa (`BOYT`) | Tamam | Ç, Y | Eksi mesafe kısaltır. Yay açıyla uzar, 360°'yi aşamaz. Daire reddedilir. | aynı |
 | — (Trim ile uzatma) | Uzat › Sınıra kadar (`EX`, `UZAT`) | Tamam | Ç, Y | GOKWORKS eki. Öğe yalnız uzar, ucun ilerisindeki ilk sınıra gider. | aynı |
 | Offset (`mo`, `moff`) | Ötele › Mesafe ve taraf (`MO`), Noktadan geçen | Tamam | Ç, Y, D | Kopya sayısı var. İçe öteleme yarıçapı sıfırlayamaz. "Noktadan geçen" GOKWORKS ekidir. | `test_sketch_transform`, `test_sketch_modify_ui` |
-| Fillet (`fi`) | Köşe › İki çizgi, Ortak köşe (`F`, `FI`) | Kısmi | Ç | LibreCAD'deki "Kırpma" seçeneği ve yay–çizgi radyüsü yok. | `test_sketch_drafting`, `test_manual_layout` |
+| Fillet (`fi`) | Köşe › İki çizgi, Ortak köşe (`F`, `FI`) | Kısmi | Ç | "Kırp" kutusu var (kapalıyken çizgiler korunur); yay–çizgi radyüsü yok. | `test_sketch_drafting`, `test_sketch_modify_ui` |
 | Bevel (`ch`) | Köşe › Pah (`CH`, `PAH`) | Tamam | Ç | Pah 1 / Pah 2 uzunlukları ve Kırp onay kutusu. Komut satırında `4 6` yazılabilir. | `test_sketch_transform`, `test_sketch_modify_ui` |
 | Divide / Cut (`di`, `cut`) | Böl (`DI`) | Tamam | Ç, Y | Daire, LibreCAD'deki gibi önce kırpılmalı. | aynı |
 | Stretch (`ss`) | Dönüştür › Gerdir (`SS`) | Tamam | Ç, Y, D | Pencere içindeki uçlar taşınır. Tek ucu içerde kalan yay açısını korur (LibreCAD bulge). | aynı |

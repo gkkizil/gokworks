@@ -215,3 +215,21 @@ def test_line_methods_from_the_command_line(window, qtbot):
     assert ((tangent.end[0]-100.)**2 + tangent.end[1]**2) == approx(100.)    # touches the circle
     send_command(qtbot, sketch, 'L')
     assert sketch.method == 'chain'
+
+
+def test_fillet_trim_box_keeps_the_lines_when_off(window, qtbot):
+    corner = (Line((0., 0.), (40., 0.)), Line((0., 0.), (0., 30.)))
+    sketch = start(qtbot, window, corner)
+    send_command(qtbot, sketch, 'FI')
+    assert sketch.bevel_trim.isVisibleTo(sketch) and sketch.radius.isVisibleTo(sketch)
+    send_command(qtbot, sketch, 'R 5')
+    sketch.bevel_trim.setChecked(False)
+    click(qtbot, sketch, (30., 0.))
+    click(qtbot, sketch, (0., 20.))
+    assert sketch.entities[:2] == list(corner) and isinstance(sketch.entities[2], Arc)
+    assert sketch.entities[2].radius == approx(5.)
+    sketch.undo()
+    sketch.bevel_trim.setChecked(True)
+    click(qtbot, sketch, (30., 0.))
+    click(qtbot, sketch, (0., 20.))
+    assert sketch.entities[0].start == approx((5., 0.)) and sketch.entities[1].start == approx((0., 5.))

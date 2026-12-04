@@ -460,7 +460,8 @@ def tangent_circle(first, first_pick, second, second_pick, radius):
     return Circle(min(options)[1],radius)
 
 
-def fillet_pair(entities, first_index, first_pick, second_index, second_pick, radius):
+def fillet_pair(entities, first_index, first_pick, second_index, second_pick, radius, *, trim=True):
+    """Round the corner of two lines; with ``trim`` off (LibreCAD's Trim box) the lines stay as they are."""
     first,second = entities[first_index],entities[second_index]
     dx,dy = first.end[0]-first.start[0],first.end[1]-first.start[1]
     ux,uy = second.end[0]-second.start[0],second.end[1]-second.start[1]
@@ -481,6 +482,7 @@ def fillet_pair(entities, first_index, first_pick, second_index, second_pick, ra
 
     line_a,line_b,curve = fillet([retained(first,first_pick),retained(second,second_pick)],corner,radius)
     result = list(entities)
-    result[first_index],result[second_index] = line_a,line_b
+    if trim:
+        result[first_index],result[second_index] = line_a,line_b
     result.append(curve)
     return result
