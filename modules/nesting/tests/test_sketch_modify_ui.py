@@ -173,3 +173,19 @@ def test_escape_steps_back_through_points_then_entities_then_the_tool(window, qt
         else:
             assert sketch.active_tool == 'select'
     assert sketch.entities == list(SQUARE)
+
+
+def test_polygon_tool_by_command_line_with_typed_sides(window, qtbot):
+    from modules.nesting.sketch import distance
+    sketch = start(qtbot, window, ())
+    send_command(qtbot, sketch, 'PP')
+    assert sketch.sides.isVisibleTo(sketch) and sketch.method == 'center_corner'
+    send_command(qtbot, sketch, '8')
+    assert sketch.sides.value() == 8
+    send_command(qtbot, sketch, '0,0')
+    send_command(qtbot, sketch, '20,0')
+    assert len(sketch.entities) == 8 and sketch.entities[-1].end == sketch.entities[0].start
+    send_command(qtbot, sketch, 'P2')
+    send_command(qtbot, sketch, '50,0')
+    send_command(qtbot, sketch, '60,0')
+    assert len(sketch.entities) == 16 and all(distance(e.start, e.end) == approx(10) for e in sketch.entities[8:])

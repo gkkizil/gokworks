@@ -325,11 +325,14 @@ def millimetres(minimum, initial):
 
 
 class SketchPage(QWidget):
-    TOOLS = (('Seç','select'),('Çizgi','line'),('Daire','circle'),('Yay','arc'),('Dikdörtgen','rectangle'))
+    TOOLS = (('Seç','select'),('Çizgi','line'),('Daire','circle'),('Yay','arc'),('Dikdörtgen','rectangle'),
+             ('Çokgen','polygon'))
     COMMANDS = {
         'l':('line',None),'line':('line',None),'çizgi':('line',None),
         'c':('circle','center_point'),'circle':('circle','center_point'),'daire':('circle','center_point'),
         '2p':('circle','diameter_points'),'3p':('circle','through_points'),'ttr':('circle','tangent'),
+        'pp':('polygon','center_corner'),'pv':('polygon','center_side'),'p2':('polygon','two_corners'),
+        'polygon':('polygon','center_corner'),'çokgen':('polygon','center_corner'),
         'c2':('circle','diameter_points'),'c3':('circle','through_points'),'cr':('circle','fixed_radius'),
         'a3':('arc','through_points'),
         'a':('arc','through_points'),'arc':('arc','through_points'),'yay':('arc','through_points'),
@@ -358,7 +361,7 @@ class SketchPage(QWidget):
 
     HELP = ('Komutlar: L çizgi · C daire · 2P/3P/TTR daire yöntemleri · A yay · REC dikdörtgen · F radyüs · '
             'TM kırp · T2 iki öğeyi kırp · EX uzat · LE boy değiştir (eksi kısaltır) · BOYT toplam uzunluk · '
-            'MV taşı · RO döndür · SZ ölçekle · MI aynala · SS gerdir · MO ötele · CH pah · DI böl · '
+            'PP/PV/P2 çokgen (sayı: kenar) · MV taşı · RO döndür · SZ ölçekle · MI aynala · SS gerdir · MO ötele · CH pah · DI böl · '
             'N sayı kopya · ER sil · MD yön çevir (seçime) · SA tümünü seç · IS seçimi ters çevir · '
             'SEÇ seçim · C (çizgide) konturu kapat · U geri al · YİNELE · ESC iptal. '
             'Nokta: X,Y · @X,Y göreli · @mesafe<açı. Daire/radyüs: R değer, D değer (çap). '
@@ -668,7 +671,7 @@ class SketchPage(QWidget):
             return control
 
         for index,(title,key) in enumerate(self.TOOLS[1:]):
-            drawing.addWidget(tool(title,key),index//2,index%2)
+            drawing.addWidget(tool(title,key),index%2,index//2)
         for index,(title,key) in enumerate((('Köşe','fillet'),('Kırp','trim'),('Uzat','extend'),
                                             ('Dönüştür','transform'),('Ötele','offset'),('Böl','divide'))):
             editing.addWidget(tool(title,key),index//4,index%4)
@@ -731,6 +734,11 @@ class SketchPage(QWidget):
         self.copies = QSpinBox()
         self.copies.setRange(1,100)
         self.copies_label = field('Kopya',self.copies)
+        self.sides = QSpinBox()
+        self.sides.setRange(3,360)
+        self.sides.setValue(6)
+        self.sides_label = field('Kenar sayısı',self.sides)
+        self.sides.setToolTip('Çokgenin kenar sayısı · Komut satırına sayı yazarak da girilir.')
         self.copies.setToolTip('Kopya sayısı · Her kopya işlemi bir kez daha uygular (LibreCAD çoklu kopya).')
         self.keep_original = QCheckBox('Orijinali koru')
         self.keep_original.setToolTip('İşaretliyse orijinal öğeler yerinde kalır; değilse ilk kopya onların yerini alır.')
@@ -748,10 +756,11 @@ class SketchPage(QWidget):
             'copies':(self.copies_label,self.copies),
             'keep':(self.keep_original,),
             'close':(self.close_line,),
+            'sides':(self.sides_label,self.sides),
         }
         box.setMinimumHeight(self.radius.sizeHint().height())
         for control in (self.radius,self.amount,self.offset_distance,self.bevel_first,self.bevel_second,
-                        self.copies):
+                        self.copies,self.sides):
             control.valueChanged.connect(self.update_preview)
         self.keep_original.toggled.connect(self.update_preview)
         self.bevel_trim.toggled.connect(self.update_preview)
@@ -761,6 +770,8 @@ class SketchPage(QWidget):
         key,method = self.active_tool,self.method
         if key=='line':
             return {'close'}
+        if key=='polygon':
+            return {'sides'}
         if key=='circle' and method not in ('diameter_points','through_points'):
             return {'radius'}
         if key=='fillet':
@@ -1002,7 +1013,11 @@ class SketchPage(QWidget):
             values = [parse(part) for part in original.split()]
         except ValueError:
             return False
-        if key=='offset' and method=='side' and len(values)==1:
+        if key=='polygon' and len(values)==1 and not self.pending and ',' not in original:
+            if values[0]!=int(values[0]) or not 3<=values[0]<=360:
+                raise ValueError('Kenar sayısı 3 ile 360 arasında tam sayı olmalı.')
+            self.sides.setValue(int(values[0]))
+        elif key=='offset' and method=='side' and len(values)==1:
             if values[0]<=0:
                 raise ValueError('Öteleme mesafesi sıfırdan büyük olmalı.')
             self.offset_distance.setValue(values[0])
@@ -1198,7 +1213,7 @@ class SketchPage(QWidget):
             guide = (Line(self.pending[-1],point),) if self.pending else ()
             detail = f'L {measurement(distance(*points))} mm' if len(points)==2 else None
             return (),guide,detail
-        entities = construction(key,method,points,self.radius.value())
+        entities = construction(key,method,points,self.radius.value(),self.sides.value())
         guide = ()
         if key=='circle' and method in ('center_point','center_diameter','diameter_points'):
             guide = (Line(points[0],point),)
@@ -1312,7 +1327,7 @@ class SketchPage(QWidget):
             else:
                 points = [*self.pending,point]
                 if key!='line' and len(points)==len(METHODS[key][self.method].steps):
-                    additions = construction(key,self.method,points,self.radius.value())
+                    additions = construction(key,self.method,points,self.radius.value(),self.sides.value())
                     self.finish_construction([*self.entities,*additions])
                 else:
                     if self.pending and distance(self.pending[-1],point)<=1e-7:

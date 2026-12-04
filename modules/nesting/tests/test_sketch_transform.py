@@ -101,3 +101,19 @@ def test_stretch_moves_end_points_inside_the_window():
     assert same_shape(arc_between((5, 0), (-5, 0), 180), arc)
     with pytest.raises(ValueError, match='uç yok'):
         stretch(SQUARE, (50, 50), (60, 60), (1, 0))
+
+
+def test_regular_polygons_from_center_corner_side_and_two_corners():
+    from math import cos, pi
+    from modules.nesting.sketch import distance
+    from modules.nesting.sketch_construction import polygon
+    hexagon = polygon('center_corner', [(0, 0), (10, 0)], 6)
+    assert len(hexagon) == 6 and hexagon[0].start == (10, 0) and hexagon[-1].end == hexagon[0].start
+    assert all(distance(e.start, e.end) == approx(10) for e in hexagon)
+    square = polygon('center_side', [(0, 0), (5, 0)], 4)
+    assert sorted(round(c, 9) for e in square for c in e.start) == [-5, -5, -5, -5, 5, 5, 5, 5]
+    triangle = polygon('two_corners', [(0, 0), (10, 0)], 3)
+    assert triangle[0].start == (0, 0) and triangle[0].end == (10, 0)
+    assert triangle[1].end == approx((5, 10*cos(pi/6)))             # apex left of the first edge (CCW)
+    with pytest.raises(ValueError, match='Kenar sayısı'):
+        polygon('center_corner', [(0, 0), (1, 0)], 2)

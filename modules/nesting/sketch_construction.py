@@ -1,7 +1,7 @@
 """Drafting commands for the existing exact line, arc and circle primitives."""
 
 from dataclasses import dataclass
-from math import atan2, cos, degrees, hypot, isfinite, radians, sin
+from math import atan2, cos, degrees, hypot, isfinite, pi, radians, sin, tan
 
 from .sketch import EPS, Arc, Circle, Line, arc_through, distance, fillet, line_projection, on_curve, rectangle
 from .sketch_snap import intersections
@@ -66,6 +66,21 @@ METHODS = {
             'İlk köşeyi belirtin.',
             'İlk kenarın bitişini belirtin.',
             'Yüksekliği ve tarafı belirlemek için bir nokta seçin.',
+        )),
+    },
+    # LibreCAD 2.2.1 Polygon (Cen, Cor) pp, Polygon (Cen, Tan) pv, Polygon (Cor, Cor) p2.
+    'polygon': {
+        'center_corner': Method('Merkez ve köşe', (
+            'Kenar sayısını ayarlayın ve çokgenin merkezini belirtin.',
+            'Bir köşeyi belirtin.',
+        )),
+        'center_side': Method('Merkez ve kenar ortası', (
+            'Kenar sayısını ayarlayın ve çokgenin merkezini belirtin.',
+            'Bir kenarın ortasını belirtin.',
+        )),
+        'two_corners': Method('İki komşu köşe', (
+            'Kenar sayısını ayarlayın ve ilk köşeyi belirtin.',
+            'Saat yönünün tersindeki komşu köşeyi belirtin.',
         )),
     },
     'fillet': {
@@ -214,8 +229,39 @@ def centered_arc(center, start, end, clockwise=False):
     return Arc(start,position(center,radius,b),center,radius,a,sweep)
 
 
-def construction(tool, method, points, size):
+def polygon(method, points, sides):
+    """Regular polygon edges, counter-clockwise, as closed lines."""
+    if not isinstance(sides, int) or not 3 <= sides <= 360:
+        raise ValueError('Kenar sayısı 3 ile 360 arasında olmalı.')
+    first, second = points
+    span = distance(first, second)
+    if span <= EPS:
+        raise ValueError('Çokgen için iki farklı nokta seçin.')
+    step = 2*pi/sides
+    if method == 'two_corners':
+        apothem = span/2/tan(step/2)
+        middle = (first[0]+second[0])/2, (first[1]+second[1])/2
+        center = (middle[0]-(second[1]-first[1])/span*apothem, middle[1]+(second[0]-first[0])/span*apothem)
+        radius = distance(center, first)
+        start = atan2(first[1]-center[1], first[0]-center[0])
+    else:
+        center = first
+        start = atan2(second[1]-center[1], second[0]-center[0])
+        radius = span
+        if method == 'center_side':
+            radius = span/cos(step/2)
+            start -= step/2
+    corners = [(center[0]+radius*cos(start+k*step), center[1]+radius*sin(start+k*step)) for k in range(sides)]
+    if method == 'two_corners':
+        corners[0], corners[1] = first, second
+    corners.append(corners[0])
+    return [Line(a, b) for a, b in zip(corners, corners[1:])]
+
+
+def construction(tool, method, points, size, sides=6):
     """Build the same exact geometry for a cursor preview or a confirmed point."""
+    if tool=='polygon':
+        return polygon(method, points, sides)
     if tool=='circle':
         first = points[0]
         if method=='fixed_radius':

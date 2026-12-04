@@ -28,6 +28,11 @@ def _dashed(painter, x1, y1, x2, y2):
     painter.restore()
 
 
+def _hexagon():
+    from math import cos, radians, sin
+    return [QPointF(24+18*cos(radians(60*k)),24+18*sin(radians(60*k))) for k in range(6)]
+
+
 def _transform_icon(painter, method, markers):
     if method=='move':
         _dashed(painter,6,30,20,30); _dashed(painter,6,30,6,16)
@@ -138,6 +143,16 @@ def _draft_method_icon(painter, name):
             for x,dx in ((6,1),(42,-1)):
                 painter.drawPolyline([QPointF(x+5*dx,6),QPointF(x,10),QPointF(x+5*dx,14)])
                 painter.drawLine(x,16,x,26)
+    elif tool=='polygon':
+        painter.drawPolygon(_hexagon())
+        if method=='center_corner':
+            painter.drawLine(24,24,42,24)
+            markers((24,24),(42,24))
+        elif method=='center_side':
+            painter.drawLine(24,24,24,40)
+            markers((24,24),(24,40))
+        else:
+            markers((15,40),(33,40))
     elif tool=='transform':
         _transform_icon(painter,method,markers)
     elif tool=='offset':
@@ -319,6 +334,9 @@ def icon(name, color=ICON_NEUTRAL):
         painter.drawLine(6,24,22,24)
         _dashed(painter,22,24,38,24)
         painter.drawPolyline([QPointF(32,19),QPointF(38,24),QPointF(32,29)])
+    elif name == 'sketch_polygon':
+        painter.drawPolygon(_hexagon())
+        painter.drawPoint(24,24)
     elif name == 'sketch_transform':
         _dashed(painter,6,20,22,20); _dashed(painter,6,20,6,40); _dashed(painter,6,40,22,40); _dashed(painter,22,20,22,40)
         painter.drawRect(26,8,16,16)
