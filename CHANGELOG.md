@@ -19,8 +19,11 @@ Kaynak: `7793f30` sonrası `main`.
 - Aynı malzeme iki adla kalmışsa (ör. *304* / *AISI 304*) **Yerleştir** öncesi
   birleştirme önerisi.
 - Fiyat tablosu **CSV’den al… / CSV’ye ver…** ile atölyeler arasında paylaşılır.
-- DXF/DWG'deki **Nesting'e gönder** düğmesi ve BOM'daki takım/yedek alanları
-  kaldırıldı; aktarım listesi Nesting'e klasör içe aktarılırken okunur.
+- DXF/DWG'deki **Nesting'e gönder** düğmesi kaldırıldı; aktarım listesi Nesting'e
+  klasör içe aktarılırken okunur.
+- Takım ve yedek adedi yalnız Nesting'de girilir: DXF/DWG, BOM ve Profil kesimden
+  kaldırıldı. Takım/yedekle kaydedilmiş eski profil projelerinde kesilecek adet
+  satırın *Adet* değerine yazılır, plan değişmez.
 - Aynı klasöre yeniden DXF/DWG aktarımında değişen, yeni ve aynı kalan dosyalar günlüğe yazılır.
 - Nesting parça etiketleri DXF markalama katmanı veya isteğe bağlı QR kodlu
   3 × 8 A4 PDF olarak alınabilir.
@@ -48,6 +51,16 @@ Kaynak: `7793f30` sonrası `main`.
   grafiği, alan açıklamaları, formüller ve yıl karşılığı bulunur.
 - Cıvata hesabında isteğe bağlı montaj ön yükü, oturma kaybı ve sıkma momenti.
 - Nesting çizim sekmesinde `?` komutu bütün komutları ve kısayolları listeler.
+- Nesting çizim sekmesine LibreCAD 2.2.1 davranışıyla **Kırp, İki öğeyi kırp, Uzat,
+  Boy değiştir, Ötele, Pah, Böl, Taşı/kopyala, Döndür, Ölçekle, Aynala, Gerdir, Çokgen,
+  Ölçü, Yazı ve Bilgi**, çizgi yöntemleri (açılı, yatay/dikey, dik, açıortay, teğet) ve
+  köşede "Kırp" seçeneği (ölçü/yazı DXF'te ayrı katmanda, kesime girmez);
+  LibreCAD komut adları (TM, T2, LE, MO, CH, DI, MV, RO, SZ, MI, SS…), araç grupları
+  ve yalnız etkin adımın seçenekleri. Karşılaştırma: [docs/nesting-cizim-librecad.md](docs/nesting-cizim-librecad.md).
+- Nesting çizimine **Eğri** aracı: elips (`EA`), eliptik yay (`AE`), kutuya elips (`EI`)
+  ve spline (`SPL`, `SP`); DXF'e tam ELLIPSE/SPLINE yazılır, delik olarak aktarılabilir.
+- Daire yöntemleri: 2 nokta ve yarıçap (`CC`), teğet ve 2 nokta (`TD`), iki teğet ve
+  nokta (`TR`), üç öğeye teğet (`T3`), yaydan daire (`CBA`).
 - Hidrolik ünitede faz basıncı, pompa/yağ dengesi ve sayısal taşma düzeltmeleri.
 - Kullanıcı sayıları için tek kural (`shared/numbers.py`; ağırlık aracı kullanıyor).
 - Dosya yazımı tek ortak atomik yazıcıda toplandı; ekrandaki "SOLIDWORKS"

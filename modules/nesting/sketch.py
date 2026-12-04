@@ -1,11 +1,12 @@
 """Millimetre sketch primitives and exact DXF output for drawn parts."""
 
 from dataclasses import dataclass, replace
-from math import acos, atan2, cos, degrees, hypot, radians, sin, tan
+from math import acos, atan2, cos, degrees, hypot, pi, radians, sin, tan
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import ezdxf
+from ezdxf.math import BSpline, global_bspline_interpolation
 
 from shared.files import atomic_write
 from .dxf_import import read_dxf
@@ -41,8 +42,129 @@ class Circle:
     radius: float
 
 
+CURVE_SEGMENTS = 96
+
+
+@dataclass(frozen=True)
+class Curve:
+    """Ellipse, elliptical arc or spline (LibreCAD ``ea``/``ae``/``ei``/``spl``/``sp``).
+
+    ``definition`` holds points that any similarity transform maps exactly:
+    ellipse ``(center, major end, minor end)`` with ``params`` (t0, t1), where
+    p(t) = c + cos t·(M-c) + sin t·(N-c); spline its B-spline control points.
+    ``points`` is the drawn polyline used for display, picking and snapping;
+    the DXF gets the exact ELLIPSE or SPLINE.
+    """
+    kind: str
+    definition: tuple
+    params: tuple = ()
+    points: tuple = ()
+
+    @property
+    def start(self):
+        return self.points[0]
+
+    @property
+    def end(self):
+        return self.points[-1]
+
+    @property
+    def closed(self):
+        return distance(self.points[0], self.points[-1]) <= EPS
+
+
+def ellipse(center, major, minor, params=(0., 2*pi)):
+    """Ellipse through the end of its major half axis ``major`` and the point ``minor`` on its minor axis."""
+    (cx, cy), (mx, my) = center, major
+    ax, ay = mx-cx, my-cy
+    size = hypot(ax, ay)
+    if size <= EPS:
+        raise ValueError('Elipsin ana ekseni sıfırdan büyük olmalı.')
+    side = (-(minor[0]-cx)*ay+(minor[1]-cy)*ax)/size          # signed distance of ``minor`` from the axis
+    if abs(side) <= EPS:
+        raise ValueError('İkinci eksen için ana eksenin dışında bir nokta seçin.')
+    side = abs(side)
+    nx, ny = -ay/size*side, ax/size*side
+    t0, t1 = params
+    if abs(t1-t0) <= 1e-9:
+        raise ValueError('Eliptik yayın başlangıç ve bitişi farklı olmalı.')
+    return _ellipse_curve(((cx, cy), (mx, my), (cx+nx, cy+ny)), (t0, t1))
+
+
+def _ellipse_curve(definition, params):
+    (cx, cy), (mx, my), (nx, ny) = definition
+    t0, t1 = params
+    count = max(8, int(CURVE_SEGMENTS*abs(t1-t0)/(2*pi)))
+    points = tuple((cx+cos(t)*(mx-cx)+sin(t)*(nx-cx), cy+cos(t)*(my-cy)+sin(t)*(ny-cy))
+                   for t in (t0+(t1-t0)*k/count for k in range(count+1)))
+    if abs(abs(t1-t0)-2*pi) <= 1e-9:
+        points = (*points[:-1], points[0])
+    return Curve('ellipse', tuple(definition), (t0, t1), points)
+
+
+def spline_through(fit_points, *, control=False):
+    """Cubic B-spline through ``fit_points`` (LibreCAD ``stp``) or on control points (``spl``)."""
+    points = [tuple(map(float, p)) for p in fit_points]
+    if len(points) < (4 if control else 2) or any(distance(a, b) <= EPS for a, b in zip(points, points[1:])):
+        raise ValueError('Spline için en az ' + ('dört' if control else 'iki') + ' farklı ardışık nokta gerekir.')
+    if control:
+        return _spline_curve(tuple(points))
+    degree = min(3, len(points)-1)
+    curve = global_bspline_interpolation(points, degree=degree)
+    if degree < 3:
+        curve = BSpline(curve.control_points, order=degree+1)
+    return _spline_curve(tuple((p.x, p.y) for p in curve.control_points), degree)
+
+
+def _spline_curve(control, degree=3):
+    curve = BSpline(control, order=degree+1)
+    points = tuple((p.x, p.y) for p in curve.approximate(CURVE_SEGMENTS))
+    return Curve('spline', tuple(control), (degree,), points)
+
+
+def mapped_curve(curve, function):
+    """The curve with every definition point mapped by a similarity transform ``function``."""
+    definition = tuple(function(point) for point in curve.definition)
+    if curve.kind == 'ellipse':
+        return _ellipse_curve(definition, curve.params)
+    return _spline_curve(definition, curve.params[0])
+
+
+def curve_lines(curve):
+    """The drawn polyline of a curve as short lines (snaps, centroids, approximate intersections)."""
+    return tuple(Line(a, b) for a, b in zip(curve.points, curve.points[1:]) if distance(a, b) > EPS)
+
+
+def curve_param_range(curve):
+    t0, t1 = curve.params
+    return (t0, t1) if t0 <= t1 else (t1, t0)
+
+
+def ellipse_param(curve, point):
+    """Parameter t of ``point`` on the ellipse frame, normalised into its parameter range when possible."""
+    (cx, cy), (mx, my), (nx, ny) = curve.definition
+    ax, ay, bx, by = mx-cx, my-cy, nx-cx, ny-cy
+    det = ax*by-ay*bx
+    u = ((point[0]-cx)*by-(point[1]-cy)*bx)/det
+    v = (ax*(point[1]-cy)-ay*(point[0]-cx))/det
+    t = atan2(v, u)
+    low, _high = curve_param_range(curve)
+    return low+(t-low) % (2*pi)
+
+
+def polyline_nearest(points, point):
+    best = None
+    for a, b in zip(points, points[1:]):
+        foot = line_projection(Line(a, b), point, clamp=True)
+        if best is None or distance(foot, point) < distance(best, point):
+            best = foot
+    return best
+
+
 def endpoints(entity):
-    return () if isinstance(entity, Circle) else (entity.start, entity.end)
+    if isinstance(entity, Circle) or (isinstance(entity, Curve) and entity.closed):
+        return ()
+    return entity.start, entity.end
 
 
 def arc_midpoint(arc):
@@ -76,6 +198,8 @@ def on_curve(entity, point):
 
 
 def nearest_on_entity(entity, point):
+    if isinstance(entity, Curve):
+        return polyline_nearest(entity.points, point)
     if isinstance(entity, Line):
         return line_projection(entity,point,clamp=True)
     cx,cy = entity.center
@@ -88,6 +212,8 @@ def nearest_on_entity(entity, point):
 
 
 def grip_points(entity):
+    if isinstance(entity, Curve):
+        return ()                                       # edit curves with Dönüştür, not by grips
     if isinstance(entity, Circle):
         x, y = entity.center
         return (('center', entity.center), ('radius', (x + entity.radius, y)))
@@ -105,6 +231,9 @@ def distance_to_entity(entity, point):
 def translated(entity, dx, dy):
     def move(point):
         return point[0] + dx, point[1] + dy
+
+    if isinstance(entity, Curve):
+        return mapped_curve(entity, move)
 
     fields = {name: move(getattr(entity, name)) for name in ('start', 'end', 'center')
               if hasattr(entity, name)}
@@ -130,7 +259,7 @@ def move_grip(entities, index, grip, target):
     else:
         for i, segment in enumerate(entities):
             ends = endpoints(segment)
-            if not ends:
+            if not ends or isinstance(segment, Curve):
                 continue
             start, end = ends
             new_start = target if distance(start, origin) <= EPS else start
@@ -219,7 +348,26 @@ def fillet(entities, corner, radius):
     return result
 
 
-def sketch_document(entities):
+def write_curve(space, curve):
+    if curve.kind == 'spline':
+        degree = curve.params[0]
+        spline = space.add_spline(degree=degree)
+        spline.apply_construction_tool(BSpline(curve.definition, order=degree+1))
+        return
+    (cx, cy), (mx, my), (nx, ny) = curve.definition
+    ax, ay, bx, by = mx-cx, my-cy, nx-cx, ny-cy
+    t0, t1 = curve.params
+    if ax*by-ay*bx < 0:                                   # mirrored: DXF ellipses run counter-clockwise
+        t0, t1 = -t1, -t0
+    if t1 < t0:
+        t0, t1 = t1, t0
+    if t1-t0 >= 2*pi-1e-9:
+        t0, t1 = 0., 2*pi
+    space.add_ellipse((cx, cy), (ax, ay), hypot(bx, by)/hypot(ax, ay), t0, t1)
+
+
+def sketch_document(entities, annotations=()):
+    """Cutting geometry on layer 0; dimensions and text (if any) on their own layers."""
     if not entities:
         raise ValueError('Önce bir çizim öğesi oluşturun.')
     document = ezdxf.new('R2018'); document.units = ezdxf.units.MM
@@ -231,16 +379,21 @@ def sketch_document(entities):
             space.add_line(entity.start,entity.end)
         elif isinstance(entity,Circle):
             space.add_circle(entity.center,entity.radius)
+        elif isinstance(entity,Curve):
+            write_curve(space,entity)
         else:
             initial,final = entity.angle,(entity.angle+entity.sweep)%360
             if entity.sweep<0.:
                 initial,final = final,initial
             space.add_arc(entity.center,entity.radius,initial,final)
+    if annotations:
+        from .sketch_annotation import write_annotations
+        write_annotations(space,annotations)
     return document
 
 
-def save_sketch_dxf(entities, path, *, overwrite=False):
-    return atomic_write(path,sketch_document(entities).saveas,overwrite=overwrite)
+def save_sketch_dxf(entities, path, *, overwrite=False, annotations=()):
+    return atomic_write(path,sketch_document(entities,annotations).saveas,overwrite=overwrite)
 
 
 def drawn_part(entities, code, material, thickness, quantity):

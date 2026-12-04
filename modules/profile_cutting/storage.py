@@ -1,7 +1,7 @@
 """Versioned atomic local projects and an auditable cut/scan report."""
 
 import csv
-from dataclasses import asdict
+from dataclasses import asdict, replace
 import json
 from pathlib import Path
 
@@ -46,6 +46,11 @@ def load(path):
         if data['version'] == 1 and any(key in raw for key in ORDER_KEYS):
             raise ValueError('Sürüm 1 profil projesinde takım/yedek kaydı olamaz.')
         project = Project(**raw); project.validate()
+        if not project.order.is_default:
+            # Takım/yedek is no longer edited here: older projects keep their cut counts
+            # as the row's Adet, so the plan stays the same and nothing is hidden.
+            project.demands = [replace(d, count=project.total(d)) for d in project.demands]
+            for key, value in zip(ORDER_KEYS, ('1', '0', '0')): setattr(project, key, value)
         scan = None
         if data.get('scan'):
             raw = dict(data['scan'])

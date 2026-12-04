@@ -7,7 +7,7 @@ from itertools import combinations
 from math import acos, atan2, cos, radians, sin, sqrt
 
 from .sketch import (
-    EPS, Arc, Line, Point, arc_midpoint, distance, endpoints, line_projection,
+    EPS, Arc, Curve, Line, Point, arc_midpoint, curve_lines, distance, endpoints, line_projection,
     nearest_on_entity, on_curve,
 )
 
@@ -41,6 +41,16 @@ def _static_points(entities, modes):
     for entity in entities:
         if 'endpoint' in modes:
             _push(points,'endpoint',endpoints(entity))
+        if isinstance(entity,Curve):
+            if entity.kind=='ellipse':
+                center,major,minor = entity.definition
+                if 'center' in modes:
+                    points.append(SnapPoint(center,'center'))
+                if 'quadrant' in modes:
+                    ends = (major,minor,(2*center[0]-major[0],2*center[1]-major[1]),
+                            (2*center[0]-minor[0],2*center[1]-minor[1]))
+                    _push(points,'quadrant',(p for p in ends if distance(nearest_on_entity(entity,p),p)<=1e-6))
+            continue
         if isinstance(entity,Line):
             if 'midpoint' in modes:
                 middle = tuple((a+b)/2 for a,b in zip(entity.start,entity.end))
@@ -103,6 +113,10 @@ def _circle_intersections(first, second):
 
 
 def intersections(first, second):
+    if isinstance(first,Curve) or isinstance(second,Curve):
+        firsts = curve_lines(first) if isinstance(first,Curve) else (first,)
+        seconds = curve_lines(second) if isinstance(second,Curve) else (second,)
+        return tuple(point for a in firsts for b in seconds for point in intersections(a,b))
     if isinstance(first,Line) and isinstance(second,Line):
         return _segment_intersection(first,second)
     if isinstance(first,Line):
@@ -117,6 +131,8 @@ def intersections(first, second):
 def _relative_points(entities, modes, reference):
     points = []
     for entity in entities:
+        if isinstance(entity,Curve):
+            continue
         if isinstance(entity,Line):
             foot = line_projection(entity,reference) if 'perpendicular' in modes else None
             if foot is not None:
@@ -142,6 +158,10 @@ def _relative_points(entities, modes, reference):
 
 def _integrals(entity, origin, reverse):
     """Signed area and first moments of one segment, using local coordinates."""
+    if isinstance(entity,Curve):
+        parts = [_integrals(line,origin,False) for line in curve_lines(entity)]
+        total = tuple(sum(values) for values in zip(*parts))
+        return tuple(-value for value in total) if reverse else total
     if isinstance(entity,Line):
         start,end = (entity.end,entity.start) if reverse else (entity.start,entity.end)
         x,y = start[0]-origin[0],start[1]-origin[1]

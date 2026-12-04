@@ -13,7 +13,6 @@ from .preview.models import Request, MeshCache, PreviewCache, file_stamp
 from .preview.panel import PreviewPanel
 from .preview.cancellation import cancellable_read
 from .inventory import display_rows, selected_items
-from shared.order_quantity import OrderQuantity
 from .table import SheetTableModel
 from gui_qt.models import LABELS
 
@@ -154,16 +153,7 @@ class DxfDwgPage(ExportPage):
             'Önce seçili parçanın açınımını gösterir. Listeden parçaları kontrol edin; '
             'kaydetmek için Seçili parçaları dışa aktar düğmesine tekrar basın.')
         self.form.fields['preview_before_export'] = self.preview_before_export
-        for key, title, default, tip in (
-                ('order_sets', 'Takım adedi', '1', 'Montaj adedi bu sayıyla çarpılır.'),
-                ('order_spare_percent', 'Yedek · %', '0', 'Takım adedinden sonra eklenir; sonuç yukarı yuvarlanır.'),
-                ('order_spare_fixed', 'Yedek · adet', '0', 'Her parçaya eklenen sabit yedek adet.')):
-            field = self.options_form.text(key, title, default)
-            field.setToolTip(tip)
-            self.form.fields[key] = field
-        self.options_form.form.addRow(label('Toplam adet = montaj adedi × takım + % yedek (yukarı yuvarlanır) + yedek adet.', 'muted'))
-        self.options_form.changed.connect(lambda key: self.render_inventory() if key.startswith('order_') else None)
-        self.options_form.form.addRow(label('Her sac gövdesi ayrı aktarılır. Kalınlık ve toplam adet dosya adına yazılır; gerekli gövde/konfigürasyon ayrımı otomatik eklenir.', 'muted'))
+        self.options_form.form.addRow(label('Her sac gövdesi ayrı aktarılır. Kalınlık ve adet dosya adına yazılır; gerekli gövde/konfigürasyon ayrımı otomatik eklenir.', 'muted'))
         self._events = _PageEvents(self)
         self.handle_events = self._events.accept
         self.preview = PreviewPanel()
@@ -336,15 +326,14 @@ class DxfDwgPage(ExportPage):
 
     def save_sheet_csv(self,path):
         if self.inventory is None:return self._legacy_save_csv(path)
-        rows=[];order=self.order_quantity(strict=False)
+        rows=[]
         for row in self.inventory:
             selected=len(set(row['instances']) & self.checked_instances.get(row['sheet_id'],set()))
             rows.append((row['source'],row['configuration'],row.get('code',''),row['body_name'],
                 row.get('thickness_mm',''),row.get('material',''),row['quantity'],selected,
-                order.total(selected) if order is not None and selected else '',
                 'Hazır' if row['status']=='pending' else LABELS.get(row['status'],row['status']),row.get('output',''),row.get('detail','')))
         write_csv_atomic(path,('Kaynak','Konfigürasyon','Parça kodu','Gövde','Kalınlık mm','Malzeme',
-                               'Montaj adedi','Seçili adet','Toplam adet','Durum','Çıktı','Açıklama'),rows)
+                               'Montaj adedi','Seçili adet','Durum','Çıktı','Açıklama'),rows)
 
     def update_source_count(self,*args):
         self.source_files.counter.setText(f'Sac gövdeleri · {self.results.model.rowCount()}')
@@ -354,12 +343,7 @@ class DxfDwgPage(ExportPage):
     def render_inventory(self,*args):
         if self.inventory is None:
             return
-        rows = display_rows(self.inventory,self.checked_instances,self.group_instances.isChecked())
-        order = self.order_quantity(strict=False)
-        for row in rows:
-            # A single occurrence row shows the production count of its whole group.
-            row['order_total'] = None if order is None else order.total(row['quantity'] if row['grouped'] else row['total_quantity'])
-        self.results.model.replace(rows)
+        self.results.model.replace(display_rows(self.inventory,self.checked_instances,self.group_instances.isChecked()))
         self.results.table.setColumnHidden(2,all(r.get('body_count',1)==1 for r in self.inventory))
         self.fit_part_column()
         self.results.refresh_count()
@@ -389,28 +373,13 @@ class DxfDwgPage(ExportPage):
         if mapping is not None:
             self.set_status(f'Malzeme eşleme kaydedildi · {len(mapping)} satır.')
 
-    def order_quantity(self, *, strict=True):
-        """Sets and spares from the options; invalid input raises, or is None when not strict."""
-        try:
-            return OrderQuantity.parse(self.form.value('order_sets'), self.form.value('order_spare_percent'),
-                                       self.form.value('order_spare_fixed'))
-        except ValueError:
-            if strict: raise
-            return None
-
-    def validate(self, *, output=False):
-        values = super().validate(output=output)
-        if output: self.order_quantity()
-        return values
-
     def export_arguments(self):
         if self.inventory is None:
             return {}  # Compatibility for integrations supplying legacy result rows.
         from gui_qt.material_map import load as material_map
-        order = self.order_quantity()
         return dict(items=selected_items(self.inventory,self.checked_instances),
                     naming=tuple(k for k in ('code','body','configuration','material') if self.form.value('name_'+k)),
-                    order=None if order.is_default else order, material_map=material_map(self.settings))
+                    material_map=material_map(self.settings))
 
     def prepare_export_results(self):
         if self.inventory is None:
