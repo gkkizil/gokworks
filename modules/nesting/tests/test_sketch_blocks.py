@@ -57,7 +57,7 @@ def test_create_and_insert_block_from_the_command_line_and_menu(window, qtbot):
     send_command(qtbot, sketch, '20,20')
     assert sketch.active_tool == 'select' and 'Delik' in sketch.blocks
     send_command(qtbot, sketch, 'ib')
-    assert sketch.line_angle.isVisible()
+    assert sketch.block_angle.isVisible() and sketch.block_factor.isVisible() and not sketch.line_angle.isVisible()
     send_command(qtbot, sketch, '80,20')
     click(qtbot, sketch, (80, 40))
     assert sketch.entities[-2] == Circle(approx((80, 20)), approx(5))
@@ -85,3 +85,35 @@ def test_layer_visibility_hides_annotations_but_not_the_cut(window, qtbot):
     sketch.command_input.setText('la kesim')
     qtbot.keyClick(sketch.command_input, __import__('PySide6.QtCore').QtCore.Qt.Key_Return)
     assert 'gizlenemez' in sketch.note.text()
+
+
+def test_block_rename_remove_and_scaled_insert(window, qtbot, monkeypatch):
+    from PySide6.QtWidgets import QInputDialog
+    from modules.nesting.sketch_blocks import remove_block, rename_block
+    library = {'A': Block('A', (Circle((0, 0), 5),)), 'B': Block('B', (Circle((0, 0), 1),))}
+    renamed = rename_block(library, 'A', 'Flanş')
+    assert list(renamed) == ['Flanş', 'B'] and renamed['Flanş'].name == 'Flanş'
+    with pytest.raises(ValueError, match='zaten var'):
+        rename_block(library, 'A', 'B')
+    with pytest.raises(ValueError, match='karakter'):
+        rename_block(library, 'A', 'a/b')
+    assert list(remove_block(library, 'B')) == ['A']
+    sketch = start(qtbot, window, [*rectangle((0, 0), (100, 60)), Circle((20, 20), 5)])
+    sketch.selection.select({4})
+    send_command(qtbot, sketch, 'bc')
+    sketch.block_name.setEditText('Delik')
+    send_command(qtbot, sketch, '20,20')
+    send_command(qtbot, sketch, 'BR Delik M10')
+    assert list(sketch.blocks) == ['Delik M10'] and sketch.block_name.currentText() == 'Delik M10'
+    monkeypatch.setattr(QInputDialog, 'getText', lambda *args, **kwargs: ('Delik büyük', True))
+    sketch.ask_block_rename()
+    assert list(sketch.blocks) == ['Delik büyük']
+    send_command(qtbot, sketch, 'ib')
+    sketch.block_factor.setValue(2.)
+    sketch.block_angle.setValue(90.)
+    send_command(qtbot, sketch, '70,30')
+    assert sketch.entities[-1] == Circle(approx((70, 30)), approx(10))
+    send_command(qtbot, sketch, 'BD')
+    assert not sketch.blocks and sketch.entities[-1] == Circle(approx((70, 30)), approx(10))
+    path = save_sketch_dxf(sketch.entities, sketch.nesting.settings.path.parent/'blok.dxf', blocks=tuple(sketch.blocks.values()))
+    assert 'Delik büyük' not in ezdxf.readfile(path).blocks

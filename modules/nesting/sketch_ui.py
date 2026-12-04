@@ -8,7 +8,7 @@ from PySide6.QtCore import QEvent, QLineF, QPoint, QPointF, QRect, QRectF, QSize
 from PySide6.QtGui import QActionGroup, QColor, QFont, QFontMetricsF, QKeySequence, QTransform, QPainter, QPainterPath, QPainterPathStroker, QPen, QShortcut
 from PySide6.QtWidgets import (
     QButtonGroup, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QFileDialog, QFormLayout, QFrame,
-    QGraphicsScene, QGraphicsView, QGridLayout, QGroupBox, QHBoxLayout, QLineEdit,
+    QGraphicsScene, QGraphicsView, QGridLayout, QGroupBox, QHBoxLayout, QInputDialog, QLineEdit,
     QMenu, QSizePolicy, QSpinBox, QToolButton, QVBoxLayout, QWidget,
 )
 
@@ -17,7 +17,7 @@ from gui_qt.icons import icon
 from gui_qt.theme import COLORS
 from shared.numbers import parse
 from .sketch import Arc, Circle, Curve, Line, distance, distance_to_entity, drawn_part, fillet, save_sketch_dxf
-from .sketch_blocks import LAYERS, insert_block, layer_named, layer_of, make_block
+from .sketch_blocks import LAYERS, insert_block, layer_named, layer_of, make_block, remove_block, rename_block
 from .sketch_polyline import delete_between, delete_node, join, offset_chain, trim_segments
 from .sketch_construction import METHODS, bisector_lines, circle_with_radius, line_construction, orthogonal_line, relative_line, tangent_arc, tangent_between, tangent_from_point,\
      circle_by_arc, construction, coordinate, ellipse_inscribed, fillet_pair, tangent_circle_through, position, scalar, tangent_circle
@@ -482,7 +482,7 @@ class SketchPage(QWidget):
             'TM kırp · T2 iki öğeyi kırp · EX uzat · LE boy değiştir (eksi kısaltır) · BOYT toplam uzunluk · '
             'EA elips · AE eliptik yay · EI dört çizgiye teğet elips · EB kutuya elips · EF/E3/E4 elips · SPL/SP spline · ALINE açılı, LH/LV yatay/dikey, BI açıortay, LT teğet, LC iki daireye teğet, OR dik çizgi, LR çizgiye göre açılı, XL yardımcı çizgi · PP/PV/P2 çokgen (sayı: kenar) · DA/DH/DV/DR/DD/DG ölçü · TX yazı · LD kılavuz · ID/DIST mesafe · IP nokta-öğe mesafesi · II uzunluk (seçimde toplam) · IA açı · AA alan · MV taşı · MR taşı ve döndür · R2 iki merkezli döndür · RO döndür · SZ ölçekle · MI aynala · SS gerdir · MO ötele · CH pah · DI böl · '
             'N sayı kopya · ER sil · MD yön çevir (seçime) · SA tümünü seç · TN seçimi kaldır · SI çizginin kestiklerini seç · MP özellikler · IS seçimi ters çevir · '
-            'SEÇ seçim · C (çizgide) konturu kapat · U geri al · YİNELE · ESC iptal. '
+            'BC/IB blok oluştur/ekle · BR yeniden adlandır · BD bloğu sil · LA katman · SEÇ seçim · C (çizgide) konturu kapat · U geri al · YİNELE · ESC iptal. '
             'Nokta: X,Y · @X,Y göreli · @mesafe<açı · RZ X,Y göreli sıfır, RZL kilitle. Daire/radyüs: R değer, D değer (çap). '
             'Tuşlar: F3 nesne yakalama · F8 Ortho · F12 dinamik giriş · Ctrl+Z / Ctrl+Y.')
 
@@ -641,11 +641,14 @@ class SketchPage(QWidget):
         row.addWidget(self.layer_button)
         self.block_button = self.command('Bloklar','block')
         self.block_button.setPopupMode(QToolButton.InstantPopup)
-        self.block_button.setToolTip('Seçimden blok oluştur (BC) veya blok ekle (IB).')
+        self.block_button.setToolTip('Seçimden blok oluştur (BC), blok ekle (IB), yeniden adlandır (BR), kitaplıktan sil (BD).')
         blocks = QMenu(self.block_button)
         for method,spec in METHODS['block'].items():
             action = blocks.addAction(spec.title)
             action.triggered.connect(lambda checked=False,method=method:self.choose_method('block',method))
+        blocks.addSeparator()
+        blocks.addAction('Bloğu yeniden adlandır…').triggered.connect(self.ask_block_rename)
+        blocks.addAction('Bloğu kitaplıktan sil').triggered.connect(lambda checked=False:self.drop_block())
         self.block_button.setMenu(blocks)
         row.addWidget(self.block_button)
         self.fit_button = self.command('Sığdır','fit',self.view.fit)
@@ -952,6 +955,17 @@ class SketchPage(QWidget):
         self.block_name.setMinimumContentsLength(8)
         self.block_name.setMaximumWidth(150)
         self.block_name_label = field('Blok',self.block_name)
+        self.block_angle = QDoubleSpinBox()
+        self.block_angle.setDecimals(2)
+        self.block_angle.setRange(-360.,360.)
+        self.block_angle.setKeyboardTracking(False)
+        self.block_angle_label = field('Blok açısı (°)',self.block_angle)
+        self.block_factor = QDoubleSpinBox()
+        self.block_factor.setDecimals(3)
+        self.block_factor.setRange(.001,1000.)
+        self.block_factor.setValue(1.)
+        self.block_factor.setKeyboardTracking(False)
+        self.block_factor_label = field('Ölçek',self.block_factor)
         self.block_name.currentTextChanged.connect(self.update_preview)
         self.bisector_count = QSpinBox()
         self.bisector_count.setRange(1,200)
@@ -993,10 +1007,12 @@ class SketchPage(QWidget):
             'text':(self.note_text,),
             'text_angle':(self.text_angle_label,self.text_angle),
             'block':(self.block_name_label,self.block_name),
+            'block_angle':(self.block_angle_label,self.block_angle),
+            'block_factor':(self.block_factor_label,self.block_factor),
         }
         box.setMinimumHeight(self.radius.sizeHint().height())
         for control in (self.radius,self.amount,self.offset_distance,self.bevel_first,self.bevel_second,
-                        self.copies,self.sides,self.bisector_count,self.text_height,self.text_angle,self.line_angle,self.second_angle,self.line_length):
+                        self.copies,self.sides,self.bisector_count,self.block_angle,self.block_factor,self.text_height,self.text_angle,self.line_angle,self.second_angle,self.line_length):
             control.valueChanged.connect(self.update_preview)
         self.keep_original.toggled.connect(self.update_preview)
         self.bevel_trim.toggled.connect(self.update_preview)
@@ -1012,7 +1028,7 @@ class SketchPage(QWidget):
         if key=='polygon':
             return {'sides'}
         if key=='block':
-            return {'block'} if method=='create' else {'block','angle'}
+            return {'block'} if method=='create' else {'block','block_angle','block_factor'}
         if key=='dimension':
             return {'height'}
         if key=='text':
@@ -1201,6 +1217,12 @@ class SketchPage(QWidget):
             if name=='0':
                 raise ValueError('Kesim katmanı gizlenemez.')
             self.show_layer(name,name in self.hidden_layers)
+            return True
+        if option in ('br','blockrename','blokadı'):
+            self.rename_current_block(original.strip().partition(' ')[2])
+            return True
+        if option in ('bd','blockremove','bloksil'):
+            self.drop_block()
             return True
         if option in ('rz','sıfır'):
             if argument.strip():
@@ -1541,7 +1563,8 @@ class SketchPage(QWidget):
             block = self.blocks.get(self.block_name.currentText().strip())
             if method=='create' or block is None:
                 return (),(),None
-            return insert_block(block,point,self.line_angle.value()),(),f'{block.name} · {len(block.entities)} öğe'
+            return (insert_block(block,point,self.block_angle.value(),self.block_factor.value()),(),
+                    f'{block.name} · {len(block.entities)} öğe')
         if self.circle_picking():
             return self.circle_pick_preview(point)
         if self.edits_nodes():
@@ -1895,7 +1918,43 @@ class SketchPage(QWidget):
             return
         if name not in self.blocks:
             raise ValueError('Önce bir blok oluşturun veya listeden seçin.')
-        self.finish_construction([*self.entities,*insert_block(self.blocks[name],point,self.line_angle.value())])
+        self.finish_construction([*self.entities,*insert_block(self.blocks[name],point,self.block_angle.value(),
+                                                               self.block_factor.value())])
+
+    def set_blocks(self,blocks,current=None):
+        self.blocks = blocks
+        self.block_name.blockSignals(True)
+        self.block_name.clear()
+        self.block_name.addItems(list(blocks))
+        if current is not None:
+            self.block_name.setCurrentText(current)
+        self.block_name.blockSignals(False)
+        self.update_preview()
+
+    def rename_current_block(self,new):
+        old = self.block_name.currentText().strip()
+        if not new.strip():
+            raise ValueError('Yeni blok adını yazın: BR <yeni ad>.')
+        self.set_blocks(rename_block(self.blocks,old,new),new.strip())
+        self.note.setText(f'"{old}" bloğunun adı "{new.strip()}" oldu.')
+
+    def ask_block_rename(self):
+        old = self.block_name.currentText().strip()
+        new,accepted = QInputDialog.getText(self,'Bloğu yeniden adlandır','Yeni ad:',text=old)
+        if accepted:
+            try:
+                self.rename_current_block(new)
+            except ValueError as error:
+                self.note.setText(str(error))
+
+    def drop_block(self):
+        name = self.block_name.currentText().strip()
+        try:
+            self.set_blocks(remove_block(self.blocks,name))
+        except ValueError as error:
+            self.note.setText(str(error))
+            return
+        self.note.setText(f'"{name}" bloğu kitaplıktan silindi; yerleştirilmiş kopyalar çizimde kalır.')
 
     def show_layer(self,name,shown):
         if shown==(name not in self.hidden_layers):

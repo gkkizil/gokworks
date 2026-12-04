@@ -48,6 +48,13 @@ def layer_named(text):
     raise ValueError('Katman bulunamadı. Katmanlar: '+', '.join(title for _name, title in LAYERS)+'.')
 
 
+def _checked_name(name):
+    name = name.strip()
+    if not name or len(name) > MAX_NAME or any(c in name for c in '<>/\\":;?*|=`'):
+        raise ValueError('Blok adı 1–64 karakter olmalı ve <>/\\":;?*|=` içermemeli.')
+    return name
+
+
 @dataclass(frozen=True)
 class Block:
     name: str
@@ -56,9 +63,7 @@ class Block:
 
 def make_block(entities, indices, base, name):
     """LibreCAD "Create block": copies of the chosen entities, the base point at the origin."""
-    name = name.strip()
-    if not name or len(name) > MAX_NAME or any(c in name for c in '<>/\\":;?*|=`'):
-        raise ValueError('Blok adı 1–64 karakter olmalı ve <>/\\":;?*|=` içermemeli.')
+    name = _checked_name(name)
     if not indices:
         raise ValueError('Önce Seç aracıyla bloğa girecek öğeleri seçin.')
     return Block(name, tuple(translated(entities[i], -base[0], -base[1]) for i in sorted(indices)))
@@ -78,6 +83,24 @@ def insert_block(block, point: Point, angle=0., factor=1.):
     return placed
 
 
+def rename_block(blocks, old, new):
+    """LibreCAD "Rename block": a new library dict, order kept. Inserted copies are already exploded."""
+    if old not in blocks:
+        raise ValueError('Yeniden adlandırılacak bloğu listeden seçin.')
+    new = _checked_name(new)
+    if new != old and new in blocks:
+        raise ValueError(f'"{new}" adında bir blok zaten var.')
+    return {(new if name == old else name): (Block(new, block.entities) if name == old else block)
+            for name, block in blocks.items()}
+
+
+def remove_block(blocks, name):
+    """LibreCAD "Remove block": only the definition goes; geometry already placed stays."""
+    if name not in blocks:
+        raise ValueError('Silinecek bloğu listeden seçin.')
+    return {key: block for key, block in blocks.items() if key != name}
+
+
 def write_blocks(document, blocks, write_entity):
     """Block definitions in the DXF BLOCKS section (not inserted: the drawing holds exploded copies)."""
     for block in blocks:
@@ -88,4 +111,5 @@ def write_blocks(document, blocks, write_entity):
             write_entity(definition, entity)
 
 
-__all__ = ['LAYERS', 'Block', 'Line', 'insert_block', 'layer_named', 'layer_of', 'make_block', 'write_blocks']
+__all__ = ['LAYERS', 'Block', 'Line', 'insert_block', 'layer_named', 'layer_of', 'make_block', 'remove_block',
+           'rename_block', 'write_blocks']
