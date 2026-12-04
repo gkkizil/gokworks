@@ -13,7 +13,6 @@ visible and snappable but cannot be changed or erased (written locked).
 """
 
 from dataclasses import dataclass
-from math import cos, radians, sin
 
 from .sketch import EPS, Line, Point, translated
 from .sketch_annotation import (DIMENSION_LAYER, GUIDE_LAYER, HATCH_LAYER, POINT_LAYER, TEXT_LAYER,
@@ -100,20 +99,18 @@ MAX_ARRAY = 100
 def insert_block(block, point: Point, angle=0., factor=1., *, columns=1, rows=1, spacing=(1., 1.)):
     """LibreCAD "Insert block" (exploded): the block's entities placed at ``point``.
 
-    ``columns`` × ``rows`` copies, ``spacing`` (column, row) apart, the grid turned with ``angle``
-    (LibreCAD insert array; defaults 1 × 1 and 1 mm like its options).
+    ``columns`` × ``rows`` copies, ``spacing`` (column, row) apart along the drawing's X and Y: LibreCAD
+    2.2.1.6 ``RS_Insert::update`` turns and scales each copy about the base point, then moves it by the
+    unturned array offset (2.2.1 still turned the grid). Defaults 1 × 1 and 1 mm like its options.
     """
     if not factor > EPS:
         raise ValueError('Blok ölçeği sıfırdan büyük olmalı.')
     if not all(isinstance(n, int) and 1 <= n <= MAX_ARRAY for n in (columns, rows)) or columns*rows > 1000:
         raise ValueError(f'Sütun ve satır 1 ile {MAX_ARRAY} arasında, toplam en çok 1000 kopya olmalı.')
-    turn = radians(angle)
     placed = []
     for row in range(rows):
         for column in range(columns):
-            dx, dy = column*spacing[0], row*spacing[1]
-            x = point[0]+dx*cos(turn)-dy*sin(turn)
-            y = point[1]+dx*sin(turn)+dy*cos(turn)
+            x, y = point[0]+column*spacing[0], point[1]+row*spacing[1]
             for entity in block.entities:
                 if abs(factor-1) > 1e-12:
                     entity = scaled(entity, (0., 0.), factor)

@@ -149,3 +149,28 @@ def test_block_edit_redraws_every_insert_and_explode_detaches(window, qtbot):
     assert 'güncellendi' in sketch.note.text()
     sketch.undo()
     assert Circle((50, 50), 5) in sketch.entities
+
+
+def test_librecad_2216_scale_projection_and_visible_current_layer(window, qtbot):
+    from modules.nesting.sketch_ui import scale_factor
+    assert scale_factor((0, 0), (10, 0), (20, 7)) == pytest.approx(2.)        # target projected on the line
+    with pytest.raises(ValueError, match='yönünde'):
+        scale_factor((0, 0), (10, 0), (-5, 3))
+    sketch = start(qtbot, window, rectangle((0, 0), (100, 60)))
+    send_command(qtbot, sketch, 'lan Delik')
+    send_command(qtbot, sketch, 'la delik')                                   # hiding the current layer
+    assert sketch.current_pen.layer == '0'
+
+
+def test_librecad_2216_refillet_replaces_the_old_arc():
+    from modules.nesting.sketch import Arc
+    from modules.nesting.sketch_construction import fillet_pair, old_fillet
+    corner = [Line((0., 0.), (100., 0.)), Line((0., 0.), (0., 60.))]
+    once = fillet_pair(corner, 0, (50., 0.), 1, (0., 30.), 10.)
+    assert sum(isinstance(e, Arc) for e in once) == 1 and old_fillet(once, 0, 1) == 2
+    twice = fillet_pair(once, 0, (50., 0.), 1, (0., 30.), 20.)
+    arcs = [e for e in twice if isinstance(e, Arc)]
+    assert len(arcs) == 1 and arcs[0].radius == pytest.approx(20.)
+    assert twice[0].start == pytest.approx((20., 0.)) or twice[0].end == pytest.approx((20., 0.))
+    pie = [Line((0., 0.), (10., 0.)), Line((0., 0.), (0., 10.)), Arc((10., 0.), (0., 10.), (0., 0.), 10., 0., 90.)]
+    assert old_fillet(pie, 0, 1) is None                          # joins the lines but is not tangent: kept

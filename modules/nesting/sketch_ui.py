@@ -105,6 +105,15 @@ KEEP = '__değiştirme__'                         # attribute left as it is (Nit
 LINE_STYLES = {'DASHED':Qt.DashLine,'CENTER':Qt.DashDotLine,'DOT':Qt.DotLine}
 
 
+def scale_factor(center, reference, target):
+    """LibreCAD 2.2.1.6 isotropic scale by points: the target is projected on the centre–reference line."""
+    dx,dy = reference[0]-center[0],reference[1]-center[1]
+    factor = ((target[0]-center[0])*dx+(target[1]-center[1])*dy)/(dx*dx+dy*dy)
+    if factor<=1e-9:
+        raise ValueError('Hedef nokta, merkezden referans noktası yönünde olmalı.')
+    return factor
+
+
 class SketchView(QGraphicsView):
     hidden_layers = frozenset()
     pointClicked = Signal(float,float,bool)
@@ -1953,7 +1962,7 @@ class SketchPage(QWidget):
                             -atan2(points[1][1]-points[0][1],points[1][0]-points[0][0]))
             detail = f'{measurement((angle+180)%360-180,1)}°'
         elif method=='scale':
-            detail = f'× {measurement(distance(points[0],point)/distance(points[0],points[1]),4)}'
+            detail = f'× {measurement(scale_factor(points[0],points[1],point),4)}'
         elif method in ('move','stretch','move_rotate'):
             detail = f'Δ {measurement(point[0]-points[-2][0])} ; {measurement(point[1]-points[-2][1])} mm'
         return shown,tuple(guide),detail
@@ -2355,6 +2364,8 @@ class SketchPage(QWidget):
             return
         self.hidden_layers ^= {name}
         self.view.hidden_layers = frozenset(self.hidden_layers)
+        if not shown and self.current_pen.layer==name:
+            self.set_current_layer('0')                     # LibreCAD 2.2.1.6: the current layer stays visible
         self.view.set_annotations(self.annotations)
         self.layer_actions[name].setChecked(shown)
         if name in self.user_layers:
@@ -2694,7 +2705,7 @@ class SketchPage(QWidget):
         size = distance(center,reference)
         if size<=1e-7:
             raise ValueError('Referans noktası merkezden farklı olmalı.')
-        return scale_copy(self.entities,self.modify_indices,center,distance(center,target)/size,**options)
+        return scale_copy(self.entities,self.modify_indices,center,scale_factor(center,reference,target),**options)
 
     def transform_value(self,value,value_y=None):
         center = self.pending[0]

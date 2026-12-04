@@ -83,6 +83,12 @@ Kaynak: `7793f30` sonrası `main`.
 - Katman kilidi (`LK`, Katmanlar menüsü): kilitli katmandaki öğeler değişmez, DXF'te kilitli yazılır.
 - `EI` LibreCAD 2.2.1 yapısıyla (köşegen kesişimi ve kaçış noktalarından teğet noktaları); yazıda yazı tipi ve
   9 konumlu hiza; blok eklemede sütun/satır dizisi; dar pencerede seçenek satırı düğmeleri kesmez.
+- Çizimde LibreCAD katman ve kalem nitelikleri: kullanıcı katmanı ekle/güncel/düzenle/sil (`LAN`, `LAC`, `LAR`,
+  `LAD`), öğeler katman renginde ve çizgi tipiyle çizilir; Özellikler (`MP`) ve Nitelikler (`MA`) katman, renk,
+  çizgi tipi ve kalınlık değiştirir; DXF'e öğe nitelikleriyle yazılır.
+- Blok ekleri bloğa bağlı: Blok düzenle (`BE`) bütün ekleri yeniden çizer, Patlat (`XP`) eki ayırır.
+- Çizim LibreCAD 2.2.1.6 ile karşılaştırıldı: blok dizisi açıyla dönmez, noktayla ölçekte hedef merkez–referans
+  doğrusuna izdüşürülür, aynı köşe yeniden yuvarlatılınca eski yay silinir, gizlenen güncel katmanın yerine Kesim güncel olur.
 - Hidrolik ünitede faz basıncı, pompa/yağ dengesi ve sayısal taşma düzeltmeleri.
 - Kullanıcı sayıları için tek kural (`shared/numbers.py`; ağırlık aracı kullanıyor).
 - Dosya yazımı tek ortak atomik yazıcıda toplandı; ekrandaki "SOLIDWORKS"
