@@ -16,6 +16,7 @@ from .sketch import EPS, Point, distance
 
 DIMENSION_LAYER = 'GOKWORKS-OLCU'
 TEXT_LAYER = 'GOKWORKS-YAZI'
+POINT_LAYER = 'GOKWORKS-NOKTA'
 ARROW = 2.5          # tick length (mm)
 GAP = 1.             # text clearance from the dimension line (mm)
 
@@ -45,6 +46,13 @@ class Note:
     text: str
     height: float = 3.5
     angle: float = 0.
+
+
+@dataclass(frozen=True)
+class Mark:
+    """A reference point (LibreCAD ``po``); written as a DXF POINT, never cut."""
+    position: Point
+    height: float = 1.            # pick tolerance beyond the cross
 
 
 def _number(value):
@@ -109,6 +117,9 @@ def layout(item):
     """(segments, text position, text angle, text) to draw a dimension or a note."""
     if isinstance(item, Note):
         return [], item.position, item.angle, item.text
+    if isinstance(item, Mark):
+        x, y = item.position
+        return [((x-ARROW/2, y), (x+ARROW/2, y)), ((x, y-ARROW/2), (x, y+ARROW/2))], item.position, 0., ''
     if isinstance(item, RadialDimension):
         ux, uy = cos(radians(item.angle)), sin(radians(item.angle))
         cx, cy = item.center
@@ -163,10 +174,13 @@ def nearest_annotation(annotations, point, tolerance):
 def write_annotations(space, annotations):
     """Real DIMENSION / TEXT entities on their own layers of an ezdxf modelspace."""
     document = space.doc
-    for name, color in ((DIMENSION_LAYER, 3), (TEXT_LAYER, 5)):
+    for name, color in ((DIMENSION_LAYER, 3), (TEXT_LAYER, 5), (POINT_LAYER, 1)):
         if name not in document.layers:
             document.layers.add(name, color=color)
     for item in annotations:
+        if isinstance(item, Mark):
+            space.add_point(item.position, dxfattribs={'layer': POINT_LAYER})
+            continue
         if isinstance(item, Note):
             text = space.add_text(item.text, height=item.height,
                                   dxfattribs={'layer': TEXT_LAYER, 'rotation': item.angle})

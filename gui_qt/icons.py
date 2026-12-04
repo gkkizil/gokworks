@@ -431,6 +431,9 @@ def icon(name, color=ICON_NEUTRAL):
         painter.drawArc(QRectF(18,18,22,22),90*16,90*16)
         painter.drawLine(28,18,42,18)
         painter.drawLine(28,8,42,8)
+    elif name == 'sketch_point':
+        painter.drawLine(14,24,34,24); painter.drawLine(24,14,24,34)
+        painter.drawEllipse(QRectF(20,20,8,8))
     elif name == 'sketch_info':
         painter.drawEllipse(8,8,32,32)
         painter.drawLine(24,21,24,33)

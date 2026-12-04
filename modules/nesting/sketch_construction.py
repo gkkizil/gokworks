@@ -249,6 +249,11 @@ METHODS = {
             'Sonraki köşeyi tıklayın; Enter veya ilk köşe alanı hesaplar.',
         )),
     },
+    'point': {
+        'single': Method('Nokta', (
+            'Noktanın yerini tıklayın veya X,Y girin. Nokta kesime girmez.',
+        )),
+    },
     'divide': {
         'point': Method('Noktadan böl', (
             'Bölünecek çizgi veya yayı bölme noktasından tıklayın.',

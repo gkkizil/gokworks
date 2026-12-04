@@ -96,7 +96,8 @@ Geometri türleri: Ç = çizgi, Y = yay, D = daire.
 | Polyline (`pl` ve düzenleme komutları) | — | Yok | Kontur şimdilik uçları ortak çizgi ve yaylardan oluşur. |
 | Text (`tx`, `mt`) | Yazı › Yazı ekle (`TX`, `MT`), Ölçü veya yazıyı sil | Kısmi | Tek satır, yükseklik seçilir. Çok satır, yazı tipi ve açı yok. `test_sketch_annotation` |
 | Dimensions aligned (`da`), horizontal (`dh`), vertical (`dv`), radius (`dr`), diameter (`dd`) | Ölçü (`DA`, `DH`, `DV`, `DR`, `DD`) | Tamam | Yazı yüksekliği seçilir, ondalık virgül. Ölçüler geometriye bağlı değil, geometri değişince güncellenmez. `test_sketch_annotation` |
-| Angular (`dg`), leader (`ld`) dimensions, point (`po`), hatch (`ha`) | — | Yok | |
+| Point (`po`) | Nokta (`PO`) | Tamam | DXF POINT, `GOKWORKS-NOKTA` katmanında; kesime girmez, Yazı › Sil ile silinir. Nokta stili (PDMODE) yok. `test_sketch_annotation` |
+| Angular (`dg`), leader (`ld`) dimensions, hatch (`ha`) | — | Yok | |
 
 ## Seçim, yakalama, bilgi
 

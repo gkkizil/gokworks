@@ -6,8 +6,8 @@ from PySide6.QtCore import Qt
 
 from modules.nesting.dxf_import import read_dxf
 from modules.nesting.sketch import Circle, Line, drawn_part, rectangle, save_sketch_dxf
-from modules.nesting.sketch_annotation import (DIMENSION_LAYER, TEXT_LAYER, Note, RadialDimension, label, layout,
-                                               linear_dimension, measured)
+from modules.nesting.sketch_annotation import (DIMENSION_LAYER, POINT_LAYER, TEXT_LAYER, Mark, Note, RadialDimension,
+                                               label, layout, linear_dimension, measured)
 from .test_nesting_gui import window  # noqa: F401
 from .test_sketch_drafting import send_command
 from .test_sketch_trim_ui import click, start
@@ -89,3 +89,26 @@ def test_dimension_and_text_tools_by_mouse_and_command_line(window, qtbot):
     sketch.undo()
     assert sketch.entities == PLATE and len(sketch.annotations) == 2
     assert isinstance(sketch.entities[0], Line)
+
+
+def test_points_are_dxf_points_on_their_own_layer_and_not_cut(window, qtbot, tmp_path):
+    sketch = start(qtbot, window, PLATE)
+    send_command(qtbot, sketch, 'PO')
+    assert sketch.active_tool == 'point'
+    send_command(qtbot, sketch, '20,20')
+    click(qtbot, sketch, (80., 40.))
+    assert sketch.entities == PLATE and sketch.annotations[0] == Mark((20., 20.)) and len(sketch.annotations) == 2
+    assert sketch.annotations[1].position == approx((80., 40.), abs=.2)            # mouse pixel rounding
+    assert not sketch.view.annotation_lines.path().isEmpty()
+    path = save_sketch_dxf(sketch.entities, tmp_path / 'Noktalı.dxf', annotations=sketch.annotations)
+    points = ezdxf.readfile(path).modelspace().query('POINT')
+    assert [(p.dxf.location.x, p.dxf.location.y) for p in points] == [(20, 20), sketch.annotations[1].position]
+    assert {p.dxf.layer for p in points} == {POINT_LAYER}
+    part, = read_dxf(path, material='S235JR', thickness=2., quantity=1)
+    assert part.polygon.area == approx(drawn_part(PLATE, 'x', 'S235JR', 2., 1).polygon.area)
+    sketch.undo()
+    assert sketch.annotations == [Mark((20., 20.))]
+    sketch.method_actions['text']['erase'].trigger()
+    click(qtbot, sketch, (20., 20.))
+    assert not sketch.annotations
+

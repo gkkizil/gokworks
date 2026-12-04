@@ -19,7 +19,7 @@ from shared.numbers import parse
 from .sketch import Arc, Circle, Line, distance, distance_to_entity, drawn_part, fillet, save_sketch_dxf
 from .sketch_construction import METHODS, bisector_line, circle_with_radius, line_construction, orthogonal_line, tangent_arc, tangent_between, tangent_from_point,\
      construction, coordinate, fillet_pair, position, scalar, tangent_circle
-from .sketch_annotation import Note, RadialDimension, layout, linear_dimension, nearest_annotation
+from .sketch_annotation import Mark, Note, RadialDimension, layout, linear_dimension, nearest_annotation
 from .sketch_info import entity_length, line_angle, point_distance, polygon_area
 from .sketch_modify import extend, length, lengthen, reversed_entity, trim, trim_two
 from .sketch_transform import (bevel, distance_to_support, divide, mirror_copy, move_copy, move_rotate_copy, offset,
@@ -379,7 +379,7 @@ def millimetres(minimum, initial):
 
 class SketchPage(QWidget):
     TOOLS = (('Seç','select'),('Çizgi','line'),('Daire','circle'),('Yay','arc'),('Dikdörtgen','rectangle'),
-             ('Çokgen','polygon'))
+             ('Çokgen','polygon'),('Nokta','point'))
     COMMANDS = {
         'l':('line','chain'),'li':('line','chain'),'line':('line','chain'),'çizgi':('line','chain'),
         'aline':('line','angle'),'lh':('line','horizontal'),'lv':('line','vertical'),'bi':('line','bisector'),
@@ -416,6 +416,7 @@ class SketchPage(QWidget):
         'len':('info','length'),'uzunluk':('info','length'),'ang':('info','angle'),'açıölç':('info','angle'),
         'area':('info','area'),'alan':('info','area'),
         'id':('info','distance'),'ii':('info','length'),'ia':('info','angle'),'aa':('info','area'),
+        'po':('point','single'),'point':('point','single'),'nokta':('point','single'),
         'di':('divide','point'),'div':('divide','point'),'cut':('divide','point'),'böl':('divide','point'),
     }
     SELECTION_COMMANDS = {'er':'delete','del':'delete','erase':'delete','sil':'delete',
@@ -424,7 +425,7 @@ class SketchPage(QWidget):
     TARGET_TOOLS = ('trim','extend','offset','divide')
     INFO_TARGETS = ('length','angle')
 
-    HELP = ('Komutlar: L çizgi · C daire · 2P/3P/TTR daire yöntemleri · A yay · AT teğet yay · REC dikdörtgen · F radyüs · '
+    HELP = ('Komutlar: L çizgi · C daire · 2P/3P/TTR daire yöntemleri · A yay · AT teğet yay · PO nokta · REC dikdörtgen · F radyüs · '
             'TM kırp · T2 iki öğeyi kırp · EX uzat · LE boy değiştir (eksi kısaltır) · BOYT toplam uzunluk · '
             'ALINE açılı, LH/LV yatay/dikey, BI açıortay, LT teğet, LC iki daireye teğet, OR dik çizgi · PP/PV/P2 çokgen (sayı: kenar) · DA/DH/DV/DR/DD ölçü · TX yazı · ID/DIST mesafe · II uzunluk · IA açı · AA alan · MV taşı · MR taşı ve döndür · RO döndür · SZ ölçekle · MI aynala · SS gerdir · MO ötele · CH pah · DI böl · '
             'N sayı kopya · ER sil · MD yön çevir (seçime) · SA tümünü seç · IS seçimi ters çevir · '
@@ -1365,7 +1366,7 @@ class SketchPage(QWidget):
             return result[len(self.entities):],(),f'Öteleme {measurement(gap)} mm'
         if key=='transform':
             return self.transform_preview(point)
-        if key in ('select','fillet'):
+        if key in ('select','fillet','point'):
             return (),(),None
         points = [*self.pending,point]
         if key=='arc' and method=='tangential' and self.first_target is not None:
@@ -1537,6 +1538,8 @@ class SketchPage(QWidget):
                 self.accept_annotation(point)
             elif key=='info':
                 self.accept_info(point)
+            elif key=='point':
+                self.finish_construction(self.entities,annotations=[*self.annotations,Mark(point)])
             elif self.picks_objects():
                 self.accept_target(point)
             elif key=='offset':
