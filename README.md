@@ -576,8 +576,11 @@ olarak kaydedilir. Sonuçlar ön boyutlandırma içindir.
   **Ön yük ve sıkma momenti** bölümünde sürtünme, sıkma faktörü ve oturma
   girdileriyle montaj ön yükünü ve momenti tahmin edin.
 - **Hızlı tork:** Çap, sınıf, diş tipi ve bağlantı koşullarını seçin; tork ve ön yükü okuyun.
-- **Kaynak dikişi:** Etkin boğaz ölçüsünü, dikiş boyunu, malzemeyi ve kuvvet
-  bileşenlerini girin. İki yöntemin kullanım oranını ve sınır uyarılarını görün.
+- **Kaynak dikişi:** Malzemeyi, kaynak ölçüsünü (boğaz a veya bacak z), dikiş
+  boyunu ve sayısını, kuvveti de *dikiş boyunca* ve *dikişe dik* olarak girin.
+  *Kaynak ve yükler* çizimi kesiti ve kuvvet yönlerini, *Sonuç* sekmesi dikişin
+  gücünün ne kadarının kullanıldığını, taşıyabileceği yükü ve yetmezse hangi boğaz
+  ya da dikiş boyunun yeteceğini sade dille gösterir.
 - **Rulman ömrü:** Dinamik yük kapasitesini, radyal/eksenel yükleri, üreticinin
   X/Y katsayılarını ve devri girin. Nominal ömrü ve seçilen güvenilirlikteki
   ömrü saat ve yıl olarak okuyun. *Rulman ve yükler* çizimi yüklerin yönünü ve
