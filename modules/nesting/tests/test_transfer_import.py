@@ -48,7 +48,7 @@ def test_unknown_material_is_reported_and_left_to_the_default(tmp_path):
     assert 'material' not in values[str(good)] and "Paslanmaz Sac" in warnings[0]
 
 
-def test_dxf_page_sends_the_last_export_to_the_nesting_import(window, tmp_path, monkeypatch):
+def test_exported_files_open_in_the_nesting_import_with_list_values(window, tmp_path, monkeypatch):
     good, changed, plain = export(tmp_path/'cikti')
     seen = {}
 
@@ -58,11 +58,7 @@ def test_dxf_page_sends_the_last_export_to_the_nesting_import(window, tmp_path, 
         seen['detail'] = ' '.join(w.text() for w in dialog.findChildren(type(dialog.summary)))
         return 0
     monkeypatch.setattr(ImportDialog, 'exec', capture)
-    window.navigate('dxf_dwg'); page = window.pages['dxf_dwg']
-    page.last_transfer = str(tmp_path/'cikti'/transfer_list.NAME)
-    page.set_busy(False); assert page.nesting_button.isEnabled()
-    page.nesting_button.click()
-    assert window.mode == 'nesting'
+    window.navigate('nesting'); window.pages['nesting'].configure_import([str(good), str(changed)])
     assert sorted(Path(f).name for f in seen['files']) == ['BRAKET - 1.5 mm - 7 adet.dxf', 'KAPAK - 2 mm - 3 adet.dxf']
     braket = seen['options'][str(good)]
     assert braket['quantity'] == 9 and braket['thickness'] == 1.5 and braket['material'] == 'AISI 304'

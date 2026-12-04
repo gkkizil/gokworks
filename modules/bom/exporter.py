@@ -318,7 +318,7 @@ def collect(app, stop_event=None, *, include_excluded=False, progress=None,
                   tuple(property_names) if read_attributes else ())
 
 
-def export_excel(result, destination, stop_event=None, *, previews=None, order=None):
+def export_excel(result, destination, stop_event=None, *, previews=None):
     """Write literal strings and numeric quantities; replace only after success."""
     from openpyxl import Workbook
     from openpyxl.styles import Alignment, Font, PatternFill
@@ -375,13 +375,10 @@ def export_excel(result, destination, stop_event=None, *, previews=None, order=N
                 p.mass_note or (unknown_mass if p.total_mass_kg is None else 'Okundu')]
                for i, p in enumerate(result.parts, 1)), (8, 34, 10, 28, 40, 80, 22, 22, 65)+image_widths)
         attributes = any(p.part_type for p in result.parts)
-        ordered = order is not None and not order.is_default
-        extra_headers = (['Toplam adet'] if ordered else []) + (
-            ['Malzeme', 'Üretim türü', 'Tür kanıtı', *result.property_names] if attributes else [])
+        extra_headers = ['Malzeme', 'Üretim türü', 'Tür kanıtı', *result.property_names] if attributes else []
         def extra(p):
-            return ([order.total(p.quantity)] if ordered else []) + (
-                [p.material, p.part_type, p.evidence or p.attribute_note, *(dict(p.properties).get(n, '') for n in result.property_names)]
-                if attributes else [])
+            return [p.material, p.part_type, p.evidence or p.attribute_note,
+                    *(dict(p.properties).get(n, '') for n in result.property_names)]
         if extra_headers:
             # After the image column, which keeps its place for older readers of the file.
             first = part_sheet.max_column+1 if previews is None else 11
@@ -391,16 +388,14 @@ def export_excel(result, destination, stop_event=None, *, previews=None, order=N
                 for offset, value in enumerate(extra(p)):
                     part_sheet.cell(row, first+offset, value)
             style_header(part_sheet, 4)
-        if ordered:
-            part_sheet.cell(2, 4, f'Takım ve yedek: {order.describe()}; Toplam adet sütunu kesilecek/alınacak adettir.')
         if attributes:
             from .attributes import KINDS
             for kind in KINDS:
                 rows = [p for p in result.parts if p.part_type == kind]
                 if rows:
-                    sheet(kind[:31].replace('/', '-'), ['Sıra', 'Parça adı', 'Adet', *(['Toplam adet'] if ordered else []),
+                    sheet(kind[:31].replace('/', '-'), ['Sıra', 'Parça adı', 'Adet',
                           'Konfigürasyon', 'Malzeme', 'Tür kanıtı', *result.property_names, 'Dosya yolu'],
-                          ([i, p.name, p.quantity, *([order.total(p.quantity)] if ordered else []), p.configuration,
+                          ([i, p.name, p.quantity, p.configuration,
                             p.material, p.evidence or p.attribute_note, *(dict(p.properties).get(n, '') for n in result.property_names),
                             p.path] for i, p in enumerate(rows, 1)), ())
         tree_sheet = sheet('Ürün ağacı', ['Pozisyon', 'Üst pozisyon', 'Seviye', 'Parça / montaj adı',
@@ -477,7 +472,7 @@ def export_excel(result, destination, stop_event=None, *, previews=None, order=N
             temporary.unlink(missing_ok=True)
 
 
-def export_worker(result, destination, events, stop_event, *, include_images=True, order=None):
+def export_worker(result, destination, events, stop_event, *, include_images=True):
     """Write the complete BOM, optionally capturing CAD images in this worker."""
     try:
         _check_cancel(stop_event)
@@ -488,7 +483,7 @@ def export_worker(result, destination, events, stop_event, *, include_images=Tru
                                         progress=lambda text: events.put(('bom_phase', text)))
         events.put(('bom_phase', 'İzometrik görseller Excel dosyasına yerleştiriliyor…'
                     if include_images else 'Excel dosyası hazırlanıyor…'))
-        export_excel(result, destination, stop_event, previews=previews, order=order)
+        export_excel(result, destination, stop_event, previews=previews)
         outcome = dict(state='exported', path=str(destination))
         if previews is not None:
             images = sum(bool(previews.get(sw._part_key(part.path, part.configuration))

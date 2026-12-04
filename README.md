@@ -180,8 +180,8 @@ girilmeden taşınır:
 2. **DXF / DWG:** Ana montajı tarayın; *Takım adedi* ve *Yedek* girin,
    **Malzeme eşleme…** ile SolidWorks malzeme adlarını katalog adlarına bağlayın
    ve aktarın. Çıktı klasörüne DXF'ler ve `GOKWORKS-aktarim.json` yazılır.
-3. **Nesting'e gönder:** Kalınlık, adet, malzeme, takım/yedek ve büküm sayısı
-   listeden gelir. **Kalınlığa göre kesim fiyatları…** ve büküm fiyatını girip
+3. **Nesting:** Çıktı klasörünü içe aktarın; kalınlık, adet, malzeme, takım/yedek
+   ve büküm sayısı listeden gelir. **Kalınlığa göre kesim fiyatları…** ve büküm fiyatını girip
    **Yerleştir**'e basın.
 4. **Dışa aktar:** PDF/Excel raporunda plaka maliyeti, kesim süresi tahmini ve
    parça birim fiyatları bulunur. Kesim onaylanınca levha stoğu güncellenir.
@@ -263,8 +263,8 @@ aktarımlarda kullanılır.
 
 **Aktarım listesi:** Her aktarım çıktı klasörünün köküne `GOKWORKS-aktarim.json`
 yazar: dosya başına kaynak, konfigürasyon, kalınlık, malzeme, montaj adedi,
-toplam adet, uygulanan takım/yedek, büküm sayısı ve SHA-256. **Nesting'e gönder**
-son aktarımı doğrudan Nesting'e açar; Nesting bu listeyi dosya adından önce okur. Aynı
+toplam adet, uygulanan takım/yedek, büküm sayısı ve SHA-256. Nesting'e içe
+aktarırken bu liste dosya adından önce okunur. Aynı
 klasöre yeniden aktarınca değişen dosyalar günlükte listelenir.
 
 Envanter taraması kaynakları kaydetmez. Önizleme ve aktarım, değiştirilmiş açık
@@ -306,11 +306,7 @@ Excel, okunan montajın tamamını kapsar; ekrandaki filtreler raporu daraltmaz.
 **Malzeme ve özellikleri oku** açıksa her parça için malzeme, istediğiniz özel
 özellikler (*Özel özellik sütunları*, `;` ile ayrılır) ve kanıtıyla üretim türü
 (sac, profil, satınalma/standart, talaşlı) okunur. Excel'de türe göre ayrı
-sayfalar ve *Toplam adet* (takım/yedek uygulanmış) sütunu bulunur.
-
-**Resim seti PDF…** komutu, PDF aktarımıyla oluşturduğunuz teknik resimleri ürün
-ağacı sırasıyla tek PDF'te birleştirir. İlk sayfa içindekiler kapağıdır;
-PDF'i bulunamayan konumlar kapakta “PDF yok” olarak yazılır.
+sayfalar bulunur.
 
 </details>
 
@@ -671,7 +667,6 @@ ekranından okunabilir ve dışa aktarılabilir; depoda
 | ezdxf | 1.4.3 | MIT | DXF okuma/yazma |
 | Shapely / GEOS | 2.1.2 | BSD-3-Clause / LGPL-2.1 | Geometri, nesting, bölme |
 | openpyxl | 3.1.5 | MIT | Excel raporları |
-| pypdf | 7.2.0 | BSD-3-Clause | Teknik resim setini tek PDF'te birleştirme |
 | Pillow | 13.0.0 | MIT-CMU | Görseller |
 | pywin32 | 312 | PSF tarzı | SOLIDWORKS COM bağlantısı |
 | cadquery-ocp-novtk / OCCT | 8.0.1.1.0 / 8.0.1 | Apache-2.0 / LGPL-2.1 + OCCT istisnası | STEP ve katı model işlemleri |

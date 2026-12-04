@@ -7,7 +7,6 @@ import pytest
 
 from modules.bom import exporter as bom
 from modules.bom.attributes import (read, parse_names, SHEET, PROFILE, PURCHASED, MACHINED, UNKNOWN)
-from shared.order_quantity import OrderQuantity
 from support.solidworks import FakeAssembly, FakeApp, FakeComponent
 
 
@@ -81,14 +80,14 @@ def test_collect_and_excel_have_columns_type_sheets_and_set_totals(tmp_path):
     assert by_name['Sac'].part_type == SHEET and by_name['Sac'].quantity == 2 and by_name['Mil'].material == 'C45'
     assert by_name['Cıvata'].part_type == PURCHASED and result.property_names == ('Kod',)
     path = tmp_path/'bom.xlsx'
-    bom.export_excel(result, path, order=OrderQuantity(3, 0, 1))
+    bom.export_excel(result, path)
     book = load_workbook(path, read_only=True)
     try:
         assert book.sheetnames == ['Parça listesi', SHEET, PURCHASED.replace('/', '-'), MACHINED, 'Ürün ağacı']
         rows = list(book['Parça listesi'].iter_rows(values_only=True))
         header = list(rows[3])
         sac = next(r for r in rows[4:] if r[1] == 'Sac')
-        assert sac[header.index('Toplam adet')] == 7                      # 2 · 3 + 1
+        assert 'Toplam adet' not in header
         assert sac[header.index('Üretim türü')] == SHEET and sac[header.index('Kod')] == 'S-1'
         assert 'Sac metal' in sac[header.index('Tür kanıtı')]
         sheet_rows = list(book[SHEET].iter_rows(values_only=True))
@@ -103,7 +102,7 @@ def test_default_reading_is_unchanged():
     assert result.parts[0].part_type == '' and result.property_names == ()
 
 
-def test_page_passes_attribute_and_set_options_only_when_used(qtbot, tmp_path, monkeypatch):
+def test_page_passes_attribute_options_only_when_used(qtbot, tmp_path, monkeypatch):
     from gui_qt.app import MainWindow, create_application
     from modules.bom import ui
     create_application([]); w = MainWindow(tmp_path/'settings.json'); qtbot.addWidget(w); w.navigate('bom')
@@ -112,7 +111,4 @@ def test_page_passes_attribute_and_set_options_only_when_used(qtbot, tmp_path, m
     page.form.set_value('read_attributes', True); page.form.set_value('property_names', 'Kod; Tedarikçi')
     page.scan(); qtbot.waitUntil(lambda: not w.jobs.busy)
     assert calls[-1]['read_attributes'] is True and calls[-1]['property_names'] == ('Kod', 'Tedarikçi')
-    page.export_form.set_value('order_sets', '0'); page.result = object()
-    page.export()
-    assert 'Takım adedi' in page.status_text
     w.close()

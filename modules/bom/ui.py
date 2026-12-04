@@ -2,7 +2,7 @@
 
 from gui_qt.components import empty_state, fit_columns
 from dataclasses import asdict
-from pathlib import Path, PureWindowsPath
+from pathlib import PureWindowsPath
 
 from PySide6.QtCore import Qt, QTimer, QPersistentModelIndex
 from PySide6.QtWidgets import (QVBoxLayout, QWidget, QLineEdit, QTabWidget,
@@ -90,18 +90,8 @@ class BomPage(BasePage):
         self.include_images.setToolTip(
             'İzometrik görselleri her iki Excel sayfasına ekler. '
             'Kapalıyken görseller alınmaz ve görsel sütunu eklenmez.')
-        for key, title, default in (('order_sets', 'Takım adedi', '1'), ('order_spare_percent', 'Yedek · %', '0'),
-                                    ('order_spare_fixed', 'Yedek · adet', '0')):
-            self.export_form.text(key, title, default)
-        self.export_form.form.addRow(label('Takım veya yedek girilirse Excel’e Toplam adet sütunu eklenir.', 'muted'))
-        self.export_form.stack_fields()
         source_layout.addWidget(section_header('Excel'))
         source_layout.addWidget(self.export_form)
-        self.set_button = button('Resim seti PDF…', self.export_drawing_set)
-        self.set_button.setToolTip('PDF aktarımıyla oluşturulan teknik resimleri ürün ağacı sırasıyla, '
-                                   'içindekiler kapağıyla tek PDF’de birleştirir.')
-        self.set_button.setEnabled(False)
-        source_layout.addWidget(self.set_button)
         source_layout.addWidget(separator())
         self.controls.append(self.form)
         self.controls.append(self.export_form)
@@ -199,7 +189,6 @@ class BomPage(BasePage):
     def set_busy(self, busy):
         super().set_busy(busy)
         self.export_button.setEnabled(not busy and self.result is not None)
-        if hasattr(self, 'set_button'): self.set_button.setEnabled(not busy and self.result is not None)
 
     def clear(self):
         if self.busy:
@@ -319,54 +308,18 @@ class BomPage(BasePage):
         counts = [f'{kind}: {count}' for kind, count in counts if count]
         return ('\nTür: ' + ' · '.join(counts)) if counts else ''
 
-    def order(self):
-        from shared.order_quantity import OrderQuantity
-        return OrderQuantity.parse(self.export_form.value('order_sets'), self.export_form.value('order_spare_percent'),
-                                   self.export_form.value('order_spare_fixed'))
-
     def export(self):
         if self.result is None or not self.can_start():
             return
-        try:
-            order = self.order()
-        except ValueError as error:
-            return self.set_status(str(error), True)
         path, _ = QFileDialog.getSaveFileName(self, 'Ürün ağacını Excel dosyasına kaydet',
             PureWindowsPath(self.result.assembly).stem + '_BOM.xlsx', 'Excel (*.xlsx)')
         if path:
             result = self.result
             include_images = self.include_images.isChecked()
-            extra = {} if order.is_default else dict(order=order)
             self.jobs.start(self, lambda sink, stop: export_worker(
-                result, path, sink, stop, include_images=include_images, **extra))
+                result, path, sink, stop, include_images=include_images))
             self.set_status('Parçaların izometrik görselleri ve Excel dosyası hazırlanıyor…'
                             if include_images else 'Excel dosyası hazırlanıyor…')
-
-    def export_drawing_set(self, folder=None, path=None):
-        """P1: drawing PDFs in BOM order behind a cover, in one PDF."""
-        if self.result is None or not self.can_start():
-            return
-        if folder is None:
-            start = self.settings.get('pdf_output', '') or ''
-            folder = QFileDialog.getExistingDirectory(self, 'Teknik resim PDF klasörü', start)
-            if not folder: return
-        if path is None:
-            path, _ = QFileDialog.getSaveFileName(self, 'Resim setini kaydet',
-                str(Path(folder)/(PureWindowsPath(self.result.assembly).stem+' - resim seti.pdf')), 'PDF (*.pdf)')
-            if not path: return
-        result = self.result
-        def operation(sink, stop):
-            from .drawing_set import build
-            try:
-                items, missing = build(result, folder, path, stop=stop)
-                outcome = dict(state='drawing_set', path=str(path), drawings=len(items)-missing, missing=missing)
-            except InterruptedError:
-                outcome = dict(state='cancelled')
-            except Exception as error:
-                outcome = dict(state='error', error=f'Resim seti oluşturulamadı: {error}')
-            sink.put(('bom_done', outcome))
-        self.jobs.start(self, operation)
-        self.set_status('Teknik resimler ürün ağacı sırasıyla birleştiriliyor…')
 
     def handle_events(self, events):
         for kind, value in events:
@@ -385,11 +338,6 @@ class BomPage(BasePage):
                     if missing:
                         note += f' · {missing} parçanın görseli alınamadı; nedeni Excel satırında yazıyor.'
                     self.set_status('Excel kaydedildi: ' + value['path']+note, bool(missing))
-                elif state == 'drawing_set':
-                    missing = value['missing']
-                    self.set_status(f"Resim seti kaydedildi: {value['path']} · {value['drawings']} resim"
-                                    + (f' · {missing} konumun PDF’i bulunamadı; kapakta “PDF yok” yazıyor.' if missing else ''),
-                                    bool(missing))
                 elif state == 'cancelled':
                     self.set_status('İşlem durduruldu; mevcut sonuçlar korundu.')
                 else:

@@ -46,13 +46,13 @@ Sac parçalara `Kod`/`Açıklama` gibi kullandığınız özellikleri girin.
 2. Aktarımdan sonra `GOKWORKS-aktarim.json` içinde ilgili parçanın
    `catalog_material` alanı `S235JR` olmalı.
 
-### S2 · Aktarım listesi ve "Nesting'e gönder"
+### S2 · Aktarım listesi ve Nesting içe aktarımı
 
 1. DXF/DWG aracında montajı tarayın, takım adedi 2, yedek %10 girip aktarın.
 2. Çıktı klasörünün kökünde `GOKWORKS-aktarim.json` oluşmalı; her dosya için
    kalınlık, `quantity` (toplam), `assembly_quantity` (montaj adedi), `order`
    (takım/yedek) ve SHA-256 olmalı.
-3. **Nesting'e gönder** ile boş bir Nesting projesine aktarın. Kontrol:
+3. Çıktı klasörünü boş bir Nesting projesine içe aktarın. Kontrol:
    - Takım/yedek ayarı listeden alınmış (2 takım · %10 yedek).
    - Adet sütunu montaj adedi, Toplam sütunu DXF dosya adındaki adetle aynı.
    - Nesting'de aynı takım/yedek tekrar girilince toplam **değişmemeli** (H1).

@@ -18,6 +18,8 @@ Kaynak: `7793f30` sonrası `main`.
 - Aynı malzeme iki adla kalmışsa (ör. *304* / *AISI 304*) **Yerleştir** öncesi
   birleştirme önerisi.
 - Fiyat tablosu **CSV’den al… / CSV’ye ver…** ile atölyeler arasında paylaşılır.
+- DXF/DWG'deki **Nesting'e gönder** düğmesi ve BOM'daki takım/yedek alanları
+  kaldırıldı; aktarım listesi Nesting'e klasör içe aktarılırken okunur.
 - Aynı klasöre yeniden DXF/DWG aktarımında değişen, yeni ve aynı kalan dosyalar günlüğe yazılır.
 - Büküm sayısı aktarım listesine yazılır; Nesting'de **büküm** ve **abkant
   kurulum** fiyatı (canlı SolidWorks doğrulaması gerekli).
@@ -32,7 +34,6 @@ Kaynak: `7793f30` sonrası `main`.
 **Profil kesim, BOM, adlandırma**
 - Profil kesimde gönye eşleştirme: aynı açılı uçlar tek kesimi paylaşır,
   çevrilen parça işaretlenir (canlı doğrulama gerekli).
-- BOM sırasıyla **Resim seti PDF'i** ve içindekiler kapağı (pypdf 7.2.0, BSD-3).
 - İsimlendirmede **Parça no şablonu** ve yeni pakete `Parça No` özelliği
   (canlı doğrulama gerekli).
 
