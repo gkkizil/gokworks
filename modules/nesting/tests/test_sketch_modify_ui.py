@@ -326,3 +326,15 @@ def test_polyline_mixes_lines_and_tangent_arcs_into_a_closed_slot(window, qtbot)
     from math import pi
     assert drawn_part(sketch.entities, 'Kanal', 'S235JR', 2., 1).polygon.area == approx(800+pi*100, rel=2e-3)
 
+
+def test_relative_angle_line_by_mouse(window, qtbot):
+    sketch = start(qtbot, window, (Line((0., 0.), (60., 0.)),))
+    send_command(qtbot, sketch, 'LR')
+    assert sketch.line_angle.isVisibleTo(sketch) and sketch.line_length.isVisibleTo(sketch)
+    sketch.line_angle.setValue(60.)
+    sketch.line_length.setValue(20.)
+    click(qtbot, sketch, (30., 0.))
+    send_command(qtbot, sketch, '20,5')                           # the foot of this point is (20, 0)
+    edge = sketch.entities[-1]
+    assert edge.start == approx((20., 0.)) and edge.end == approx((30., 20*3**.5/2))
+

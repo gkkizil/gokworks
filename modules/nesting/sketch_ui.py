@@ -17,7 +17,7 @@ from gui_qt.icons import icon
 from gui_qt.theme import COLORS
 from shared.numbers import parse
 from .sketch import Arc, Circle, Line, distance, distance_to_entity, drawn_part, fillet, save_sketch_dxf
-from .sketch_construction import METHODS, bisector_line, circle_with_radius, line_construction, orthogonal_line, tangent_arc, tangent_between, tangent_from_point,\
+from .sketch_construction import METHODS, bisector_line, circle_with_radius, line_construction, orthogonal_line, relative_line, tangent_arc, tangent_between, tangent_from_point,\
      construction, coordinate, fillet_pair, position, scalar, tangent_circle
 from .sketch_annotation import AngularDimension, Leader, Mark, Note, RadialDimension, angular_dimension, layout, leader, linear_dimension, nearest_annotation
 from .sketch_properties import properties, with_properties
@@ -390,7 +390,7 @@ class SketchPage(QWidget):
         'l':('line','chain'),'li':('line','chain'),'line':('line','chain'),'çizgi':('line','chain'),
         'aline':('line','angle'),'lh':('line','horizontal'),'lv':('line','vertical'),'bi':('line','bisector'),
         'pl':('line','polyline'),'polyline':('line','polyline'),'çokluçizgi':('line','polyline'),
-        'lt':('line','tangent_point'),'lc':('line','tangent_circles'),'or':('line','orthogonal'),'lo':('line','orthogonal'),
+        'lt':('line','tangent_point'),'lc':('line','tangent_circles'),'or':('line','orthogonal'),'lr':('line','relative'),'lo':('line','orthogonal'),
         'c':('circle','center_point'),'circle':('circle','center_point'),'daire':('circle','center_point'),
         '2p':('circle','diameter_points'),'3p':('circle','through_points'),'ttr':('circle','tangent'),
         'pp':('polygon','center_corner'),'pv':('polygon','center_side'),'p2':('polygon','two_corners'),
@@ -437,7 +437,7 @@ class SketchPage(QWidget):
 
     HELP = ('Komutlar: L çizgi · PL çoklu çizgi (Yay kutusu) · C daire · 2P/3P/TTR daire yöntemleri · A yay · AT teğet yay · PO nokta · REC dikdörtgen · F radyüs · '
             'TM kırp · T2 iki öğeyi kırp · EX uzat · LE boy değiştir (eksi kısaltır) · BOYT toplam uzunluk · '
-            'ALINE açılı, LH/LV yatay/dikey, BI açıortay, LT teğet, LC iki daireye teğet, OR dik çizgi · PP/PV/P2 çokgen (sayı: kenar) · DA/DH/DV/DR/DD/DG ölçü · TX yazı · LD kılavuz · ID/DIST mesafe · II uzunluk · IA açı · AA alan · MV taşı · MR taşı ve döndür · R2 iki merkezli döndür · RO döndür · SZ ölçekle · MI aynala · SS gerdir · MO ötele · CH pah · DI böl · '
+            'ALINE açılı, LH/LV yatay/dikey, BI açıortay, LT teğet, LC iki daireye teğet, OR dik çizgi, LR çizgiye göre açılı · PP/PV/P2 çokgen (sayı: kenar) · DA/DH/DV/DR/DD/DG ölçü · TX yazı · LD kılavuz · ID/DIST mesafe · II uzunluk · IA açı · AA alan · MV taşı · MR taşı ve döndür · R2 iki merkezli döndür · RO döndür · SZ ölçekle · MI aynala · SS gerdir · MO ötele · CH pah · DI böl · '
             'N sayı kopya · ER sil · MD yön çevir (seçime) · SA tümünü seç · MP özellikler · IS seçimi ters çevir · '
             'SEÇ seçim · C (çizgide) konturu kapat · U geri al · YİNELE · ESC iptal. '
             'Nokta: X,Y · @X,Y göreli · @mesafe<açı · RZ X,Y göreli sıfır, RZL kilitle. Daire/radyüs: R değer, D değer (çap). '
@@ -909,7 +909,8 @@ class SketchPage(QWidget):
     def visible_options(self):
         key,method = self.active_tool,self.method
         if key=='line':
-            return {'chain':{'close'},'polyline':{'close','arc'},'angle':{'angle'},'bisector':{'length'}}.get(method,set())
+            return {'chain':{'close'},'polyline':{'close','arc'},'angle':{'angle'},'bisector':{'length'},
+                    'relative':{'angle','length'}}.get(method,set())
         if key=='polygon':
             return {'sides'}
         if key=='dimension':
@@ -1407,6 +1408,9 @@ class SketchPage(QWidget):
             index,pick = self.first_target
             curve = tangent_arc(self.entities[index],pick,point)
             return (curve,),(),f'R {measurement(curve.radius)} mm · {measurement(abs(curve.sweep),1)}°'
+        if key=='line' and method=='relative' and self.first_target is not None:
+            edge = relative_line(self.entities[self.first_target[0]],point,self.line_angle.value(),self.line_length.value())
+            return (edge,),(self.entities[self.first_target[0]],),f'{measurement(self.line_angle.value(),1)}°'
         if key=='line' and method=='orthogonal' and self.first_target is not None:
             edge = orthogonal_line(self.entities[self.first_target[0]],point)
             return (edge,),(),f'L {measurement(distance(edge.start,edge.end))} mm'
@@ -1611,6 +1615,10 @@ class SketchPage(QWidget):
             elif key=='arc' and self.method=='tangential' and self.first_target is not None:
                 index,pick = self.first_target
                 self.finish_construction([*self.entities,tangent_arc(self.entities[index],pick,point)])
+            elif key=='line' and self.method=='relative' and self.first_target is not None:
+                edge = relative_line(self.entities[self.first_target[0]],point,self.line_angle.value(),
+                                     self.line_length.value())
+                self.finish_construction([*self.entities,edge])
             elif key=='line' and self.method=='orthogonal' and self.first_target is not None:
                 edge = orthogonal_line(self.entities[self.first_target[0]],point)
                 self.finish_construction([*self.entities,edge])
@@ -1731,7 +1739,7 @@ class SketchPage(QWidget):
         if self.active_tool=='arc' and self.method=='tangential':
             return self.first_target is None
         if self.active_tool=='line':
-            return {'orthogonal':self.first_target is None,'bisector':True,
+            return {'orthogonal':self.first_target is None,'relative':self.first_target is None,'bisector':True,
                     'tangent_point':bool(self.pending),'tangent_circles':True}.get(self.method,False)
         return (self.method in ('two_lines','tangent','bevel') or self.active_tool in self.TARGET_TOOLS
                 or self.gathering())

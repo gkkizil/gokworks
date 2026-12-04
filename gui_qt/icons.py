@@ -213,6 +213,9 @@ def _draft_method_icon(painter, name):
         elif method=='orthogonal':
             painter.drawLine(6,40,42,40); painter.drawLine(24,40,24,8)
             painter.drawPolyline([QPointF(24,32),QPointF(32,32),QPointF(32,40)])
+        elif method=='relative':
+            painter.drawLine(4,40,44,28); painter.drawLine(22,35,30,8)
+            painter.drawArc(QRectF(12,25,20,20),16*20,16*50)
         elif method=='bisector':
             painter.drawLine(6,40,42,40); painter.drawLine(6,40,30,8)
             _dashed(painter,6,40,42,22)

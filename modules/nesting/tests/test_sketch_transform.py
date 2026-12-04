@@ -199,3 +199,12 @@ def test_rotate_two_turns_about_both_centres():
     assert [*result[0].start, *result[0].end] == approx([0, 10, 10, 10])
     with pytest.raises(ValueError, match='en az biri'):
         rotate_two_copy(edge, [0], (0., 0.), (10., 0.), 0., 360.)
+
+
+def test_relative_angle_line_starts_on_the_base_line():
+    from modules.nesting.sketch_construction import relative_line
+    slope = Line((0., 0.), (10., 10.))
+    edge = relative_line(slope, (6., 4.), 90., 10.)                    # perpendicular, to the left
+    assert edge.start == approx((5., 5.)) and edge.end == approx((5-50**.5, 5+50**.5))
+    with pytest.raises(ValueError, match='uzunluğu'):
+        relative_line(slope, (6., 4.), 30., 0.)
