@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 from math import acos, atan2, cos, degrees, hypot, isfinite, pi, radians, sin, sqrt, tan
 
-from .sketch import (EPS, Arc, Circle, Line, arc_through, distance, ellipse, ellipse_param, fillet, line_projection,
+from .sketch import (EPS, Arc, Circle, Line, arc_through, distance, ellipse, endpoints, ellipse_param, fillet, line_projection,
                      on_curve, rectangle, spline_through)
 from .sketch_snap import intersections
 
@@ -371,6 +371,9 @@ METHODS = {
         )),
         'insert': Method('Blok ekle', (
             'Bloğu ve açıyı seçin; yerleştirme noktasını belirtin (Esc bitirir).',
+        )),
+        'edit': Method('Blok düzenle', (
+            'Bloğu seçin; seçili öğeler ve taban noktası tanımı değiştirir, bütün ekleri güncellenir.',
         )),
     },
     'divide': {
@@ -824,7 +827,42 @@ def fillet_curves(entities, first_index, first_pick, second_index, second_pick, 
     return result
 
 
+def old_fillet(entities, first_index, second_index, tolerance=1e-3):
+    """LibreCAD 2.2.1.6 ``isOldFillet``: an arc from an end of one entity to an end of the other, tangent to both."""
+    first,second = entities[first_index],entities[second_index]
+
+    def at_end(entity, point):
+        return not isinstance(entity,Circle) and any(distance(end,point)<=tolerance for end in endpoints(entity))
+
+    def tangent(entity, arc, point):
+        rx,ry = point[0]-arc.center[0],point[1]-arc.center[1]
+        size = hypot(rx,ry)
+        if isinstance(entity,Line):
+            dx,dy = entity.end[0]-entity.start[0],entity.end[1]-entity.start[1]
+            return abs(rx*dx+ry*dy)/(size*hypot(dx,dy))<tolerance
+        if isinstance(entity,(Arc,Circle)):
+            cx,cy = point[0]-entity.center[0],point[1]-entity.center[1]
+            return abs(rx*cy-ry*cx)/(size*hypot(cx,cy))<tolerance
+        return False
+
+    def joins(a, b, arc):
+        return at_end(a,arc.start) and at_end(b,arc.end) and tangent(a,arc,arc.start) and tangent(b,arc,arc.end)
+
+    for k,entity in enumerate(entities):
+        if k not in (first_index,second_index) and isinstance(entity,Arc) and (
+                joins(first,second,entity) or joins(second,first,entity)):
+            return k
+    return None
+
+
 def fillet_pair(entities, first_index, first_pick, second_index, second_pick, radius, *, trim=True):
+    """Round the corner of two entities; a previous fillet at this corner is replaced (LibreCAD 2.2.1.6)."""
+    old = old_fillet(entities,first_index,second_index)
+    result = _fillet_pair(entities,first_index,first_pick,second_index,second_pick,radius,trim=trim)
+    return result if old is None else [entity for i,entity in enumerate(result) if i!=old]
+
+
+def _fillet_pair(entities, first_index, first_pick, second_index, second_pick, radius, *, trim=True):
     """Round the corner of two lines; with ``trim`` off (LibreCAD's Trim box) the lines stay as they are."""
     first,second = entities[first_index],entities[second_index]
     if not (isinstance(first,Line) and isinstance(second,Line)):

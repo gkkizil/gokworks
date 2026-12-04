@@ -387,8 +387,22 @@ def write_curve(space, curve):
     space.add_ellipse((cx, cy), (ax, ay), hypot(bx, by)/hypot(ax, ay), t0, t1)
 
 
-def write_entity(space, entity):
-    """One exact LINE / CIRCLE / ARC / ELLIPSE / SPLINE in a modelspace or block."""
+def pen_attributes(pen):
+    """DXF attributes of a LibreCAD pen (layer, colour, line type, line weight); ByLayer values are left out."""
+    if pen is None:
+        return {}
+    attributes = {'layer':pen.layer}
+    if pen.color is not None:
+        attributes['color'] = pen.color
+    if pen.linetype is not None:
+        attributes['linetype'] = 'Continuous' if pen.linetype=='CONTINUOUS' else pen.linetype
+    if pen.width is not None:
+        attributes['lineweight'] = round(pen.width*100)
+    return attributes
+
+
+def write_entity(space, entity, pen=None):
+    """One exact LINE / CIRCLE / ARC / ELLIPSE / SPLINE in a modelspace or block (with its pen, if given)."""
     if isinstance(entity,Line):
         if distance(entity.start,entity.end)<=EPS:
             raise ValueError('Çizgi iki farklı noktadan oluşmalı.')
@@ -402,20 +416,31 @@ def write_entity(space, entity):
         if entity.sweep<0.:
             initial,final = final,initial
         space.add_arc(entity.center,entity.radius,initial,final)
+    if pen is not None:
+        written = space[-1]                     # each shape above is one DXF entity
+        for key,value in pen_attributes(pen).items():
+            written.dxf.set(key,value)
 
 
-def sketch_document(entities, annotations=(), *, blocks=(), hidden_layers=(), locked_layers=()):
+def sketch_document(entities, annotations=(), *, blocks=(), hidden_layers=(), locked_layers=(), pens=None, layers=()):
     """Cutting geometry on layer 0; dimensions and text (if any) on their own layers.
 
     ``blocks`` are stored as block definitions only; ``hidden_layers`` are written switched off,
-    ``locked_layers`` locked.
+    ``locked_layers`` locked. ``pens`` (aligned with ``entities``) put each entity on its layer with its
+    colour / line type / line weight; ``layers`` are the user layers as (name, ACI colour). Every layer
+    holds cutting geometry for the Nesting reader, which tells annotations apart by entity type.
     """
     if not entities:
         raise ValueError('Önce bir çizim öğesi oluşturun.')
-    document = ezdxf.new('R2018'); document.units = ezdxf.units.MM
+    document = ezdxf.new('R2018',setup=['linetypes'] if pens else False); document.units = ezdxf.units.MM
+    for name,color in layers:
+        document.layers.add(name,color=color)
+    for pen in pens or ():
+        if pen.layer not in document.layers:
+            document.layers.add(pen.layer)
     space = document.modelspace()
-    for entity in entities:
-        write_entity(space,entity)
+    for i,entity in enumerate(entities):
+        write_entity(space,entity,pens[i] if pens is not None and i<len(pens) else None)
     if annotations:
         from .sketch_annotation import write_annotations
         write_annotations(space,annotations)
@@ -432,8 +457,10 @@ def sketch_document(entities, annotations=(), *, blocks=(), hidden_layers=(), lo
     return document
 
 
-def save_sketch_dxf(entities, path, *, overwrite=False, annotations=(), blocks=(), hidden_layers=(), locked_layers=()):
-    document = sketch_document(entities,annotations,blocks=blocks,hidden_layers=hidden_layers,locked_layers=locked_layers)
+def save_sketch_dxf(entities, path, *, overwrite=False, annotations=(), blocks=(), hidden_layers=(), locked_layers=(),
+                    pens=None, layers=()):
+    document = sketch_document(entities,annotations,blocks=blocks,hidden_layers=hidden_layers,locked_layers=locked_layers,
+                               pens=pens,layers=layers)
     return atomic_write(path,document.saveas,overwrite=overwrite)
 
 

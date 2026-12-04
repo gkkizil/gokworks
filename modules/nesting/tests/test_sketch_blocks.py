@@ -157,7 +157,7 @@ def test_block_insert_array_like_librecad_options(window, qtbot):
     grid = insert_block(block, (10., 10.), columns=3, rows=2, spacing=(20., 15.))
     assert [c.center for c in grid] == [approx(p) for p in ((10, 10), (30, 10), (50, 10), (10, 25), (30, 25), (50, 25))]
     turned = insert_block(block, (0., 0.), 90., columns=2, spacing=(10., 1.))
-    assert turned[1].center == approx((0, 10))                      # the grid turns with the block
+    assert turned[1].center == approx((10, 0))                      # LibreCAD 2.2.1.6: the grid stays on X/Y
     with pytest.raises(ValueError, match='Sütun'):
         insert_block(block, (0., 0.), columns=0)
     sketch = start(qtbot, window, [*rectangle((0, 0), (100, 60)), Circle((20, 20), 5)])
