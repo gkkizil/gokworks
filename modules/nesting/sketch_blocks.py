@@ -57,14 +57,21 @@ def _checked_name(name):
     return name
 
 
-def locked_change(locked, entities, annotations, new_entities, new_annotations):
+def locked_change(locked, entities, annotations, new_entities, new_annotations, pens=None, new_pens=None):
     """LibreCAD layer lock: the message if a change touches existing items of a locked layer, else None.
 
     New items may still be added; existing ones on a locked layer must stay as they are, in order.
     """
     titles = dict(LAYERS)
-    if '0' in locked and list(new_entities[:len(entities)]) != list(entities):
-        return f'{titles["0"]} katmanı kilitli: mevcut öğeler değiştirilemez. Kilidi Katmanlar menüsünden (LK) açın.'
+    pens = list(pens) if pens is not None else [Pen()]*len(entities)
+    new_pens = list(new_pens) if new_pens is not None else [Pen()]*len(new_entities)
+    remaining = list(zip(new_entities, new_pens))
+    for entity, pen in zip(entities, pens):
+        if pen.layer in locked:
+            if (entity, pen) not in remaining:
+                title = titles.get(pen.layer, pen.layer)
+                return f'{title} katmanı kilitli: mevcut öğeler değiştirilemez. Kilidi Katmanlar menüsünden (LK) açın.'
+            remaining.remove((entity, pen))
     for name in sorted(locked-{'0'}):
         before = [item for item in annotations if layer_of(item) == name]
         after = [item for item in new_annotations if layer_of(item) == name]

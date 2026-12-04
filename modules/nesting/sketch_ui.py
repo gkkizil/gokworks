@@ -17,7 +17,7 @@ from gui_qt.icons import icon
 from gui_qt.theme import COLORS
 from shared.numbers import parse
 from .sketch import Arc, Circle, Curve, Line, distance, distance_to_entity, drawn_part, fillet, save_sketch_dxf
-from .sketch_blocks import LAYERS, insert_block, layer_named, layer_of, locked_change, make_block, remove_block, rename_block
+from .sketch_blocks import LAYERS, Pen, inherit_pens, insert_block, layer_named, layer_of, locked_change, make_block, remove_block, rename_block
 from .sketch_polyline import delete_between, delete_node, join, offset_chain, trim_segments
 from .sketch_construction import METHODS, bisector_lines, circle_with_radius, line_construction, orthogonal_line, relative_line, tangent_arc, tangent_between, tangent_from_point,\
      circle_by_arc, construction, coordinate, ellipse_inscribed, fillet_pair, tangent_circle_through, position, scalar, tangent_circle
@@ -503,6 +503,8 @@ class SketchPage(QWidget):
         self.nesting = nesting
         self.setObjectName('nestingDrawing')
         self.entities, self.past, self.future = [],[],[]
+        self.pens = []                            # LibreCAD layer/pen of each entity, aligned with entities
+        self.current_pen = Pen()
         self.annotations = []                     # dimensions and text, never cut
         self.pending = []
         self.last_point = (0.,0.)                 # relative zero for @ coordinates
@@ -1927,24 +1929,34 @@ class SketchPage(QWidget):
         elif self.pointer is not None:
             self.hover(*self.pointer[:2],shift)
 
-    def commit(self, entities, selected=(), annotations=None):
+    def commit(self, entities, selected=(), annotations=None, pens=None, sources=()):
         annotations = self.annotations if annotations is None else annotations
-        if entities==self.entities and annotations==self.annotations:
+        old_pens = self.aligned_pens()
+        if pens is None:
+            pens = inherit_pens(self.entities,old_pens,entities,self.current_pen,sources)
+        pens = list(pens)
+        if entities==self.entities and annotations==self.annotations and pens==old_pens:
             return
-        refused = locked_change(self.locked_layers,self.entities,self.annotations,entities,annotations)
+        refused = locked_change(self.locked_layers,self.entities,self.annotations,entities,annotations,old_pens,pens)
         if refused:
             self.view.set_entities(self.entities)
             self.note.setText(refused)
             return
-        self.past.append((self.entities,frozenset(self.selection.indices),self.annotations))
+        self.past.append((self.entities,frozenset(self.selection.indices),self.annotations,old_pens))
         self.past = self.past[-100:]; self.future.clear()
         self.entities = entities
+        self.pens = pens
         if annotations is not self.annotations:
             self.annotations = annotations
             self.view.set_annotations(annotations)
         self.view.set_entities(entities)
         self.selection.sync(selected)
         self.update_tools()
+
+    def aligned_pens(self):
+        """The pens of the entities (entities set without pens get the default layer-0 pen)."""
+        pens = list(self.pens[:len(self.entities)])
+        return pens+[Pen()]*(len(self.entities)-len(pens))
 
     def accept_point(self,x,y):
         key = self.active_tool
@@ -2540,6 +2552,7 @@ class SketchPage(QWidget):
         self.pending.clear()
         self.circle_picks = []
         self.first_target = None
+        sources = sorted(self.modify_indices) if self.active_tool=='transform' else ()
         if self.active_tool=='transform':
             self.modify_indices, self.modify_ready = set(), False
         self.line_steps = 0
@@ -2547,7 +2560,7 @@ class SketchPage(QWidget):
         self.pointer = None
         self.view.set_readout(None)
         self.clear_snap()
-        self.commit(entities,annotations=annotations)
+        self.commit(entities,annotations=annotations,sources=sources)
 
     def close_contour(self):
         if self.line_steps>=2:
@@ -2607,8 +2620,8 @@ class SketchPage(QWidget):
     def restore(self, history, other):
         if history:
             self.selection.cancel()
-            other.append((self.entities,frozenset(self.selection.indices),self.annotations))
-            self.entities,indices,self.annotations = history.pop()
+            other.append((self.entities,frozenset(self.selection.indices),self.annotations,self.aligned_pens()))
+            self.entities,indices,self.annotations,self.pens = history.pop()
             self.view.set_annotations(self.annotations)
             self.modify_indices, self.modify_ready = set(), False
             self.view.set_entities(self.entities)
