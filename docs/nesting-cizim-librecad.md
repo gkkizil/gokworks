@@ -28,8 +28,7 @@ Testler `modules/nesting/tests/` altındadır. Qt'siz geometri testleri
 
 | Gereksinim | Durum | Not / test |
 | --- | --- | --- |
-| Araç grupları: Çizim, Düzenleme, Seçim, Yakalama | Tamam | Şerit iki sıra. `test_manual_layout` |
-| Araç grubu: Ölçülendirme | Yok | Ölçü öğesi henüz yok, aşağıya bakın. |
+| Araç grupları: Çizim, Düzenleme, Ölçülendirme, Seçim, Yakalama | Tamam | Şerit iki sıra. `test_manual_layout` |
 | Alt yöntemler aracın açılır menüsünde | Tamam | Düğme seçili yöntemin simgesini gösterir. `test_sketch_drafting`, `test_sketch_trim_ui` |
 | Yalnız etkin adımın seçenekleri | Tamam | Alt satırda yalnız etkin araca ait alanlar görünür (radyüs, mesafe, öteleme, pah 1/2, kopya, orijinali koru, Konturu kapat). `test_sketch_modify_ui` |
 | Komut satırı, canlı X/Y, Ortho/Yakalama durumu | Tamam | Hepsi çizim sırasında görünür. F3/F8/F12 kısayolları çalışır. |
@@ -44,7 +43,8 @@ Testler `modules/nesting/tests/` altındadır. Qt'siz geometri testleri
 | Delikli parça (dış kontur, Ø20 delik, R5 köşe) çiz → Kırp ve Uzat ile düzelt → DXF kaydet → yeniden aç | Geçti: 4 LINE, 1 ARC (R5, merkez 95;55), 1 CIRCLE (R10). Sınırlar 0;0–100;60, bir delik, alan beklenenle aynı. | `test_sketch_acceptance::test_holed_part_edited_with_trim_and_extend_survives_a_dxf_round_trip` |
 | Açık kontur aktarılmaz, Uzat ile kapanınca aktarılır | Geçti | `test_sketch_acceptance::test_open_contour_is_refused_on_transfer_until_extended` |
 | Fare ve komut satırı aynı sonucu verir | Geçti: Kırp, İki öğeyi kırp, Taşı, Döndür | `test_sketch_trim_ui`, `test_sketch_modify_ui` |
-| Ölçü, yazı ve yardımcı çizgiler kesim geometrisine girmez | Uygulanmadı | Bu öğe türleri henüz yok. Eklenince `drawn_part` yalnız kesim katmanını almalı. |
+| Ölçü ve yazı kesim geometrisine girmez | Geçti: ölçü ve yazı ayrı listede tutulur. DXF'te `GOKWORKS-OLCU` / `GOKWORKS-YAZI` katmanlarında DIMENSION/TEXT olarak yazılır. Nesting okuyucusu bunları atlar; aktarılan parçanın alanı ölçüsüz parçayla aynı. | `test_sketch_annotation` |
+| Yardımcı (inşa) çizgileri | Uygulanmadı | Ayrı yardımcı çizgi türü yok. |
 
 ## Düzenleme araçları
 
@@ -81,7 +81,8 @@ Geometri türleri: Ç = çizgi, Y = yay, D = daire.
 | Horizontal / vertical (`lh`, `lv`), angle (`aline`) | Ortho (F8) ve `@d<a` | Kısmi | Ayrı araç yok. |
 | Rectangle (`re`, `rect`) | Dikdörtgen (`REC`) › Karşılıklı köşeler, Döndürülmüş | Tamam | |
 | Parallel (`pa`, `ll`, `lineoff`) | Ötele | Tamam | |
-| Bisector (`bi`), tangent (`lt`, `lc`), orthogonal (`or`, `lo`), relative angle (`lr`), polygons (`pp`, `pv`, `p2`) | — | Yok | |
+| Polygons (`pp`, `pv`, `p2`) | Çokgen › Merkez ve köşe, Merkez ve kenar ortası, İki komşu köşe | Tamam | Kenar sayısı alanı veya komut satırına sayı. `test_sketch_transform`, `test_sketch_modify_ui` |
+| Bisector (`bi`), tangent (`lt`, `lc`), orthogonal (`or`, `lo`), relative angle (`lr`) | — | Yok | |
 | Circle center, point (`c`, `ci`) | Daire (`C`) › Merkez ve çevre | Tamam | |
 | Circle 2 points (`c2`), 3 points (`c3`), center–radius (`cr`), tan-tan-radius (`tr`) | Daire › Çap üzerinden 2 nokta (`2P`), Çevreden 3 nokta (`3P`), Merkez ve sabit yarıçap, Teğet-teğet-yarıçap (`TTR`) | Tamam | `C2`, `C3`, `CR` LibreCAD adlarıyla da çalışır. |
 | Diğer daire yöntemleri (`cc`, `td`, `tc`, `t3`) | — | Yok | |
@@ -89,8 +90,9 @@ Geometri türleri: Ç = çizgi, Y = yay, D = daire.
 | Tangent arc (`at`) | — | Yok | |
 | Ellipse (`ea`, `ef`, `e4`, `e3`, `ei`), spline (`sp`), freehand (`fh`) | — | Yok | Kesim için çokgenleştirme gerekir. |
 | Polyline (`pl` ve düzenleme komutları) | — | Yok | Kontur şimdilik uçları ortak çizgi ve yaylardan oluşur. |
-| Point (`po`), text (`mt`, `tx`), hatch (`ha`) | — | Yok | Kesime girmeyen yardımcı katman gerekir. |
-| Dimensions (`da`, `dh`, `dv`, `dr`, `dd`, `ld`, …) | — | Yok | Ölçülendirme grubu bu öğelerle gelecek. |
+| Text (`tx`, `mt`) | Yazı › Yazı ekle (`TX`, `MT`), Ölçü veya yazıyı sil | Kısmi | Tek satır, yükseklik seçilir. Çok satır, yazı tipi ve açı yok. `test_sketch_annotation` |
+| Dimensions aligned (`da`), horizontal (`dh`), vertical (`dv`), radius (`dr`), diameter (`dd`) | Ölçü (`DA`, `DH`, `DV`, `DR`, `DD`) | Tamam | Yazı yüksekliği seçilir, ondalık virgül. Ölçüler geometriye bağlı değil, geometri değişince güncellenmez. `test_sketch_annotation` |
+| Angular (`dg`), leader (`ld`) dimensions, point (`po`), hatch (`ha`) | — | Yok | |
 
 ## Seçim, yakalama, bilgi
 

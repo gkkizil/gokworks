@@ -28,6 +28,28 @@ def _dashed(painter, x1, y1, x2, y2):
     painter.restore()
 
 
+def _dimension_icon(painter, method):
+    def arrow(x, y, dx, dy):
+        painter.drawLine(QPointF(x,y),QPointF(x+5*dx-3*dy,y+5*dy+3*dx))
+        painter.drawLine(QPointF(x,y),QPointF(x+5*dx+3*dy,y+5*dy-3*dx))
+    if method in ('radius','diameter'):
+        painter.drawEllipse(8,8,32,32)
+        if method=='radius':
+            painter.drawLine(24,24,35,13); arrow(35,13,-.7,.7)
+        else:
+            painter.drawLine(13,35,35,13); arrow(35,13,-.7,.7); arrow(13,35,.7,-.7)
+        return
+    if method=='vertical':
+        painter.drawLine(34,8,34,40); painter.drawLine(10,8,38,8); painter.drawLine(10,40,38,40)
+        arrow(34,8,0,1); arrow(34,40,0,-1)
+    elif method=='aligned':
+        painter.drawLine(8,30,30,8); painter.drawLine(14,40,40,14)
+        arrow(8,30,.7,-.7); arrow(30,8,-.7,.7)
+    else:
+        painter.drawLine(8,14,40,14); painter.drawLine(8,10,8,38); painter.drawLine(40,10,40,38)
+        arrow(8,14,1,0); arrow(40,14,-1,0)
+
+
 def _hexagon():
     from math import cos, radians, sin
     return [QPointF(24+18*cos(radians(60*k)),24+18*sin(radians(60*k))) for k in range(6)]
@@ -153,6 +175,12 @@ def _draft_method_icon(painter, name):
             markers((24,24),(24,40))
         else:
             markers((15,40),(33,40))
+    elif tool=='dimension':
+        _dimension_icon(painter,method)
+    elif tool=='text':
+        painter.drawLine(10,10,38,10); painter.drawLine(24,10,24,38)
+        if method=='erase':
+            painter.drawLine(30,30,42,42); painter.drawLine(42,30,30,42)
     elif tool=='transform':
         _transform_icon(painter,method,markers)
     elif tool=='offset':
@@ -334,6 +362,11 @@ def icon(name, color=ICON_NEUTRAL):
         painter.drawLine(6,24,22,24)
         _dashed(painter,22,24,38,24)
         painter.drawPolyline([QPointF(32,19),QPointF(38,24),QPointF(32,29)])
+    elif name == 'sketch_dimension':
+        _dimension_icon(painter,'horizontal')
+        painter.drawLine(16,26,32,26)
+    elif name == 'sketch_text':
+        painter.drawLine(10,10,38,10); painter.drawLine(24,10,24,38); painter.drawLine(18,38,30,38)
     elif name == 'sketch_polygon':
         painter.drawPolygon(_hexagon())
         painter.drawPoint(24,24)

@@ -1,0 +1,193 @@
+"""Dimensions and text for the drawing tab (no Qt).
+
+They live beside the cutting entities, never among them: ``drawn_part`` and
+the Nesting transfer only see lines, arcs and circles. In the DXF they are
+written on their own layers as real DIMENSION and TEXT entities, which the
+Nesting DXF reader treats as annotations and skips (``dxf_import.ANNOTATIONS``).
+
+Commands follow LibreCAD 2.2.1: aligned ``da``, horizontal ``dh``, vertical
+``dv``, radius ``dr``, diameter ``dd``; text ``tx`` / ``mt``.
+"""
+
+from dataclasses import dataclass
+from math import atan2, cos, degrees, hypot, radians, sin
+
+from .sketch import EPS, Point, distance
+
+DIMENSION_LAYER = 'GOKWORKS-OLCU'
+TEXT_LAYER = 'GOKWORKS-YAZI'
+ARROW = 2.5          # tick length (mm)
+GAP = 1.             # text clearance from the dimension line (mm)
+
+
+@dataclass(frozen=True)
+class Dimension:
+    """Linear dimension between two points; ``location`` is a point on the dimension line."""
+    start: Point
+    end: Point
+    location: Point
+    kind: str = 'aligned'          # aligned, horizontal, vertical
+    height: float = 3.5
+
+
+@dataclass(frozen=True)
+class RadialDimension:
+    center: Point
+    radius: float
+    angle: float                   # degrees, where the leader meets the curve
+    diameter: bool = False
+    height: float = 3.5
+
+
+@dataclass(frozen=True)
+class Note:
+    position: Point
+    text: str
+    height: float = 3.5
+    angle: float = 0.
+
+
+def _number(value):
+    text = f'{value:.3f}'.rstrip('0').rstrip('.')
+    return text.replace('.', ',')
+
+
+def _direction(dimension):
+    if dimension.kind == 'horizontal':
+        return 1., 0.
+    if dimension.kind == 'vertical':
+        return 0., 1.
+    span = distance(dimension.start, dimension.end)
+    return (dimension.end[0]-dimension.start[0])/span, (dimension.end[1]-dimension.start[1])/span
+
+
+def linear_dimension(start, end, location, kind='aligned', height=3.5):
+    if kind not in ('aligned', 'horizontal', 'vertical'):
+        raise ValueError('Ölçü türü yatay, dikey veya hizalı olmalı.')
+    if not height > 0:
+        raise ValueError('Yazı yüksekliği sıfırdan büyük olmalı.')
+    dimension = Dimension(start, end, location, kind, height)
+    if measured(dimension) <= EPS:
+        raise ValueError('Ölçülecek iki nokta bu yönde aynı yerde; farklı noktalar seçin.')
+    return dimension
+
+
+def measured(item):
+    if isinstance(item, RadialDimension):
+        return item.radius*(2 if item.diameter else 1)
+    ux, uy = _direction(item)
+    return abs((item.end[0]-item.start[0])*ux+(item.end[1]-item.start[1])*uy)
+
+
+def label(item):
+    if isinstance(item, RadialDimension):
+        return ('Ø' if item.diameter else 'R')+_number(measured(item))
+    return _number(measured(item))
+
+
+def _readable(angle):
+    """Text angle in (-90°, 90°] so it is never upside down."""
+    angle = (angle+180) % 360-180
+    if angle <= -90:
+        angle += 180
+    elif angle > 90:
+        angle -= 180
+    return angle
+
+
+def _ticks(point, ux, uy, sign):
+    """Two short strokes forming an arrow head at ``point`` pointing along ``sign``·u."""
+    result = []
+    for turn in (15, -15):
+        c, s = cos(radians(turn)), sin(radians(turn))
+        dx, dy = -sign*ARROW*(ux*c-uy*s), -sign*ARROW*(ux*s+uy*c)
+        result.append((point, (point[0]+dx, point[1]+dy)))
+    return result
+
+
+def layout(item):
+    """(segments, text position, text angle, text) to draw a dimension or a note."""
+    if isinstance(item, Note):
+        return [], item.position, item.angle, item.text
+    if isinstance(item, RadialDimension):
+        ux, uy = cos(radians(item.angle)), sin(radians(item.angle))
+        cx, cy = item.center
+        tip = cx+item.radius*ux, cy+item.radius*uy
+        if item.diameter:
+            back = cx-item.radius*ux, cy-item.radius*uy
+            segments = [(back, tip), *_ticks(tip, ux, uy, 1), *_ticks(back, ux, uy, -1)]
+            anchor = cx, cy
+        else:
+            segments = [((cx, cy), tip), *_ticks(tip, ux, uy, 1)]
+            anchor = (cx+tip[0])/2, (cy+tip[1])/2
+        angle = _readable(item.angle)
+        nx, ny = -sin(radians(angle)), cos(radians(angle))
+        return segments, (anchor[0]+nx*GAP, anchor[1]+ny*GAP), angle, label(item)
+    ux, uy = _direction(item)
+    nx, ny = -uy, ux
+    lx, ly = item.location
+
+    def foot(point):
+        t = (point[0]-lx)*ux+(point[1]-ly)*uy
+        return lx+t*ux, ly+t*uy
+
+    a, b = foot(item.start), foot(item.end)
+    segments = [(a, b)]
+    for origin, base in ((item.start, a), (item.end, b)):
+        dx, dy = base[0]-origin[0], base[1]-origin[1]
+        size = hypot(dx, dy)
+        if size > EPS:                                    # extension line, 1 mm past the dimension line
+            segments.append((origin, (base[0]+dx/size*GAP, base[1]+dy/size*GAP)))
+    sign = 1 if (b[0]-a[0])*ux+(b[1]-a[1])*uy > 0 else -1
+    segments += [*_ticks(b, ux, uy, sign), *_ticks(a, ux, uy, -sign)]
+    angle = _readable(degrees(atan2(uy, ux)))
+    tx, ty = -sin(radians(angle)), cos(radians(angle))
+    middle = (a[0]+b[0])/2, (a[1]+b[1])/2
+    return segments, (middle[0]+tx*GAP, middle[1]+ty*GAP), angle, label(item)
+
+
+def nearest_annotation(annotations, point, tolerance):
+    """Index of the annotation whose drawing passes nearest to ``point``, or None."""
+    from .sketch import Line, distance_to_entity
+    best = (tolerance, None)
+    for index, item in enumerate(annotations):
+        segments, anchor, _angle, _text = layout(item)
+        gaps = [distance_to_entity(Line(p, q), point) for p, q in segments if distance(p, q) > EPS]
+        gaps.append(distance(anchor, point)-item.height)
+        gap = min(gaps)
+        if gap <= best[0]:
+            best = (gap, index)
+    return best[1]
+
+
+def write_annotations(space, annotations):
+    """Real DIMENSION / TEXT entities on their own layers of an ezdxf modelspace."""
+    document = space.doc
+    for name, color in ((DIMENSION_LAYER, 3), (TEXT_LAYER, 5)):
+        if name not in document.layers:
+            document.layers.add(name, color=color)
+    for item in annotations:
+        if isinstance(item, Note):
+            text = space.add_text(item.text, height=item.height,
+                                  dxfattribs={'layer': TEXT_LAYER, 'rotation': item.angle})
+            text.set_placement(item.position)
+            continue
+        attributes = {'layer': DIMENSION_LAYER}
+        overrides = {'dimtxt': item.height, 'dimasz': ARROW, 'dimdec': 3, 'dimdsep': ord(',')}
+        if isinstance(item, RadialDimension):
+            if item.diameter:
+                dimension = space.add_diameter_dim(item.center, radius=item.radius, angle=item.angle,
+                                                   override=overrides, dxfattribs=attributes)
+            else:
+                dimension = space.add_radius_dim(item.center, radius=item.radius, angle=item.angle,
+                                                 override=overrides, dxfattribs=attributes)
+        elif item.kind == 'aligned':
+            ux, uy = _direction(item)
+            offset = (item.location[0]-item.start[0])*-uy+(item.location[1]-item.start[1])*ux
+            dimension = space.add_aligned_dim(p1=item.start, p2=item.end, distance=offset,
+                                              override=overrides, dxfattribs=attributes)
+        else:
+            dimension = space.add_linear_dim(base=item.location, p1=item.start, p2=item.end,
+                                             angle=0 if item.kind == 'horizontal' else 90,
+                                             override=overrides, dxfattribs=attributes)
+        dimension.render()

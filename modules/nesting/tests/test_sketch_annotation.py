@@ -1,0 +1,91 @@
+"""Dimensions and text: exact values, DXF layers, and never part of the cut geometry."""
+
+import ezdxf
+import pytest
+from PySide6.QtCore import Qt
+
+from modules.nesting.dxf_import import read_dxf
+from modules.nesting.sketch import Circle, Line, drawn_part, rectangle, save_sketch_dxf
+from modules.nesting.sketch_annotation import (DIMENSION_LAYER, TEXT_LAYER, Note, RadialDimension, label, layout,
+                                               linear_dimension, measured)
+from .test_nesting_gui import window  # noqa: F401
+from .test_sketch_drafting import send_command
+from .test_sketch_trim_ui import click, start
+
+approx = pytest.approx
+PLATE = [*rectangle((0., 0.), (100., 60.)), Circle((50., 30.), 10.)]
+
+
+def test_dimension_values_and_layout_without_qt():
+    slanted = linear_dimension((0, 0), (30, 40), (-8, 6))
+    assert measured(slanted) == approx(50) and label(slanted) == '50'
+    assert measured(linear_dimension((0, 0), (30, 40), (0, 50), 'horizontal')) == approx(30)
+    assert label(linear_dimension((0, 0), (30, 40.5), (50, 0), 'vertical')) == '40,5'
+    assert label(RadialDimension((0, 0), 10, 45)) == 'R10' and label(RadialDimension((0, 0), 10, 45, True)) == 'Ø20'
+    segments, anchor, angle, text = layout(linear_dimension((0, 0), (100, 0), (50, -12), 'horizontal'))
+    assert segments[0] == ((0, -12), (100, -12)) and anchor == approx((50, -11)) and angle == 0 and text == '100'
+    assert layout(linear_dimension((0, 0), (0, 40), (-10, 0), 'vertical'))[2] == 90
+    with pytest.raises(ValueError, match='farklı noktalar'):
+        linear_dimension((0, 0), (0, 40), (5, 5), 'horizontal')
+
+
+def test_annotations_go_to_their_own_dxf_layers_and_never_into_the_part(tmp_path):
+    notes = [linear_dimension((0, 0), (100, 0), (50, -12), 'horizontal'),
+             linear_dimension((100, 0), (100, 60), (112, 30), 'vertical'),
+             RadialDimension((50, 30), 10, 45, True), Note((5, 65), 'S235JR · 2 mm')]
+    path = save_sketch_dxf(PLATE, tmp_path / 'Ölçülü.dxf', annotations=notes)
+    space = ezdxf.readfile(path).modelspace()
+    dimensions = space.query('DIMENSION')
+    assert len(dimensions) == 3 and {d.dxf.layer for d in dimensions} == {DIMENSION_LAYER}
+    assert sorted(round(d.get_measurement(), 6) for d in dimensions) == [20, 60, 100]
+    text, = space.query('TEXT')
+    assert text.dxf.layer == TEXT_LAYER and text.dxf.text == 'S235JR · 2 mm'
+    assert {e.dxf.layer for e in space.query('LINE CIRCLE')} == {'0'}
+    part, = read_dxf(path, material='S235JR', thickness=2., quantity=1)
+    plain = drawn_part(PLATE, 'Plaka', 'S235JR', 2., 1)
+    assert part.polygon.area == approx(plain.polygon.area) and len(part.polygon.interiors) == 1
+    assert part.polygon.bounds == approx((0, 0, 100, 60))
+
+
+def test_dimension_and_text_tools_by_mouse_and_command_line(window, qtbot):
+    sketch = start(qtbot, window, PLATE)
+    send_command(qtbot, sketch, 'DH')
+    assert sketch.text_height.isVisibleTo(sketch) and not sketch.radius.isVisibleTo(sketch)
+    for text in ('0,0', '100,0', '50,-12'):
+        send_command(qtbot, sketch, text)
+    assert sketch.entities == PLATE and len(sketch.annotations) == 1
+    assert measured(sketch.annotations[0]) == approx(100)
+    assert not sketch.view.annotation_text.path().isEmpty()
+
+    send_command(qtbot, sketch, 'DD')
+    click(qtbot, sketch, (60., 30.))
+    radial = sketch.annotations[-1]
+    assert isinstance(radial, RadialDimension) and label(radial) == 'Ø20'
+
+    send_command(qtbot, sketch, 'TX')
+    assert sketch.note_text.isVisibleTo(sketch)
+    send_command(qtbot, sketch, 'Delik Ø20')                 # not a point: becomes the text
+    assert sketch.note_text.text() == 'Delik Ø20'
+    send_command(qtbot, sketch, '5,65')
+    assert sketch.annotations[-1] == Note((5., 65.), 'Delik Ø20', 3.5)
+    assert sketch.entities == PLATE                           # nothing added to the cut geometry
+
+    sketch.undo()
+    assert len(sketch.annotations) == 2
+    sketch.redo()
+    sketch.method_actions['text']['erase'].trigger()
+    click(qtbot, sketch, (50., -12.))
+    assert len(sketch.annotations) == 2
+    assert not any(getattr(a, 'kind', None) == 'horizontal' for a in sketch.annotations)
+
+    sketch.code.setText('Ölçülü plaka')
+    sketch.transfer()
+    part = window.pages['nesting'].project.parts[-1]
+    assert part.polygon.area == approx(drawn_part(PLATE, 'x', 'S235JR', 2., 1).polygon.area)
+    sketch.view.setFocus()
+    qtbot.keyClick(sketch.view, Qt.Key_Escape)
+    sketch.clear()
+    assert not sketch.entities and not sketch.annotations
+    sketch.undo()
+    assert sketch.entities == PLATE and len(sketch.annotations) == 2
+    assert isinstance(sketch.entities[0], Line)

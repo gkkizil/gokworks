@@ -156,6 +156,38 @@ METHODS = {
             'Kopyanın geçeceği noktayı belirtin.',
         )),
     },
+    # LibreCAD 2.2.1 dimensions da / dh / dv / dr / dd and text tx / mt. They are not cut.
+    'dimension': {
+        'aligned': Method('Hizalı', (
+            'Ölçünün ilk noktasını belirtin.',
+            'İkinci noktayı belirtin.',
+            'Ölçü çizgisinin yerini belirtin.',
+        )),
+        'horizontal': Method('Yatay', (
+            'Ölçünün ilk noktasını belirtin.',
+            'İkinci noktayı belirtin.',
+            'Ölçü çizgisinin yerini belirtin.',
+        )),
+        'vertical': Method('Dikey', (
+            'Ölçünün ilk noktasını belirtin.',
+            'İkinci noktayı belirtin.',
+            'Ölçü çizgisinin yerini belirtin.',
+        )),
+        'radius': Method('Yarıçap', (
+            'Yay veya daireyi ölçünün duracağı yerden tıklayın.',
+        )),
+        'diameter': Method('Çap', (
+            'Yay veya daireyi ölçünün duracağı yerden tıklayın.',
+        )),
+    },
+    'text': {
+        'place': Method('Yazı ekle', (
+            'Yazıyı alana veya komut satırına yazın ve yerini tıklayın.',
+        )),
+        'erase': Method('Ölçü veya yazıyı sil', (
+            'Silinecek ölçüyü veya yazıyı tıklayın.',
+        )),
+    },
     'divide': {
         'point': Method('Noktadan böl', (
             'Bölünecek çizgi veya yayı bölme noktasından tıklayın.',

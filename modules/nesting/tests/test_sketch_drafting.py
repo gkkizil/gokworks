@@ -110,7 +110,7 @@ def test_tool_menu_arc_entry_and_xy_rulers_follow_the_view(window,qtbot):
     sketch = drawing(window,qtbot)
     view = sketch.view
     circle = sketch.tool_buttons['circle']
-    assert set(sketch.method_actions)=={'circle','arc','rectangle','fillet','trim','extend','transform','offset','polygon'}
+    assert set(sketch.method_actions)=={'circle','arc','rectangle','fillet','trim','extend','transform','offset','polygon','dimension','text'}
     for actions in sketch.method_actions.values():
         assert sum(action.isChecked() for action in actions.values())==1
         icons = [action.icon().pixmap(20,20).toImage() for action in actions.values()]
