@@ -169,3 +169,21 @@ def test_move_rotate_copies_follow_librecad():
     assert [*result[2].start, *result[2].end] == approx([40, 0, 30, 0])     # 2·Δ and 2·90° about (40, 0)
     with pytest.raises(ValueError, match='Taşıma veya döndürme'):
         move_rotate_copy(edge, [0], (0., 0.), (0., 0.), 0.)
+
+
+def test_tangent_arc_continues_from_the_picked_end():
+    from modules.nesting.sketch_construction import tangent_arc
+    edge = Line((0., 0.), (10., 0.))
+    left_turn = tangent_arc(edge, (9., 0.), (20., 10.))                  # quarter turn to the left
+    assert left_turn.start == (10., 0.) and left_turn.center == approx((10., 10.))
+    assert left_turn.radius == approx(10.) and left_turn.sweep == approx(90.)
+    right_turn = tangent_arc(edge, (9., 0.), (20., -10.))
+    assert right_turn.center == approx((10., -10.)) and right_turn.sweep == approx(-90.)
+    back = tangent_arc(edge, (1., 0.), (0., 20.))                        # from the start end, leaving towards −X
+    assert back.start == (0., 0.) and back.center == approx((0., 10.)) and back.sweep == approx(-180.)
+    onward = tangent_arc(left_turn, (20., 9.), (10., 20.))               # continues the quarter arc
+    assert onward.center == approx((10., 10.)) and onward.sweep == approx(90.)
+    with pytest.raises(ValueError, match='teğet doğrultusunda'):
+        tangent_arc(edge, (9., 0.), (30., 0.))
+    with pytest.raises(ValueError, match='ucundan'):
+        tangent_arc(Circle((0., 0.), 5.), (5., 0.), (9., 9.))

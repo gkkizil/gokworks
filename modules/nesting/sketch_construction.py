@@ -91,6 +91,10 @@ METHODS = {
             'Başlangıçla yarıçapı belirtin.',
             'Bitiş yönünü tıklayın veya açıyı yazın.',
         )),
+        'tangential': Method('Teğet yay (uçtan devam)', (
+            'Yayın teğet devam edeceği çizgi veya yayı ucuna yakın tıklayın.',
+            'Yayın bitiş noktasını belirtin.',
+        )),
     },
     'rectangle': {
         'corners': Method('Karşılıklı köşeler', (
@@ -397,6 +401,35 @@ def tangent_between(first, first_pick, second, second_pick):
         raise ValueError('Bu iki öğeye ortak teğet bulunamadı (iç içe daireler veya yay dışında kalan teğet).')
     _gap, start, end = min(options)
     return Line(start, end)
+
+
+def tangent_arc(entity, pick, end):
+    """Arc continuing tangentially from the end of a line or arc nearer ``pick`` (LibreCAD ``at``)."""
+    if isinstance(entity, Line):
+        at_start = distance(pick, entity.start) <= distance(pick, entity.end)
+        start, other = (entity.start, entity.end) if at_start else (entity.end, entity.start)
+        span = distance(start, other)
+        tx, ty = (start[0]-other[0])/span, (start[1]-other[1])/span
+    elif isinstance(entity, Arc):
+        at_start = distance(pick, entity.start) <= distance(pick, entity.end)
+        theta = radians(entity.angle if at_start else entity.angle+entity.sweep)
+        travel = 1 if entity.sweep > 0 else -1
+        if at_start:
+            travel = -travel
+        start = entity.start if at_start else entity.end
+        tx, ty = -sin(theta)*travel, cos(theta)*travel
+    else:
+        raise ValueError('Teğet yay bir çizginin veya yayın ucundan başlar.')
+    dx, dy = end[0]-start[0], end[1]-start[1]
+    across = -ty*dx+tx*dy                          # d·n, n = t turned 90° to the left
+    if abs(across) <= EPS*max(1., hypot(dx, dy)):
+        raise ValueError('Bitiş noktası teğet doğrultusunda; yay için yandan bir nokta seçin.')
+    signed = (dx*dx+dy*dy)/(2*across)
+    center = start[0]-ty*signed, start[1]+tx*signed
+    initial = degrees(atan2(start[1]-center[1], start[0]-center[0])) % 360
+    final = degrees(atan2(end[1]-center[1], end[0]-center[0])) % 360
+    sweep = (final-initial) % 360 if signed > 0 else -((initial-final) % 360)
+    return Arc(start, end, center, abs(signed), initial, sweep)
 
 
 def line_construction(method, points, angle):

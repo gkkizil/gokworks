@@ -91,7 +91,7 @@ Geometri türleri: Ç = çizgi, Y = yay, D = daire.
 | Circle 2 points (`c2`), 3 points (`c3`), center–radius (`cr`), tan-tan-radius (`tr`) | Daire › Çap üzerinden 2 nokta (`2P`), Çevreden 3 nokta (`3P`), Merkez ve sabit yarıçap, Teğet-teğet-yarıçap (`TTR`) | Tamam | `C2`, `C3`, `CR` LibreCAD adlarıyla da çalışır. |
 | Diğer daire yöntemleri (`cc`, `td`, `tc`, `t3`) | — | Yok | |
 | Arc 3 points (`a3`), center (`a`) | Yay (`A`) › 3 nokta, Merkez-başlangıç-bitiş (iki yön) | Tamam | |
-| Tangent arc (`at`) | — | Yok | |
+| Tangent arc (`at`) | Yay › Teğet yay (uçtan devam) (`AT`) | Tamam | Çizgi veya yay ucundan teğet devam eder; bitiş noktası tıklanır. LibreCAD'deki yarıçap/açı ile bitirme yok. `test_sketch_transform`, `test_sketch_modify_ui` |
 | Ellipse (`ea`, `ef`, `e4`, `e3`, `ei`), spline (`sp`), freehand (`fh`) | — | Yok | Kesim için çokgenleştirme gerekir. |
 | Polyline (`pl` ve düzenleme komutları) | — | Yok | Kontur şimdilik uçları ortak çizgi ve yaylardan oluşur. |
 | Text (`tx`, `mt`) | Yazı › Yazı ekle (`TX`, `MT`), Ölçü veya yazıyı sil | Kısmi | Tek satır, yükseklik seçilir. Çok satır, yazı tipi ve açı yok. `test_sketch_annotation` |

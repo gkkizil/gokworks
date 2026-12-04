@@ -252,3 +252,17 @@ def test_move_rotate_moves_then_turns_about_the_target(window, qtbot):
     assert len(sketch.entities) == 4
     assert [*sketch.entities[0].start, *sketch.entities[0].end] == approx([100, 0, 100, 40])
     assert [*sketch.entities[1].end] == approx([60, 40])
+
+
+def test_tangent_arc_from_a_line_end(window, qtbot):
+    sketch = start(qtbot, window, (Line((0., 0.), (40., 0.)),))
+    send_command(qtbot, sketch, 'AT')
+    assert sketch.method == 'tangential'
+    click(qtbot, sketch, (38., 0.))
+    move(sketch.view, at(sketch.view, (60., 20.)))
+    assert not sketch.view.preview.path().isEmpty()
+    send_command(qtbot, sketch, '60,20')
+    curve = sketch.entities[-1]
+    assert isinstance(curve, Arc) and curve.start == (40., 0.) and curve.center == approx((40., 20.))
+    assert curve.radius == approx(20.) and curve.sweep == approx(90.)
+

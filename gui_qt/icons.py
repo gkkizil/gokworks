@@ -142,6 +142,10 @@ def _draft_method_icon(painter, name):
         if method=='through_points':
             painter.drawArc(6,10,36,34,0,180*16)
             markers((6,27),(24,10),(42,27))
+        elif method=='tangential':
+            painter.drawLine(4,40,24,40)
+            painter.drawArc(QRectF(8,8,32,32),270*16,180*16)
+            markers((24,40),(24,8))
         else:
             painter.drawArc(6,8,36,36,0,90*16)
             painter.drawPolyline([QPointF(24,8),QPointF(24,26),QPointF(42,26)])
