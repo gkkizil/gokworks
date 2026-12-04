@@ -1,7 +1,7 @@
 """Drafting commands for the existing exact line, arc and circle primitives."""
 
 from dataclasses import dataclass
-from math import atan2, cos, degrees, hypot, isfinite, radians, sin
+from math import acos, atan2, cos, degrees, hypot, isfinite, pi, radians, sin, tan
 
 from .sketch import EPS, Arc, Circle, Line, arc_through, distance, fillet, line_projection, on_curve, rectangle
 from .sketch_snap import intersections
@@ -14,6 +14,37 @@ class Method:
 
 
 METHODS = {
+    # LibreCAD 2.2.1 line tools: l, aline, lh, lv, bi, lt, or/lo.
+    'line': {
+        'chain': Method('İki nokta (zincir)', (
+            'Başlangıç noktasını belirtin.',
+            'Sonraki noktayı tıklayın, uzunluk girin veya C ile kapatın.',
+        )),
+        'angle': Method('Açılı', (
+            'Açıyı ayarlayın ve başlangıç noktasını belirtin.',
+            'Uzunluğu yazın veya bitişi tıklayın.',
+        )),
+        'horizontal': Method('Yatay', (
+            'Başlangıç noktasını belirtin.',
+            'Uzunluğu yazın veya bitişi tıklayın.',
+        )),
+        'vertical': Method('Dikey', (
+            'Başlangıç noktasını belirtin.',
+            'Uzunluğu yazın veya bitişi tıklayın.',
+        )),
+        'orthogonal': Method('Çizgiye dik', (
+            'Dik çizilecek çizgiyi seçin.',
+            'Dik çizginin başlayacağı noktayı belirtin.',
+        )),
+        'bisector': Method('Açıortay', (
+            'Uzunluğu ayarlayın. Birinci çizginin açı içindeki tarafını seçin.',
+            'İkinci çizginin açı içindeki tarafını seçin.',
+        )),
+        'tangent_point': Method('Noktadan daireye teğet', (
+            'Teğetin başlayacağı noktayı belirtin.',
+            'Yay veya daireyi teğetin değeceği taraftan tıklayın.',
+        )),
+    },
     'circle': {
         'center_point': Method('Merkez ve çevre', (
             'Dairenin merkezini belirtin.',
@@ -68,6 +99,21 @@ METHODS = {
             'Yüksekliği ve tarafı belirlemek için bir nokta seçin.',
         )),
     },
+    # LibreCAD 2.2.1 Polygon (Cen, Cor) pp, Polygon (Cen, Tan) pv, Polygon (Cor, Cor) p2.
+    'polygon': {
+        'center_corner': Method('Merkez ve köşe', (
+            'Kenar sayısını ayarlayın ve çokgenin merkezini belirtin.',
+            'Bir köşeyi belirtin.',
+        )),
+        'center_side': Method('Merkez ve kenar ortası', (
+            'Kenar sayısını ayarlayın ve çokgenin merkezini belirtin.',
+            'Bir kenarın ortasını belirtin.',
+        )),
+        'two_corners': Method('İki komşu köşe', (
+            'Kenar sayısını ayarlayın ve ilk köşeyi belirtin.',
+            'Saat yönünün tersindeki komşu köşeyi belirtin.',
+        )),
+    },
     'fillet': {
         'two_lines': Method('İki çizgi', (
             'Radyüsü ayarlayın. Birinci çizginin korunacak tarafını seçin.',
@@ -75,6 +121,107 @@ METHODS = {
         )),
         'shared_corner': Method('Ortak köşe', (
             'Radyüsü ayarlayın ve ortak köşeyi seçin.',
+        )),
+        'bevel': Method('Pah (iki çizgi)', (
+            'Pah uzunluklarını ayarlayın. Birinci çizginin korunacak tarafını seçin.',
+            'İkinci çizginin korunacak tarafını seçin.',
+        )),
+    },
+    # LibreCAD 2.2.1 Trim / Trim Two / Lengthen; Extend to a boundary is a GOKWORKS addition.
+    'trim': {
+        'single': Method('Sınıra göre kırp', (
+            'Sınır öğesini seçin.',
+            'Kırpılacak öğenin kalacak tarafını tıklayın. Esc sınırı bırakır.',
+        )),
+        'both': Method('İki öğeyi birbirine kırp', (
+            'Birinci öğenin kalacak tarafını tıklayın.',
+            'İkinci öğenin kalacak tarafını tıklayın.',
+        )),
+    },
+    'extend': {
+        'boundary': Method('Sınıra kadar uzat', (
+            'Sınır öğesini seçin.',
+            'Uzatılacak öğeyi değişecek ucuna yakın tıklayın. Esc sınırı bırakır.',
+        )),
+        'amount': Method('Mesafe kadar uzat / kısalt', (
+            'Mesafeyi yazın (eksi kısaltır) ve öğeyi değişecek ucuna yakın tıklayın.',
+        )),
+        'total': Method('Toplam uzunluğa getir', (
+            'Toplam uzunluğu yazın ve öğeyi değişecek ucuna yakın tıklayın.',
+        )),
+    },
+    # LibreCAD 2.2.1 Move/Copy, Rotate, Scale, Mirror and Stretch. The entities come from the
+    # selection made before the tool or are clicked first and confirmed with Enter.
+    'transform': {
+        'move': Method('Taşı / kopyala', (
+            'Taban noktasını belirtin.',
+            'Hedef noktayı belirtin veya @X,Y girin.',
+        )),
+        'rotate': Method('Döndür', (
+            'Döndürme merkezini belirtin.',
+            'Açıyı yazın (ör. 90 veya A 22,5) ya da referans noktasını belirtin.',
+            'Hedef yönü belirtin.',
+        )),
+        'scale': Method('Ölçekle', (
+            'Ölçek merkezini belirtin.',
+            'Çarpanı yazın (ör. 2 veya F 1,5) ya da referans noktasını belirtin.',
+            'Hedef noktayı belirtin.',
+        )),
+        'mirror': Method('Aynala', (
+            'Ayna ekseninin ilk noktasını belirtin.',
+            'Ayna ekseninin ikinci noktasını belirtin.',
+        )),
+        'stretch': Method('Gerdir', (
+            'Gerdirme penceresinin ilk köşesini belirtin.',
+            'Pencerenin karşı köşesini belirtin.',
+            'Taban noktasını belirtin.',
+            'Hedef noktayı belirtin veya @X,Y girin.',
+        )),
+    },
+    'offset': {
+        'side': Method('Mesafe ve taraf', (
+            'Mesafeyi yazın ve öğeyi ötelenecek tarafından tıklayın.',
+        )),
+        'through': Method('Noktadan geçen', (
+            'Ötelenecek öğeyi seçin.',
+            'Kopyanın geçeceği noktayı belirtin.',
+        )),
+    },
+    # LibreCAD 2.2.1 dimensions da / dh / dv / dr / dd and text tx / mt. They are not cut.
+    'dimension': {
+        'aligned': Method('Hizalı', (
+            'Ölçünün ilk noktasını belirtin.',
+            'İkinci noktayı belirtin.',
+            'Ölçü çizgisinin yerini belirtin.',
+        )),
+        'horizontal': Method('Yatay', (
+            'Ölçünün ilk noktasını belirtin.',
+            'İkinci noktayı belirtin.',
+            'Ölçü çizgisinin yerini belirtin.',
+        )),
+        'vertical': Method('Dikey', (
+            'Ölçünün ilk noktasını belirtin.',
+            'İkinci noktayı belirtin.',
+            'Ölçü çizgisinin yerini belirtin.',
+        )),
+        'radius': Method('Yarıçap', (
+            'Yay veya daireyi ölçünün duracağı yerden tıklayın.',
+        )),
+        'diameter': Method('Çap', (
+            'Yay veya daireyi ölçünün duracağı yerden tıklayın.',
+        )),
+    },
+    'text': {
+        'place': Method('Yazı ekle', (
+            'Yazıyı alana veya komut satırına yazın ve yerini tıklayın.',
+        )),
+        'erase': Method('Ölçü veya yazıyı sil', (
+            'Silinecek ölçüyü veya yazıyı tıklayın.',
+        )),
+    },
+    'divide': {
+        'point': Method('Noktadan böl', (
+            'Bölünecek çizgi veya yayı bölme noktasından tıklayın.',
         )),
     },
 }
@@ -145,8 +292,102 @@ def centered_arc(center, start, end, clockwise=False):
     return Arc(start,position(center,radius,b),center,radius,a,sweep)
 
 
-def construction(tool, method, points, size):
+def angled_line(start, point, angle):
+    """Line from ``start`` along ``angle`` (degrees) to the projection of ``point``."""
+    ux, uy = cos(radians(angle)), sin(radians(angle))
+    reach = (point[0]-start[0])*ux+(point[1]-start[1])*uy
+    if abs(reach) <= EPS:
+        raise ValueError('Bitişi çizginin yönünde seçin veya uzunluğu yazın.')
+    return Line(start, (start[0]+reach*ux, start[1]+reach*uy))
+
+
+def orthogonal_line(base, point):
+    """From ``point`` to its perpendicular foot on the (infinite) line ``base``."""
+    foot = line_projection(Line(base.start, base.end), point, clamp=False)
+    if foot is None:                                     # beyond the ends: use the support line
+        dx, dy = base.end[0]-base.start[0], base.end[1]-base.start[1]
+        t = ((point[0]-base.start[0])*dx+(point[1]-base.start[1])*dy)/(dx*dx+dy*dy)
+        foot = base.start[0]+t*dx, base.start[1]+t*dy
+    if distance(foot, point) <= EPS:
+        raise ValueError('Nokta çizginin üzerinde; dik çizgi için çizgi dışında bir nokta seçin.')
+    return Line(point, foot)
+
+
+def bisector_line(first, first_pick, second, second_pick, length):
+    from .sketch_transform import _kept_end, corner_of
+    if not length > 0:
+        raise ValueError('Açıortay uzunluğu sıfırdan büyük olmalı.')
+    corner = corner_of(first, second)
+    units = []
+    for line, pick in ((first, first_pick), (second, second_pick)):
+        far = _kept_end(line, pick, corner)
+        size = distance(corner, far)
+        if size <= EPS:
+            raise ValueError('Seçilen taraf köşeden farklı olmalı.')
+        units.append(((far[0]-corner[0])/size, (far[1]-corner[1])/size))
+    bx, by = units[0][0]+units[1][0], units[0][1]+units[1][1]
+    size = hypot(bx, by)
+    if size <= EPS:
+        raise ValueError('Seçilen taraflar zıt yönde; açıortay tanımsız.')
+    return Line(corner, (corner[0]+bx/size*length, corner[1]+by/size*length))
+
+
+def tangent_from_point(point, curve, pick):
+    """Tangent from ``point`` to a circle or arc, touching on the side nearer ``pick``."""
+    cx, cy = curve.center
+    gap = distance(point, curve.center)
+    if gap <= curve.radius+EPS:
+        raise ValueError('Nokta dairenin dışında olmalı.')
+    base = atan2(point[1]-cy, point[0]-cx)
+    spread = acos(curve.radius/gap)
+    touches = [(cx+curve.radius*cos(base+sign*spread), cy+curve.radius*sin(base+sign*spread)) for sign in (1, -1)]
+    touch = min(touches, key=lambda candidate: distance(candidate, pick))
+    if not on_curve(curve, touch):
+        raise ValueError('Teğet noktası yayın dışında kalıyor; yayın diğer tarafını seçin.')
+    return Line(point, touch)
+
+
+def line_construction(method, points, angle):
+    if method == 'horizontal':
+        return [angled_line(*points, 0.)]
+    if method == 'vertical':
+        return [angled_line(*points, 90.)]
+    return [angled_line(*points, angle)]
+
+
+def polygon(method, points, sides):
+    """Regular polygon edges, counter-clockwise, as closed lines."""
+    if not isinstance(sides, int) or not 3 <= sides <= 360:
+        raise ValueError('Kenar sayısı 3 ile 360 arasında olmalı.')
+    first, second = points
+    span = distance(first, second)
+    if span <= EPS:
+        raise ValueError('Çokgen için iki farklı nokta seçin.')
+    step = 2*pi/sides
+    if method == 'two_corners':
+        apothem = span/2/tan(step/2)
+        middle = (first[0]+second[0])/2, (first[1]+second[1])/2
+        center = (middle[0]-(second[1]-first[1])/span*apothem, middle[1]+(second[0]-first[0])/span*apothem)
+        radius = distance(center, first)
+        start = atan2(first[1]-center[1], first[0]-center[0])
+    else:
+        center = first
+        start = atan2(second[1]-center[1], second[0]-center[0])
+        radius = span
+        if method == 'center_side':
+            radius = span/cos(step/2)
+            start -= step/2
+    corners = [(center[0]+radius*cos(start+k*step), center[1]+radius*sin(start+k*step)) for k in range(sides)]
+    if method == 'two_corners':
+        corners[0], corners[1] = first, second
+    corners.append(corners[0])
+    return [Line(a, b) for a, b in zip(corners, corners[1:])]
+
+
+def construction(tool, method, points, size, sides=6):
     """Build the same exact geometry for a cursor preview or a confirmed point."""
+    if tool=='polygon':
+        return polygon(method, points, sides)
     if tool=='circle':
         first = points[0]
         if method=='fixed_radius':

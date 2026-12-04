@@ -110,7 +110,7 @@ def test_tool_menu_arc_entry_and_xy_rulers_follow_the_view(window,qtbot):
     sketch = drawing(window,qtbot)
     view = sketch.view
     circle = sketch.tool_buttons['circle']
-    assert set(sketch.method_actions)=={'circle','arc','rectangle','fillet'}
+    assert set(sketch.method_actions)=={'circle','arc','rectangle','fillet','trim','extend','transform','offset','polygon','dimension','text','line'}
     for actions in sketch.method_actions.values():
         assert sum(action.isChecked() for action in actions.values())==1
         icons = [action.icon().pixmap(20,20).toImage() for action in actions.values()]
@@ -135,7 +135,7 @@ def test_tool_menu_arc_entry_and_xy_rulers_follow_the_view(window,qtbot):
     send_command(qtbot,sketch,'0,0')
     send_command(qtbot,sketch,'20,0')
     assert sketch.entities[-1]==Circle((10.,0.),10.)
-    send_command(qtbot,sketch,'3P')
+    send_command(qtbot,sketch,'C3')
     for text in ('40,10','50,20','60,10'):
         send_command(qtbot,sketch,text)
     assert sketch.entities[-1]==Circle((50.,10.),10.)
@@ -154,6 +154,10 @@ def test_tool_menu_arc_entry_and_xy_rulers_follow_the_view(window,qtbot):
     assert previous!=view.ruler_x.grab().toImage()
     move(view,at(view,(22.,30.)))
     assert view.readout is not None
+    # Offscreen, the closed method menu leaves no active window or focus widget for shortcuts.
+    window.activateWindow()
+    view.setFocus()
+    qtbot.waitUntil(lambda:QApplication.focusWidget() is view)
     qtbot.keyClick(view,Qt.Key_F12)
     assert view.readout is None and view.ruler_x.isVisible()
     qtbot.keyClick(view,Qt.Key_F12)

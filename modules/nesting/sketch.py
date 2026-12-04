@@ -219,7 +219,8 @@ def fillet(entities, corner, radius):
     return result
 
 
-def sketch_document(entities):
+def sketch_document(entities, annotations=()):
+    """Cutting geometry on layer 0; dimensions and text (if any) on their own layers."""
     if not entities:
         raise ValueError('Önce bir çizim öğesi oluşturun.')
     document = ezdxf.new('R2018'); document.units = ezdxf.units.MM
@@ -236,11 +237,14 @@ def sketch_document(entities):
             if entity.sweep<0.:
                 initial,final = final,initial
             space.add_arc(entity.center,entity.radius,initial,final)
+    if annotations:
+        from .sketch_annotation import write_annotations
+        write_annotations(space,annotations)
     return document
 
 
-def save_sketch_dxf(entities, path, *, overwrite=False):
-    return atomic_write(path,sketch_document(entities).saveas,overwrite=overwrite)
+def save_sketch_dxf(entities, path, *, overwrite=False, annotations=()):
+    return atomic_write(path,sketch_document(entities,annotations).saveas,overwrite=overwrite)
 
 
 def drawn_part(entities, code, material, thickness, quantity):
