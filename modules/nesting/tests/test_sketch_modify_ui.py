@@ -1,0 +1,168 @@
+"""Dönüştür, Ötele, Böl, Pah, Yön çevir and Sil in the drawing tab: mouse and command line, Esc, undo."""
+
+import pytest
+from PySide6.QtCore import Qt
+
+from modules.nesting.sketch import Arc, Circle, Line
+from .test_nesting_gui import window  # noqa: F401
+from .test_sketch_drafting import at, move, send_command
+from .test_sketch_trim_ui import click, ends, start
+
+approx = pytest.approx
+SQUARE = (Line((0., 0.), (40., 0.)), Line((40., 0.), (40., 40.)), Line((40., 40.), (0., 40.)), Line((0., 40.), (0., 0.)))
+
+
+def test_move_uses_the_selection_made_before_the_tool_and_copies(window, qtbot):
+    sketch = start(qtbot, window, SQUARE)
+    sketch.selection.select(range(4))
+    send_command(qtbot, sketch, 'MV')
+    assert sketch.modify_ready and sketch.modify_indices == {0, 1, 2, 3}
+    assert sketch.copies.isVisibleTo(sketch) and sketch.keep_original.isVisibleTo(sketch)
+    assert not sketch.radius.isVisibleTo(sketch)
+    send_command(qtbot, sketch, '0,0')
+    move(sketch.view, at(sketch.view, (25., 5.)))
+    assert not sketch.view.preview.path().isEmpty() and sketch.view.readout[1][1].startswith('Δ')
+    send_command(qtbot, sketch, '@100,0')
+    assert ends(sketch.entities[0]) == [100, 0, 140, 0] and len(sketch.entities) == 4
+    assert sketch.entities[0].end == sketch.entities[1].start          # contour stays closed
+    assert not sketch.modify_ready and sketch.active_tool == 'transform'
+    sketch.undo()
+    assert sketch.entities == list(SQUARE)
+
+    # Same result by clicking the entities and pressing Enter on the canvas, with copies kept.
+    send_command(qtbot, sketch, 'TAŞI')
+    for point in ((20., 0.), (40., 20.), (20., 40.), (0., 20.)):
+        click(qtbot, sketch, point)
+    assert sketch.modify_indices == {0, 1, 2, 3} and sketch.note.text().startswith('4 öğe seçili')
+    click(qtbot, sketch, (0., 20.))                                         # a second click removes it
+    assert sketch.modify_indices == {0, 1, 2}
+    click(qtbot, sketch, (0., 20.))
+    sketch.view.setFocus()
+    qtbot.keyClick(sketch.view, Qt.Key_Return)
+    assert sketch.modify_ready
+    sketch.keep_original.setChecked(True)
+    send_command(qtbot, sketch, 'N 2')
+    assert sketch.copies.value() == 2
+    send_command(qtbot, sketch, '0,0')
+    send_command(qtbot, sketch, '100,0')
+    assert sketch.entities[:4] == list(SQUARE) and len(sketch.entities) == 12
+    assert ends(sketch.entities[4]) == [100, 0, 140, 0] and ends(sketch.entities[8]) == [200, 0, 240, 0]
+
+
+def test_rotate_and_scale_take_a_typed_value_or_reference_points(window, qtbot):
+    sketch = start(qtbot, window, (Line((10., 0.), (30., 0.)),))
+    send_command(qtbot, sketch, 'RO')
+    click(qtbot, sketch, (20., 0.))
+    send_command(qtbot, sketch, '')                                          # Enter in the command line
+    send_command(qtbot, sketch, '0,0')
+    send_command(qtbot, sketch, '90')
+    assert sketch.entities[0].start == approx((0., 10.)) and sketch.entities[0].end == approx((0., 30.))
+    sketch.undo()
+    send_command(qtbot, sketch, 'DÖNDÜR')
+    click(qtbot, sketch, (20., 0.))
+    send_command(qtbot, sketch, '')
+    for text in ('0,0', '10,0', '0,5'):                                      # reference then target direction
+        send_command(qtbot, sketch, text)
+    assert sketch.entities[0].start == approx((0., 10.))
+    sketch.undo()
+    sketch.selection.select([0])
+    sketch.tool_buttons['select'].setChecked(True)
+    sketch.selection.select([0])
+    send_command(qtbot, sketch, 'SZ')
+    send_command(qtbot, sketch, '0,0')
+    send_command(qtbot, sketch, 'F 1,5')                                     # decimal comma factor
+    assert ends(sketch.entities[0]) == [15, 0, 45, 0]
+
+
+def test_mirror_keeps_the_original_and_flips_arcs(window, qtbot):
+    arc = Arc((10., 0.), (0., 10.), (0., 0.), 10., 0., 90.)
+    sketch = start(qtbot, window, (arc,))
+    send_command(qtbot, sketch, 'MI')
+    assert sketch.keep_original.isVisibleTo(sketch) and not sketch.copies.isVisibleTo(sketch)
+    click(qtbot, sketch, arc.start)
+    send_command(qtbot, sketch, '')
+    sketch.keep_original.setChecked(True)
+    send_command(qtbot, sketch, '0,0')
+    send_command(qtbot, sketch, '0,1')
+    assert sketch.entities[0] == arc
+    flipped = sketch.entities[1]
+    assert flipped.sweep == -90. and flipped.start == approx((-10., 0.)) and flipped.end == approx((0., 10.))
+
+
+def test_stretch_moves_only_the_end_points_in_the_window(window, qtbot):
+    sketch = start(qtbot, window, SQUARE)
+    send_command(qtbot, sketch, 'SS')
+    assert not sketch.gathering()
+    for text in ('30,-5', '50,45', '40,0', '@15,0'):
+        send_command(qtbot, sketch, text)
+    assert ends(sketch.entities[0]) == [0, 0, 55, 0] and ends(sketch.entities[1]) == [55, 0, 55, 40]
+    assert sketch.entities[3] == SQUARE[3]
+
+
+def test_offset_side_through_and_esc(window, qtbot):
+    sketch = start(qtbot, window, (Line((0., 0.), (50., 0.)), Circle((100., 0.), 10.)))
+    send_command(qtbot, sketch, 'MO')
+    assert sketch.offset_distance.isVisibleTo(sketch) and sketch.copies.isVisibleTo(sketch)
+    send_command(qtbot, sketch, '3')
+    send_command(qtbot, sketch, 'N 2')
+    click(qtbot, sketch, (25., 1.))
+    assert ends(sketch.entities[2]) == [0, 3, 50, 3] and ends(sketch.entities[3]) == [0, 6, 50, 6]
+    click(qtbot, sketch, (100., 9.))                                         # inside the circle: smaller
+    assert sketch.entities[4] == Circle((100., 0.), 7.) and sketch.entities[5] == Circle((100., 0.), 4.)
+    sketch.method_actions['offset']['through'].trigger()
+    sketch.copies.setValue(1)
+    click(qtbot, sketch, (10., 0.))
+    move(sketch.view, at(sketch.view, (10., -8.)))
+    assert sketch.view.readout[1][1].startswith('Öteleme 8')
+    qtbot.keyClick(sketch.view, Qt.Key_Escape)
+    assert sketch.first_target is None and sketch.active_tool == 'offset'
+    click(qtbot, sketch, (10., 0.))
+    send_command(qtbot, sketch, '0;-8')
+    assert ends(sketch.entities[-1]) == [0, -8, 50, -8]
+
+
+def test_bevel_divide_revert_and_delete(window, qtbot):
+    sketch = start(qtbot, window, (Line((0., 0.), (40., 0.)), Line((0., 0.), (0., 30.))))
+    send_command(qtbot, sketch, 'CH')
+    assert sketch.bevel_first.isVisibleTo(sketch) and not sketch.radius.isVisibleTo(sketch)
+    send_command(qtbot, sketch, '4 6')
+    assert (sketch.bevel_first.value(), sketch.bevel_second.value()) == (4., 6.)
+    click(qtbot, sketch, (30., 0.))
+    click(qtbot, sketch, (0., 20.))
+    assert ends(sketch.entities[0]) == [4, 0, 40, 0] and ends(sketch.entities[2]) == [4, 0, 0, 6]
+
+    send_command(qtbot, sketch, 'DI')
+    click(qtbot, sketch, (20., 0.))
+    assert len(sketch.entities) == 4 and sketch.entities[0].end == approx((20., 0.), abs=.5)
+    sketch.undo()
+    assert len(sketch.entities) == 3
+
+    send_command(qtbot, sketch, 'SEÇ')
+    sketch.selection.select([0])
+    send_command(qtbot, sketch, 'MD')
+    assert ends(sketch.entities[0]) == [40, 0, 4, 0]
+    send_command(qtbot, sketch, 'ER')
+    assert len(sketch.entities) == 2
+    sketch.selection.select([])
+    sketch.command_input.setText('ER')
+    qtbot.keyClick(sketch.command_input, Qt.Key_Return)
+    assert 'Seç aracıyla' in sketch.note.text()
+
+
+def test_escape_steps_back_through_points_then_entities_then_the_tool(window, qtbot):
+    sketch = start(qtbot, window, SQUARE)
+    send_command(qtbot, sketch, 'MV')
+    click(qtbot, sketch, (20., 0.))
+    send_command(qtbot, sketch, '')
+    send_command(qtbot, sketch, '0,0')
+    assert sketch.pending
+    for expected in ('points', 'entities', 'tool'):
+        sketch.view.setFocus()
+        qtbot.keyClick(sketch.view, Qt.Key_Escape)
+        if expected == 'points':
+            assert not sketch.pending and sketch.modify_indices == {0}
+        elif expected == 'entities':
+            assert not sketch.modify_indices and sketch.active_tool == 'transform'
+        else:
+            assert sketch.active_tool == 'select'
+    assert sketch.entities == list(SQUARE)

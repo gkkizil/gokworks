@@ -76,6 +76,10 @@ METHODS = {
         'shared_corner': Method('Ortak köşe', (
             'Radyüsü ayarlayın ve ortak köşeyi seçin.',
         )),
+        'bevel': Method('Pah (iki çizgi)', (
+            'Pah uzunluklarını ayarlayın. Birinci çizginin korunacak tarafını seçin.',
+            'İkinci çizginin korunacak tarafını seçin.',
+        )),
     },
     # LibreCAD 2.2.1 Trim / Trim Two / Lengthen; Extend to a boundary is a GOKWORKS addition.
     'trim': {
@@ -98,6 +102,48 @@ METHODS = {
         )),
         'total': Method('Toplam uzunluğa getir', (
             'Toplam uzunluğu yazın ve öğeyi değişecek ucuna yakın tıklayın.',
+        )),
+    },
+    # LibreCAD 2.2.1 Move/Copy, Rotate, Scale, Mirror and Stretch. The entities come from the
+    # selection made before the tool or are clicked first and confirmed with Enter.
+    'transform': {
+        'move': Method('Taşı / kopyala', (
+            'Taban noktasını belirtin.',
+            'Hedef noktayı belirtin veya @X,Y girin.',
+        )),
+        'rotate': Method('Döndür', (
+            'Döndürme merkezini belirtin.',
+            'Açıyı yazın (ör. 90 veya A 22,5) ya da referans noktasını belirtin.',
+            'Hedef yönü belirtin.',
+        )),
+        'scale': Method('Ölçekle', (
+            'Ölçek merkezini belirtin.',
+            'Çarpanı yazın (ör. 2 veya F 1,5) ya da referans noktasını belirtin.',
+            'Hedef noktayı belirtin.',
+        )),
+        'mirror': Method('Aynala', (
+            'Ayna ekseninin ilk noktasını belirtin.',
+            'Ayna ekseninin ikinci noktasını belirtin.',
+        )),
+        'stretch': Method('Gerdir', (
+            'Gerdirme penceresinin ilk köşesini belirtin.',
+            'Pencerenin karşı köşesini belirtin.',
+            'Taban noktasını belirtin.',
+            'Hedef noktayı belirtin veya @X,Y girin.',
+        )),
+    },
+    'offset': {
+        'side': Method('Mesafe ve taraf', (
+            'Mesafeyi yazın ve öğeyi ötelenecek tarafından tıklayın.',
+        )),
+        'through': Method('Noktadan geçen', (
+            'Ötelenecek öğeyi seçin.',
+            'Kopyanın geçeceği noktayı belirtin.',
+        )),
+    },
+    'divide': {
+        'point': Method('Noktadan böl', (
+            'Bölünecek çizgi veya yayı bölme noktasından tıklayın.',
         )),
     },
 }

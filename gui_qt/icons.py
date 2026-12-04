@@ -28,6 +28,32 @@ def _dashed(painter, x1, y1, x2, y2):
     painter.restore()
 
 
+def _transform_icon(painter, method, markers):
+    if method=='move':
+        _dashed(painter,6,30,20,30); _dashed(painter,6,30,6,16)
+        painter.drawRect(22,8,18,18)
+        painter.drawLine(10,38,24,24)
+        painter.drawPolyline([QPointF(17,24),QPointF(24,24),QPointF(24,31)])
+    elif method=='rotate':
+        painter.drawLine(10,38,40,38)
+        painter.drawLine(10,38,31,17)
+        painter.drawArc(QRectF(-6,22,32,32),0,45*16)
+        markers((10,38))
+    elif method=='scale':
+        _dashed(painter,8,40,8,26); _dashed(painter,8,26,22,26); _dashed(painter,22,26,22,40)
+        painter.drawRect(8,8,32,32)
+        markers((8,40))
+    elif method=='mirror':
+        _dashed(painter,24,4,24,44)
+        painter.drawPolygon([QPointF(20,10),QPointF(20,36),QPointF(6,36)])
+        painter.drawPolygon([QPointF(28,10),QPointF(28,36),QPointF(42,36)])
+    else:
+        painter.drawPolyline([QPointF(6,36),QPointF(6,12),QPointF(20,12)])
+        painter.drawPolyline([QPointF(6,36),QPointF(42,36),QPointF(42,12),QPointF(32,12)])
+        _dashed(painter,20,12,32,12)
+        painter.drawPolyline([QPointF(35,8),QPointF(40,12),QPointF(35,16)])
+
+
 def _draft_method_icon(painter, name):
     tool,_,method = name.partition('_')
 
@@ -112,6 +138,18 @@ def _draft_method_icon(painter, name):
             for x,dx in ((6,1),(42,-1)):
                 painter.drawPolyline([QPointF(x+5*dx,6),QPointF(x,10),QPointF(x+5*dx,14)])
                 painter.drawLine(x,16,x,26)
+    elif tool=='transform':
+        _transform_icon(painter,method,markers)
+    elif tool=='offset':
+        painter.drawLine(6,34,42,14)
+        _dashed(painter,6,24,30,11)
+        if method=='side':
+            painter.drawPolyline([QPointF(24,31),QPointF(20,24),QPointF(28,22)])
+        else:
+            markers((36,9))
+    elif tool=='fillet' and method=='bevel':
+        painter.drawPolyline([QPointF(9,7),QPointF(9,26),QPointF(20,37),QPointF(42,37)])
+        markers((9,12),(36,37))
     else:
         path = QPainterPath(QPointF(9,7))
         path.lineTo(9,23)
@@ -281,6 +319,24 @@ def icon(name, color=ICON_NEUTRAL):
         painter.drawLine(6,24,22,24)
         _dashed(painter,22,24,38,24)
         painter.drawPolyline([QPointF(32,19),QPointF(38,24),QPointF(32,29)])
+    elif name == 'sketch_transform':
+        _dashed(painter,6,20,22,20); _dashed(painter,6,20,6,40); _dashed(painter,6,40,22,40); _dashed(painter,22,20,22,40)
+        painter.drawRect(26,8,16,16)
+        painter.drawLine(14,30,32,16)
+        painter.drawPolyline([QPointF(25,16),QPointF(32,16),QPointF(32,23)])
+    elif name == 'sketch_offset':
+        painter.drawArc(QRectF(8,8,40,40),90*16,90*16)
+        _dashed(painter,6,42,6,28)
+        painter.drawArc(QRectF(18,18,22,22),90*16,90*16)
+        painter.drawLine(28,18,42,18)
+        painter.drawLine(28,8,42,8)
+    elif name == 'sketch_divide':
+        painter.drawLine(6,30,20,30)
+        painter.drawLine(28,30,42,30)
+        painter.drawLine(24,10,24,22)
+        painter.drawPolyline([QPointF(20,18),QPointF(24,22),QPointF(28,18)])
+        for x in (6,42):
+            painter.drawRect(x-2,28,4,4)
     elif name.startswith('sketch_method_'):
         _draft_method_icon(painter,name.removeprefix('sketch_method_'))
     elif name == 'sketch_close':

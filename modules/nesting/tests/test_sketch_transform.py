@@ -1,0 +1,103 @@
+"""Move/copy, rotate, scale, mirror, offset, bevel, divide and stretch without Qt (LibreCAD 2.2.1 options)."""
+import pytest
+
+from modules.nesting.sketch import Circle, Line, arc_through
+from modules.nesting.sketch_transform import (arc_between, bevel, divide, mirror_copy, move_copy, offset,
+                                              rotate_copy, same_shape, scale_copy, stretch)
+
+approx = pytest.approx
+
+
+def pts(entity):
+    return approx([*entity.start, *entity.end], abs=1e-9)
+
+
+SQUARE = [Line((0, 0), (10, 0)), Line((10, 0), (10, 10)), Line((10, 10), (0, 10)), Line((0, 10), (0, 0))]
+
+
+def test_move_replaces_in_place_and_copies_step_by_the_offset():
+    moved, made = move_copy(SQUARE, [0, 1, 2, 3], (5, 0))
+    assert made == [0, 1, 2, 3] and pts(moved[0]) == [5, 0, 15, 0] and len(moved) == 4
+    assert moved[0].end == moved[1].start                       # contour stays closed
+    copied, made = move_copy([Circle((0, 0), 2)], [0], (10, 0), number=3, keep=True)
+    assert [c.center for c in copied] == [(0, 0), (10, 0), (20, 0), (30, 0)] and made == [1, 2, 3]
+    replaced, made = move_copy([Circle((0, 0), 2)], [0], (10, 0), number=2)
+    assert [c.center for c in replaced] == [(10, 0), (20, 0)] and made == [0, 1]
+    with pytest.raises(ValueError, match='seçin'):
+        move_copy(SQUARE, [], (1, 0))
+    with pytest.raises(ValueError, match='Kopya'):
+        move_copy(SQUARE, [0], (1, 0), number=0)
+    with pytest.raises(ValueError, match='hedef'):
+        move_copy(SQUARE, [0], (0, 0))
+
+
+def test_rotate_scale_and_mirror_keep_arcs_exact():
+    arc = arc_through((5, 0), (0, 5), (-5, 0))                  # upper half, CCW
+    turned, _ = rotate_copy([arc], [0], (0, 0), 90)
+    assert turned[0].start == approx((0, 5)) and turned[0].end == approx((0, -5)) and turned[0].sweep == 180
+    polar, made = rotate_copy([Line((10, 0), (12, 0))], [0], (0, 0), 90, number=3, keep=True)
+    assert [line.start for line in polar] == [(10, 0), approx((0, 10)), approx((-10, 0)), approx((0, -10))]
+    bigger, _ = scale_copy([arc, Circle((10, 0), 1)], [0, 1], (0, 0), 2)
+    assert bigger[0].radius == 10 and bigger[0].start == approx((10, 0)) and bigger[1] == Circle((20, 0), 2)
+    with pytest.raises(ValueError, match='Ölçek'):
+        scale_copy([arc], [0], (0, 0), -1)
+    flipped, _ = mirror_copy([arc], [0], (0, 0), (1, 0))       # x axis: lower half, clockwise
+    assert flipped[0].sweep == -180 and flipped[0].start == approx((5, 0)) and flipped[0].end == approx((-5, 0))
+    assert flipped[0].center == approx((0, 0)) and min(y for y in (flipped[0].start[1], -5)) == -5
+    kept, made = mirror_copy(SQUARE, [1], (20, 0), (20, 1), keep=True)
+    assert len(kept) == 5 and made == [4] and pts(kept[4]) == [30, 0, 30, 10]
+
+
+def test_offset_follows_the_clicked_side_and_copy_count():
+    lines, made = offset([Line((0, 0), (10, 0))], 0, 2, (5, 7), number=2)
+    assert made == [1, 2] and pts(lines[1]) == [0, 2, 10, 2] and pts(lines[2]) == [0, 4, 10, 4]
+    below, _ = offset([Line((0, 0), (10, 0))], 0, 2, (5, -1))
+    assert pts(below[1]) == [0, -2, 10, -2]
+    rings, _ = offset([Circle((0, 0), 10)], 0, 3, (1, 0), number=2)
+    assert [ring.radius for ring in rings[1:]] == [7, 4]
+    arc = arc_through((5, 0), (0, 5), (-5, 0))
+    outer, _ = offset([arc], 0, 1, (0, 9))
+    assert outer[1].radius == 6 and outer[1].sweep == arc.sweep and outer[1].start == approx((6, 0))
+    with pytest.raises(ValueError, match='en fazla'):
+        offset([Circle((0, 0), 10)], 0, 6, (1, 0), number=2)
+    with pytest.raises(ValueError, match='tarafı'):
+        offset([Line((0, 0), (10, 0))], 0, 1, (20, 0))
+
+
+def test_bevel_with_two_lengths_trim_and_no_trim():
+    corner = [Line((0, 0), (20, 0)), Line((0, 0), (0, 30))]
+    cut = bevel(corner, 0, (15, 0), 1, (0, 25), 4, 6)
+    assert pts(cut[0]) == [4, 0, 20, 0] and pts(cut[1]) == [0, 6, 0, 30] and pts(cut[2]) == [4, 0, 0, 6]
+    kept = bevel(corner, 0, (15, 0), 1, (0, 25), 4, 6, trim=False)
+    assert kept[:2] == corner and pts(kept[2]) == [4, 0, 0, 6]
+    crossing = [Line((-10, 0), (10, 0)), Line((0, -10), (0, 10))]  # picks choose the quadrant
+    cut = bevel(crossing, 0, (-8, 0), 1, (0, 8), 2, 2)
+    assert pts(cut[0]) == [-10, 0, -2, 0] and pts(cut[1]) == [0, 2, 0, 10]
+    with pytest.raises(ValueError, match='sığmıyor'):
+        bevel(corner, 0, (15, 0), 1, (0, 25), 25, 2)
+    with pytest.raises(ValueError, match='Paralel'):
+        bevel([Line((0, 0), (1, 0)), Line((0, 1), (1, 1))], 0, (0, 0), 1, (0, 1), 1, 1)
+
+
+def test_divide_lines_and_arcs_and_refuse_circles_and_ends():
+    parts = divide(SQUARE, 0, (4, 0.3))
+    assert len(parts) == 5 and pts(parts[0]) == [0, 0, 4, 0] and pts(parts[1]) == [4, 0, 10, 0]
+    arc = arc_through((5, 0), (0, 5), (-5, 0))
+    first, second = divide([arc], 0, (0, 9))
+    assert first.sweep == approx(90) and second.sweep == approx(90) and first.end == approx(second.start)
+    with pytest.raises(ValueError, match='Daire'):
+        divide([Circle((0, 0), 1)], 0, (1, 0))
+    with pytest.raises(ValueError, match='uçları arasında'):
+        divide(SQUARE, 0, (0, 0))
+
+
+def test_stretch_moves_end_points_inside_the_window():
+    wider = stretch(SQUARE, (8, -1), (12, 11), (5, 0))
+    assert pts(wider[0]) == [0, 0, 15, 0] and pts(wider[1]) == [15, 0, 15, 10] and pts(wider[2]) == [15, 10, 0, 10]
+    assert wider[3] == SQUARE[3]
+    arc = arc_through((5, 0), (0, 5), (-5, 0))
+    pulled = stretch([arc], (4, -1), (6, 1), (2, 0))[0]
+    assert pulled.start == approx((7, 0)) and pulled.end == approx((-5, 0)) and pulled.sweep == approx(180)
+    assert same_shape(arc_between((5, 0), (-5, 0), 180), arc)
+    with pytest.raises(ValueError, match='uç yok'):
+        stretch(SQUARE, (50, 50), (60, 60), (1, 0))
