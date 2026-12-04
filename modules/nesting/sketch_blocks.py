@@ -173,6 +173,11 @@ class Pen:
 LINETYPES = (('CONTINUOUS', 'Sürekli'), ('DASHED', 'Kesikli'), ('CENTER', 'Eksen'), ('DOT', 'Noktalı'))
 
 
+def _unlinked(pen):
+    """An edited or copied entity of an insert is no longer part of it (LibreCAD edits inserts as a whole)."""
+    return pen if pen.insert is None else Pen(pen.layer, pen.color, pen.linetype, pen.width)
+
+
 def inherit_pens(old, old_pens, new, current, sources=()):
     """Pens for ``new`` entities after an edit of ``old`` (the geometry functions do not carry attributes).
 
@@ -193,15 +198,15 @@ def inherit_pens(old, old_pens, new, current, sources=()):
     changed = []
     for i, entity in enumerate(new):
         if pens[i] is None and i in unused and type(old[i]) is type(entity):
-            pens[i] = old_pens[i]; changed.append(i)
+            pens[i] = _unlinked(old_pens[i]); changed.append(i)
     donors = unused | set(changed)                         # old entities that did not stay as they were
     rest = [i for i, pen in enumerate(pens) if pen is None]
     sources = [k for k in sources if k < len(old_pens)]
     for n, i in enumerate(rest):
         if sources:
-            pens[i] = old_pens[sources[n % len(sources)]]
+            pens[i] = _unlinked(old_pens[sources[n % len(sources)]])
         elif len(donors) == 1:
-            pens[i] = old_pens[next(iter(donors))]
+            pens[i] = _unlinked(old_pens[next(iter(donors))])
         else:
             pens[i] = current
     return pens
@@ -260,3 +265,47 @@ def with_pen(pens, indices, **changes):
 def renamed_pens(pens, old, new):
     from dataclasses import replace
     return [replace(pen, layer=new) if pen.layer == old else pen for pen in pens]
+
+
+# --- Referenced inserts (LibreCAD block edit / explode) ------------------------------------------------
+
+@dataclass(frozen=True)
+class Insertion:
+    """How one insert of a block was placed; its entities carry ``Pen.insert`` = the insert's id."""
+    block: str
+    point: Point
+    angle: float = 0.
+    factor: float = 1.
+    columns: int = 1
+    rows: int = 1
+    spacing: tuple = (1., 1.)
+
+    def entities(self, block):
+        return insert_block(block, self.point, self.angle, self.factor, columns=self.columns, rows=self.rows,
+                            spacing=self.spacing)
+
+
+def regenerate_inserts(entities, pens, inserts, block):
+    """LibreCAD block edit: every insert of ``block`` is drawn again from its new definition.
+
+    Returns (entities, pens, number of inserts redrawn). Each redrawn insert keeps the layer and pen of
+    its first entity; entities no longer linked to an insert (exploded, edited) stay as they are.
+    """
+    members = {}
+    for i, pen in enumerate(pens):
+        if pen.insert is not None and pen.insert in inserts and inserts[pen.insert].block == block.name:
+            members.setdefault(pen.insert, []).append(i)
+    removed = {i for indices in members.values() for i in indices}
+    result = [entity for i, entity in enumerate(entities) if i not in removed]
+    result_pens = [pen for i, pen in enumerate(pens) if i not in removed]
+    for insert, indices in members.items():
+        placed = inserts[insert].entities(block)
+        result += placed
+        result_pens += [pens[indices[0]]]*len(placed)
+    return result, result_pens, len(members)
+
+
+def exploded(pens, indices):
+    """LibreCAD Explode: the chosen entities lose their insert link (they no longer follow block edits)."""
+    from dataclasses import replace
+    return [replace(pen, insert=None) if i in indices and pen.insert is not None else pen for i, pen in enumerate(pens)]

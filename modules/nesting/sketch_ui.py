@@ -20,7 +20,7 @@ from gui_qt.icons import icon
 from gui_qt.theme import COLORS
 from shared.numbers import parse
 from .sketch import Arc, Circle, Curve, Line, distance, distance_to_entity, drawn_part, fillet, save_sketch_dxf
-from .sketch_blocks import ACI_COLORS, LAYERS, LINETYPES, LINEWEIGHTS, Pen, with_pen, checked_layer_name, color_named, color_title, inherit_pens, renamed_pens, insert_block, layer_named, layer_of, locked_change, make_block, remove_block, rename_block
+from .sketch_blocks import Insertion, exploded, regenerate_inserts, ACI_COLORS, LAYERS, LINETYPES, LINEWEIGHTS, Pen, with_pen, checked_layer_name, color_named, color_title, inherit_pens, renamed_pens, insert_block, layer_named, layer_of, locked_change, make_block, remove_block, rename_block
 from .sketch_polyline import delete_between, delete_node, join, offset_chain, trim_segments
 from .sketch_construction import METHODS, bisector_lines, circle_with_radius, line_construction, orthogonal_line, relative_line, tangent_arc, tangent_between, tangent_from_point,\
      circle_by_arc, construction, coordinate, ellipse_inscribed, fillet_pair, tangent_circle_through, position, scalar, tangent_circle
@@ -510,6 +510,7 @@ class SketchPage(QWidget):
         'pn':('line','polyline'),'plineapp':('line','polyline'),
         'bc':('block','create'),'blockcreate':('block','create'),'blokoluştur':('block','create'),
         'ib':('block','insert'),'blockinsert':('block','insert'),'blokekle':('block','insert'),
+        'be':('block','edit'),'blockedit':('block','edit'),'blokdüzenle':('block','edit'),
         'di':('divide','point'),'div':('divide','point'),'cut':('divide','point'),'böl':('divide','point'),
     }
     SELECTION_COMMANDS = {'er':'delete','del':'delete','erase':'delete','sil':'delete',
@@ -518,7 +519,8 @@ class SketchPage(QWidget):
                           'sa':'all','tümü':'all','is':'invert','tersseç':'invert',
                           'tn':'none','ds':'none','seçimikaldır':'none','si':'crossing','kesişenseç':'crossing',
                           'mp':'properties','properties':'properties','özellik':'properties','ozellik':'properties',
-                          'ma':'attributes','attributes':'attributes','nitelik':'attributes'}
+                          'ma':'attributes','attributes':'attributes','nitelik':'attributes',
+                          'xp':'explode','explode':'explode','patlat':'explode'}
     TARGET_TOOLS = ('trim','extend','offset','divide')
     # Circle methods that pick entities, then points: (entities, points).
     CIRCLE_PICKS = {'tangent_two_points':(1,2),'tangent_two_point':(2,1),'tangent_three':(3,0),'by_arc':(1,0),
@@ -554,6 +556,7 @@ class SketchPage(QWidget):
         self.line_steps = 0
         self.circle_picks = []
         self.blocks = {}
+        self.inserts = {}                         # referenced inserts: id → Insertion (Pen.insert of its entities)
         self.block_source = ()
         self.hidden_layers = set()
         self.locked_layers = set()
@@ -1162,7 +1165,7 @@ class SketchPage(QWidget):
         if key=='polygon':
             return {'sides'}
         if key=='block':
-            return {'block'} if method=='create' else {'block','block_angle','block_factor','block_array'}
+            return {'block'} if method in ('create','edit') else {'block','block_angle','block_factor','block_array'}
         if key=='dimension':
             return {'height'}
         if key=='text':
@@ -1742,7 +1745,7 @@ class SketchPage(QWidget):
             return self.info_preview(point)
         if key=='block':
             block = self.blocks.get(self.block_name.currentText().strip())
-            if method=='create' or block is None:
+            if method in ('create','edit') or block is None:
                 return (),(),None
             return (self.placed_block(block,point),(),
                     f'{block.name} · {len(block.entities)} öğe')
@@ -2262,6 +2265,20 @@ class SketchPage(QWidget):
 
     def accept_block(self,point):
         name = self.block_name.currentText().strip()
+        if self.method=='edit':
+            if name not in self.blocks:
+                raise ValueError('Düzenlenecek bloğu listeden seçin.')
+            block = make_block(self.entities,self.block_source,point,name)
+            entities,pens,count = regenerate_inserts(self.entities,self.aligned_pens(),self.inserts,block)
+            before = self.entities
+            self.commit(entities,pens=pens)
+            if count and self.entities is before:
+                return                                     # refused: an insert is on a locked layer
+            self.blocks[name] = block
+            self.block_source = ()
+            self.tool_buttons['select'].click()
+            self.note.setText(f'"{name}" bloğu yeniden tanımlandı ({len(block.entities)} öğe); {count} ek güncellendi.')
+            return
         if self.method=='create':
             block = make_block(self.entities,self.block_source,point,name)
             self.blocks[block.name] = block
@@ -2275,7 +2292,13 @@ class SketchPage(QWidget):
             return
         if name not in self.blocks:
             raise ValueError('Önce bir blok oluşturun veya listeden seçin.')
-        self.finish_construction([*self.entities,*self.placed_block(self.blocks[name],point)])
+        insertion = Insertion(name,point,self.block_angle.value(),self.block_factor.value(),self.block_columns.value(),
+                              self.block_rows.value(),(self.block_column_gap.value(),self.block_row_gap.value()))
+        placed = insertion.entities(self.blocks[name])
+        number = max(self.inserts,default=0)+1
+        self.inserts[number] = insertion
+        pens = [*self.aligned_pens(),*[replace(self.current_pen,insert=number)]*len(placed)]
+        self.finish_construction([*self.entities,*placed],pens=pens)
 
     def placed_block(self,block,point):
         return insert_block(block,point,self.block_angle.value(),self.block_factor.value(),
@@ -2297,6 +2320,8 @@ class SketchPage(QWidget):
         if not new.strip():
             raise ValueError('Yeni blok adını yazın: BR <yeni ad>.')
         self.set_blocks(rename_block(self.blocks,old,new),new.strip())
+        self.inserts = {key:replace(value,block=new.strip()) if value.block==old else value
+                        for key,value in self.inserts.items()}
         self.note.setText(f'"{old}" bloğunun adı "{new.strip()}" oldu.')
 
     def ask_block_rename(self):
@@ -2312,6 +2337,7 @@ class SketchPage(QWidget):
         name = self.block_name.currentText().strip()
         try:
             self.set_blocks(remove_block(self.blocks,name))
+            self.inserts = {key:value for key,value in self.inserts.items() if value.block!=name}
         except ValueError as error:
             self.note.setText(str(error))
             return
@@ -2737,6 +2763,14 @@ class SketchPage(QWidget):
         if name=='attributes':
             self.edit_attributes(indices)
             return
+        if name=='explode':
+            pens = self.aligned_pens()
+            linked = [i for i in indices if pens[i].insert is not None]
+            if not linked:
+                raise ValueError('Seçimde blok eki yok; patlatılacak bir şey bulunmadı.')
+            self.commit(self.entities,indices,pens=exploded(pens,set(indices)))
+            self.note.setText(f'{len(linked)} öğe blok ekinden ayrıldı; artık blok düzenlemesini izlemez.')
+            return
         if name=='join':
             entities,made = join(self.entities,indices)
             self.commit(entities,made)
@@ -2834,7 +2868,7 @@ class SketchPage(QWidget):
             self.note.setText(f'{len(indices)} öğenin nitelikleri değiştirildi.')
         return True
 
-    def finish_construction(self,entities,annotations=None):
+    def finish_construction(self,entities,annotations=None,pens=None):
         self.pending.clear()
         self.circle_picks = []
         self.first_target = None
@@ -2846,7 +2880,7 @@ class SketchPage(QWidget):
         self.pointer = None
         self.view.set_readout(None)
         self.clear_snap()
-        self.commit(entities,annotations=annotations,sources=sources)
+        self.commit(entities,annotations=annotations,pens=pens,sources=sources)
 
     def close_contour(self):
         if self.line_steps>=2:

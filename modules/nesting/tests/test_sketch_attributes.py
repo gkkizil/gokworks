@@ -119,3 +119,33 @@ def test_properties_and_attributes_dialogs_change_layer_and_pen(window, qtbot, m
     assert sketch.aligned_pens()[0].color is None                          # "Değiştirme" left the colour alone
     dialog = make_attributes(2)
     assert dialog.pen_fields['color'].currentText() == 'Değiştirme'
+
+
+def test_block_edit_redraws_every_insert_and_explode_detaches(window, qtbot):
+    sketch = start(qtbot, window, [*rectangle((0, 0), (200, 100)), Circle((20, 20), 5)])
+    sketch.selection.select({4})
+    send_command(qtbot, sketch, 'bc')
+    sketch.block_name.setEditText('Delik')
+    send_command(qtbot, sketch, '20,20')
+    sketch.commit(sketch.entities[:4])                                   # only the inserts below remain
+    send_command(qtbot, sketch, 'ib')
+    send_command(qtbot, sketch, '50,50')
+    send_command(qtbot, sketch, '100,50')
+    assert sketch.entities[4:] == [Circle((50, 50), 5), Circle((100, 50), 5)]
+    assert [pen.insert for pen in sketch.aligned_pens()[4:]] == [1, 2]
+    sketch.tool_buttons['select'].click()
+    sketch.selection.select({5})
+    send_command(qtbot, sketch, 'xp')                                     # the second insert stops following
+    assert sketch.aligned_pens()[5].insert is None
+    sketch.commit([*sketch.entities, Circle((150, 50), 8)])               # new definition: R 8
+    sketch.selection.select({6})
+    send_command(qtbot, sketch, 'be')
+    assert sketch.active_tool == 'block' and sketch.method == 'edit'
+    sketch.block_name.setCurrentText('Delik')
+    send_command(qtbot, sketch, '150,50')
+    assert sketch.blocks['Delik'].entities == (Circle((0, 0), 8),)
+    circles = [entity for entity in sketch.entities if isinstance(entity, Circle)]
+    assert Circle((50, 50), 8) in circles and Circle((100, 50), 5) in circles     # exploded one unchanged
+    assert 'güncellendi' in sketch.note.text()
+    sketch.undo()
+    assert Circle((50, 50), 5) in sketch.entities

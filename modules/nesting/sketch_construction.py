@@ -372,6 +372,9 @@ METHODS = {
         'insert': Method('Blok ekle', (
             'Bloğu ve açıyı seçin; yerleştirme noktasını belirtin (Esc bitirir).',
         )),
+        'edit': Method('Blok düzenle', (
+            'Bloğu seçin; seçili öğeler ve taban noktası tanımı değiştirir, bütün ekleri güncellenir.',
+        )),
     },
     'divide': {
         'point': Method('Noktadan böl / düğüm ekle', (
