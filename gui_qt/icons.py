@@ -211,6 +211,11 @@ def _draft_method_icon(painter, name):
         elif method=='bisector':
             painter.drawLine(6,40,42,40); painter.drawLine(6,40,30,8)
             _dashed(painter,6,40,42,22)
+        elif method=='polyline':
+            painter.drawPolyline([QPointF(6,40),QPointF(6,18),QPointF(22,18)])
+            painter.drawArc(QRectF(14,18,16,16),90*16,-180*16)
+            painter.drawLine(22,34,42,34)
+            markers((6,40),(42,34))
         elif method=='tangent_circles':
             painter.drawEllipse(4,24,16,16); painter.drawEllipse(24,8,20,20)
             painter.drawLine(QPointF(9,24.5),QPointF(31,8.5))

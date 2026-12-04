@@ -93,7 +93,7 @@ Geometri türleri: Ç = çizgi, Y = yay, D = daire.
 | Arc 3 points (`a3`), center (`a`) | Yay (`A`) › 3 nokta, Merkez-başlangıç-bitiş (iki yön) | Tamam | |
 | Tangent arc (`at`) | Yay › Teğet yay (uçtan devam) (`AT`) | Tamam | Çizgi veya yay ucundan teğet devam eder; bitiş noktası tıklanır. LibreCAD'deki yarıçap/açı ile bitirme yok. `test_sketch_transform`, `test_sketch_modify_ui` |
 | Ellipse (`ea`, `ef`, `e4`, `e3`, `ei`), spline (`sp`), freehand (`fh`) | — | Yok | Kesim için çokgenleştirme gerekir. |
-| Polyline (`pl` ve düzenleme komutları) | — | Yok | Kontur şimdilik uçları ortak çizgi ve yaylardan oluşur. |
+| Polyline (`pl`) | Çizgi › Çoklu çizgi (`PL`), "Yay" kutusu | Kısmi | Çizgi ve teğet yay parçaları, `C` ile kapatma. Tek nesne değil: ayrı LINE/ARC olarak kaydedilir, Nesting uçları birleştirir. Polyline düzenleme komutları yok. `test_sketch_modify_ui` |
 | Text (`tx`, `mt`) | Yazı › Yazı ekle (`TX`, `MT`), Ölçü veya yazıyı sil | Kısmi | Tek satır, yükseklik seçilir. Çok satır, yazı tipi ve açı yok. `test_sketch_annotation` |
 | Dimensions aligned (`da`), horizontal (`dh`), vertical (`dv`), radius (`dr`), diameter (`dd`) | Ölçü (`DA`, `DH`, `DV`, `DR`, `DD`) | Tamam | Yazı yüksekliği seçilir, ondalık virgül. Ölçüler geometriye bağlı değil, geometri değişince güncellenmez. `test_sketch_annotation` |
 | Point (`po`) | Nokta (`PO`) | Tamam | DXF POINT, `GOKWORKS-NOKTA` katmanında; kesime girmez, Yazı › Sil ile silinir. Nokta stili (PDMODE) yok. `test_sketch_annotation` |

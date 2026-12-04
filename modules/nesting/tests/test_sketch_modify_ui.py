@@ -299,3 +299,30 @@ def test_rotate_two_from_the_command_line(window, qtbot):
     send_command(qtbot, sketch, '10,0')
     assert [*sketch.entities[0].start, *sketch.entities[0].end] == approx([0, 10, 10, 10])
 
+
+def test_polyline_mixes_lines_and_tangent_arcs_into_a_closed_slot(window, qtbot):
+    sketch = start(qtbot, window, ())
+    send_command(qtbot, sketch, 'PL')
+    assert sketch.method == 'polyline' and sketch.polyline_arc.isVisibleTo(sketch)
+    sketch.polyline_arc.setChecked(True)
+    send_command(qtbot, sketch, '0,0')
+    sketch.command_input.setText('10,10')                     # the first piece cannot be an arc
+    qtbot.keyClick(sketch.command_input, Qt.Key_Return)
+    assert 'İlk parça çizgi' in sketch.note.text() and not sketch.entities
+    sketch.command_input.clear()
+    sketch.polyline_arc.setChecked(False)
+    send_command(qtbot, sketch, '40,0')
+    sketch.polyline_arc.setChecked(True)
+    send_command(qtbot, sketch, '40,20')                       # half circle R10 to the left
+    sketch.polyline_arc.setChecked(False)
+    send_command(qtbot, sketch, '0,20')
+    sketch.polyline_arc.setChecked(True)
+    send_command(qtbot, sketch, '0,0')                         # back to the start closes the slot
+    bottom, right, top, left = sketch.entities
+    assert isinstance(right, Arc) and right.center == approx((40., 10.)) and right.sweep == approx(180.)
+    assert isinstance(left, Arc) and left.center == approx((0., 10.)) and left.end == (0., 0.)
+    assert not sketch.pending
+    from modules.nesting.sketch import drawn_part
+    from math import pi
+    assert drawn_part(sketch.entities, 'Kanal', 'S235JR', 2., 1).polygon.area == approx(800+pi*100, rel=2e-3)
+

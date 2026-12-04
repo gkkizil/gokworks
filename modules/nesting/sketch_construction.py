@@ -48,6 +48,10 @@ METHODS = {
             'Birinci daire veya yayı teğetin değeceği yerden tıklayın.',
             'İkinci daire veya yayı tıklayın; dış veya çapraz teğet tıklanan yerlere en yakın olandır.',
         )),
+        'polyline': Method('Çoklu çizgi (çizgi ve teğet yay)', (
+            'Başlangıç noktasını belirtin.',
+            'Sonraki noktayı tıklayın; "Yay" işaretliyse parça öncekine teğet yay olur. C kapatır.',
+        )),
     },
     'circle': {
         'center_point': Method('Merkez ve çevre', (

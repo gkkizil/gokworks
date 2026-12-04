@@ -384,6 +384,7 @@ class SketchPage(QWidget):
     COMMANDS = {
         'l':('line','chain'),'li':('line','chain'),'line':('line','chain'),'çizgi':('line','chain'),
         'aline':('line','angle'),'lh':('line','horizontal'),'lv':('line','vertical'),'bi':('line','bisector'),
+        'pl':('line','polyline'),'polyline':('line','polyline'),'çokluçizgi':('line','polyline'),
         'lt':('line','tangent_point'),'lc':('line','tangent_circles'),'or':('line','orthogonal'),'lo':('line','orthogonal'),
         'c':('circle','center_point'),'circle':('circle','center_point'),'daire':('circle','center_point'),
         '2p':('circle','diameter_points'),'3p':('circle','through_points'),'ttr':('circle','tangent'),
@@ -427,7 +428,7 @@ class SketchPage(QWidget):
     TARGET_TOOLS = ('trim','extend','offset','divide')
     INFO_TARGETS = ('length','angle')
 
-    HELP = ('Komutlar: L çizgi · C daire · 2P/3P/TTR daire yöntemleri · A yay · AT teğet yay · PO nokta · REC dikdörtgen · F radyüs · '
+    HELP = ('Komutlar: L çizgi · PL çoklu çizgi (Yay kutusu) · C daire · 2P/3P/TTR daire yöntemleri · A yay · AT teğet yay · PO nokta · REC dikdörtgen · F radyüs · '
             'TM kırp · T2 iki öğeyi kırp · EX uzat · LE boy değiştir (eksi kısaltır) · BOYT toplam uzunluk · '
             'ALINE açılı, LH/LV yatay/dikey, BI açıortay, LT teğet, LC iki daireye teğet, OR dik çizgi · PP/PV/P2 çokgen (sayı: kenar) · DA/DH/DV/DR/DD ölçü · TX yazı · ID/DIST mesafe · II uzunluk · IA açı · AA alan · MV taşı · MR taşı ve döndür · R2 iki merkezli döndür · RO döndür · SZ ölçekle · MI aynala · SS gerdir · MO ötele · CH pah · DI böl · '
             'N sayı kopya · ER sil · MD yön çevir (seçime) · SA tümünü seç · MP özellikler · IS seçimi ters çevir · '
@@ -865,7 +866,9 @@ class SketchPage(QWidget):
         self.bevel_trim = QCheckBox('Kırp')
         self.bevel_trim.setChecked(True)
         self.bevel_trim.setToolTip('Çizgileri yuvarlatmanın veya pahın uçlarına kadar kırpar; kapalıyken çizgiler olduğu gibi kalır.')
-        for control in (self.keep_original,self.bevel_trim,self.close_line):
+        self.polyline_arc = QCheckBox('Yay')
+        self.polyline_arc.setToolTip('Sonraki parça, önceki parçaya teğet bir yay olur (LibreCAD çoklu çizgi yay kipi).')
+        for control in (self.keep_original,self.bevel_trim,self.polyline_arc,self.close_line):
             row.addWidget(control)
         row.addStretch(1)
         self.option_widgets = {
@@ -877,6 +880,7 @@ class SketchPage(QWidget):
             'copies':(self.copies_label,self.copies),
             'keep':(self.keep_original,),
             'close':(self.close_line,),
+            'arc':(self.polyline_arc,),
             'sides':(self.sides_label,self.sides),
             'height':(self.text_height_label,self.text_height),
             'angle':(self.line_angle_label,self.line_angle),
@@ -890,12 +894,14 @@ class SketchPage(QWidget):
             control.valueChanged.connect(self.update_preview)
         self.keep_original.toggled.connect(self.update_preview)
         self.bevel_trim.toggled.connect(self.update_preview)
+        self.polyline_arc.toggled.connect(self.update_tools)
+        self.polyline_arc.toggled.connect(self.update_preview)
         return box
 
     def visible_options(self):
         key,method = self.active_tool,self.method
         if key=='line':
-            return {'chain':{'close'},'angle':{'angle'},'bisector':{'length'}}.get(method,set())
+            return {'chain':{'close'},'polyline':{'close','arc'},'angle':{'angle'},'bisector':{'length'}}.get(method,set())
         if key=='polygon':
             return {'sides'}
         if key=='dimension':
@@ -1198,7 +1204,10 @@ class SketchPage(QWidget):
         return True
 
     def chaining(self):
-        return self.active_tool=='line' and self.method=='chain'
+        return self.active_tool=='line' and self.method in ('chain','polyline')
+
+    def arc_segment(self):
+        return self.chaining() and self.method=='polyline' and self.polyline_arc.isChecked()
 
     def build(self,points):
         key,method = self.active_tool,self.method
@@ -1229,6 +1238,8 @@ class SketchPage(QWidget):
             angle = {'horizontal':0.,'vertical':90.}.get(self.method,self.line_angle.value())
             return self.accept_point(*position(self.pending[0],value,angle))
         if self.chaining() and self.pending and self.pointer is not None:
+            if self.arc_segment():
+                raise ValueError('Yay parçası için bitiş noktasını tıklayın veya X,Y girin.')
             if not 0. < value <= 100000.:
                 raise ValueError('Çizgi için geçerli bir pozitif uzunluk girin.')
             anchor = self.pending[-1]
@@ -1300,6 +1311,7 @@ class SketchPage(QWidget):
             return
         if self.chaining():
             self.note.setText('Başlangıç noktasını belirtin.' if not self.pending
+                              else 'Teğet yayın bitiş noktasını tıklayın veya C ile kapatın.' if self.arc_segment()
                               else 'Sonraki noktayı tıklayın, uzunluk girin veya C ile kapatın.')
             return
         method = METHODS[key][self.method]
@@ -1394,6 +1406,12 @@ class SketchPage(QWidget):
             if not self.pending:
                 return (),(),None
             start = self.pending[-1]
+            if self.arc_segment():
+                try:
+                    curve = self.chain_segment(point)
+                except ValueError:
+                    return (),(),None
+                return (curve,),(),f'R {measurement(curve.radius)} mm · {measurement(abs(curve.sweep),1)}°'
             angle = degrees(atan2(point[1]-start[1],point[0]-start[0]))%360
             detail = f'L {measurement(distance(start,point))} mm · {measurement(angle,1)}°'
             return (Line(start,point),),(),detail
@@ -1605,7 +1623,7 @@ class SketchPage(QWidget):
     def extend_line(self,point):
         if distance(self.pending[-1],point)<=1e-7:
             raise ValueError('Çizgi için farklı bir bitiş noktası seçin.')
-        edge = Line(self.pending[-1],point)
+        edge = self.chain_segment(point)
         if point==self.pending[0]:
             if self.line_steps<2:
                 raise ValueError('Kapalı kontur için en az üç kenar çizin.')
@@ -1614,6 +1632,13 @@ class SketchPage(QWidget):
             self.line_steps += 1
             self.pending = [self.pending[0],point]
             self.commit([*self.entities,edge])
+
+    def chain_segment(self,point):
+        if not self.arc_segment():
+            return Line(self.pending[-1],point)
+        if not self.line_steps:
+            raise ValueError('İlk parça çizgi olmalı; yay önceki parçaya teğet devam eder.')
+        return tangent_arc(self.entities[-1],self.pending[-1],point)
 
     def accept_info(self,point):
         """Bilgi: measure and report in the status line; the drawing does not change."""
