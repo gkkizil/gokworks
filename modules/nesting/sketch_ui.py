@@ -11,7 +11,7 @@ from PySide6.QtCore import QEvent, QLineF, QPoint, QPointF, QRect, QRectF, QSize
 from PySide6.QtGui import QAction, QActionGroup, QColor, QFont, QFontMetricsF, QKeySequence, QTransform, QPainter, QPainterPath, QPainterPathStroker, QPen, QShortcut
 from PySide6.QtWidgets import (
     QButtonGroup, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QFileDialog, QFormLayout, QFrame,
-    QGraphicsScene, QGraphicsView, QGridLayout, QGroupBox, QHBoxLayout, QInputDialog, QLineEdit,
+    QGraphicsScene, QGraphicsView, QGridLayout, QGroupBox, QHBoxLayout, QInputDialog, QLabel, QLayout, QLineEdit,
     QMenu, QSizePolicy, QSpinBox, QToolButton, QVBoxLayout, QWidget,
 )
 
@@ -488,6 +488,94 @@ def millimetres(minimum, initial):
     return control
 
 
+class WrapRow(QLayout):
+    """Tool options on one line while they fit; in a narrow window the rest wraps onto the next line.
+
+    A caption never leaves the value it names, and every control keeps its preferred width (readable)."""
+
+    def __init__(self,parent=None):
+        super().__init__(parent)
+        self.items = []
+
+    def addItem(self,item):
+        self.items.append(item)
+
+    def addStretch(self,_stretch=0):
+        """Left-aligned anyway; kept so the row reads like the QHBoxLayout it replaced."""
+
+    def count(self):
+        return len(self.items)
+
+    def itemAt(self,index):
+        return self.items[index] if 0<=index<len(self.items) else None
+
+    def takeAt(self,index):
+        return self.items.pop(index) if 0<=index<len(self.items) else None
+
+    def expandingDirections(self):
+        return Qt.Orientations(0)
+
+    def hasHeightForWidth(self):
+        return True
+
+    def heightForWidth(self,width):
+        return self.place(QRect(0,0,width,0),False)
+
+    def setGeometry(self,rect):
+        super().setGeometry(rect)
+        self.place(rect,True)
+
+    def groups(self):
+        groups = []
+        for item in self.items:
+            if item.isEmpty():
+                continue
+            if groups and len(groups[-1])==1 and isinstance(groups[-1][0].widget(),QLabel):
+                groups[-1].append(item)                    # caption + its value
+            else:
+                groups.append([item])
+        return groups
+
+    def group_width(self,group):
+        return sum(item.sizeHint().width() for item in group)+self.spacing()*(len(group)-1)
+
+    def place(self,rect,apply):
+        margins,gap = self.contentsMargins(),self.spacing()
+        width = rect.width()-margins.left()-margins.right()
+        lines,line,used = [],[],0
+        for group in self.groups():
+            need = self.group_width(group)
+            if line and used+need>width:
+                lines.append(line); line,used = [],0
+            line.append(group); used += need+gap
+        if line:
+            lines.append(line)
+        y = rect.y()+margins.top()
+        for number,line in enumerate(lines):
+            height = max(item.sizeHint().height() for group in line for item in group)
+            if apply:
+                x = rect.x()+margins.left()
+                for group in line:
+                    for item in group:
+                        size = item.sizeHint()
+                        item.setGeometry(QRect(x,y+(height-size.height())//2,size.width(),size.height()))
+                        x += size.width()+gap
+            y += height+(gap if number<len(lines)-1 else 0)
+        return y-rect.y()+margins.bottom()
+
+    def sizeHint(self):
+        margins,groups = self.contentsMargins(),self.groups()
+        width = sum(self.group_width(group) for group in groups)+self.spacing()*max(0,len(groups)-1)
+        height = max((item.sizeHint().height() for group in groups for item in group),default=0)
+        return QSize(width+margins.left()+margins.right(),height+margins.top()+margins.bottom())
+
+    def minimumSize(self):
+        margins = self.contentsMargins()
+        widest = max((self.group_width(group) for group in self.groups()),default=0)
+        height = max((item.sizeHint().height() for group in self.groups() for item in group),default=0)
+        return QSize(widest+margins.left()+margins.right(),height+margins.top()+margins.bottom())
+
+
 class SketchPage(QWidget):
     TOOLS = (('Seç','select'),('Çizgi','line'),('Daire','circle'),('Yay','arc'),('Dikdörtgen','rectangle'),
              ('Çokgen','polygon'),('Eğri','curve'),('Nokta','point'))
@@ -582,7 +670,7 @@ class SketchPage(QWidget):
         'plfd':('curve','parabola_focus'),'parabolafd':('curve','parabola_focus'),
         'lpoints':('point','line_points'),'linepoints':('point','line_points'),
         'cx':('point','cross'),'cross':('point','cross'),'artı':('point','cross'),
-        'sll':('divide','slice'),'slicel':('divide','slice'),'slc':('divide','slice'),'slicec':('divide','slice'),
+        'sll':('divide','slice'),'slicel':('divide','slice'),'slc':('divide','slice_circle'),'slicec':('divide','slice_circle'),
         'dilimle':('divide','slice'),
         'bd':('divide','break'),'breakdivide':('divide','break'),'kır':('divide','break'),
         'dup':('transform','duplicate'),'duplicate':('transform','duplicate'),'çoğalt':('transform','duplicate'),
@@ -1096,7 +1184,7 @@ class SketchPage(QWidget):
     def build_options(self):
         """Values of the active tool and step only (radius, distances, copies)."""
         box = QWidget()
-        row = QHBoxLayout(box)
+        row = WrapRow(box)
         row.setContentsMargins(0,0,0,0)
         row.setSpacing(4)
 
@@ -2680,9 +2768,9 @@ class SketchPage(QWidget):
                    ('line','point_to_line'):('p','line'),('line','freehand'):('p','p'),
                    ('curve','parabola4'):('p','p','p','p','axis'),('curve','parabola_focus'):('p','line','p','p'),
                    ('point','line_points'):('p','p'),('point','cross'):('round',),
-                   ('divide','break'):('cut',),('divide','slice'):('cut',),
+                   ('divide','break'):('cut',),('divide','slice'):('open',),('divide','slice_circle'):('circle',),
                    ('transform','duplicate'):('any',),('text','explode'):('note',),('trim','join'):('line','line')}
-    EXTRA_PICKS = {'line':'Bir çizgi seçin.','round':'Daire, yay veya elips seçin.','cut':'Çizgi, yay veya daire seçin.',
+    EXTRA_PICKS = {'line':'Bir çizgi seçin.','round':'Daire, yay veya elips seçin.','cut':'Çizgi, yay veya daire seçin.','open':'Çizgi veya yay seçin.','circle':'Bir daire seçin.',
                    'any':'Bir öğe seçin.','note':'Bir yazı seçin.'}
 
     def build_extra_options(self,row,field):
@@ -2696,13 +2784,16 @@ class SketchPage(QWidget):
             control.currentIndexChanged.connect(lambda _index:self.update_preview() if hasattr(self,'option_widgets') else None)
             return caption,control
 
-        def number(title,low,high,value,decimals=3):
+        def number(title,low,high,value,decimals=3,tip=''):
             control = QDoubleSpinBox()
             control.setDecimals(decimals)
             control.setRange(low,high)
             control.setValue(value)
             control.setKeyboardTracking(False)
             caption = field(title,control)
+            control.setMaximumWidth(84)                    # many options share the row (SLL: nine)
+            if tip:
+                control.setToolTip(tip); caption.setToolTip(tip)
             control.valueChanged.connect(self.update_preview)
             return caption,control
 
@@ -2732,10 +2823,10 @@ class SketchPage(QWidget):
         self.p2l_angle.setToolTip('Hedef çizgiye göre açı; 90 dik çizgi.')
         part_snap_label,self.part_snap = combo(TICK_SNAPS,'Yerleşim')
         self.part_snap.setCurrentIndex(list(TICK_SNAPS).index('middle'))   # LibreCAD default: SNAP_MIDDLE
-        end_offset_label,self.end_offset = number('Uç kayması (mm)',-100000.,100000.,0.)
+        end_offset_label,self.end_offset = number('Kayma (mm)',-100000.,100000.,0.,tip='Uç kayması: çizgi ucunun hedefin ötesine (eksi: berisine) uzaması.')
         point_edges_label,self.point_edges = combo(EDGE_MODES,'Uçlar')
         self.point_edges.setCurrentIndex(list(EDGE_MODES).index('both'))
-        step_label,self.step_distance = number('Sabit aralık (mm)',0.,100000.,0.)
+        step_label,self.step_distance = number('Aralık (mm)',0.,100000.,0.,tip='Sabit aralık: sıfırdan büyükse Sayı yerine bu adım kullanılır.')
         self.step_distance.setToolTip('0: sayıya göre eşit bölme; büyük değer: bu aralıkla konur.')
         self.fit_within = check('Çizgiye sığdır',False,'Sabit aralıkta noktalar iki nokta arasında kalır.')
         cross_mode_label,self.cross_mode = combo(CROSS_MODES,'Ölçü')
@@ -2744,7 +2835,7 @@ class SketchPage(QWidget):
         self.cross_y.setToolTip('0 ise X değeri kullanılır.')
         break_label,self.break_mode = combo({'divide':'Böl','gap':'Tıklanan parçayı sil','keep':'Yalnız tıklananı bırak'},'Sonuç')
         tick_length_label,self.tick_length = number('Çentik (mm)',0.,100000.,20.)
-        tick_angle_label,self.tick_angle = number('Çentik açısı (°)',-360.,360.,90.)
+        tick_angle_label,self.tick_angle = number('Açı (°)',-360.,360.,90.,tip='Çentik açısı (Öğeye göre işaretliyse öğenin doğrultusuna göre).')
         self.tick_relative = check('Öğeye göre',True,'Çentik açısı öğenin doğrultusuna göredir.')
         self.slice_split = check('Böl',False,'Öğeyi çentik noktalarından ayrı parçalara böler.')
         circle_start_label,self.circle_start = number('Başlangıç (°)',-360.,360.,0.)
@@ -2791,7 +2882,9 @@ class SketchPage(QWidget):
         if (key,method)==('divide','break'):
             return {'break'}
         if (key,method)==('divide','slice'):
-            return {'count','tick','part_snap','end_offset','point_edges','step','circle_start'}
+            return {'count','tick','part_snap','end_offset','point_edges','step'}
+        if (key,method)==('divide','slice_circle'):
+            return {'count','tick','part_snap','end_offset','circle_start'}
         if (key,method)==('transform','duplicate'):
             return {'dup'}
         if (key,method)==('trim','join'):
@@ -2815,7 +2908,7 @@ class SketchPage(QWidget):
             notes = [(i,item) for i,item in enumerate(self.annotations) if isinstance(item,Note)]
             index = nearest_annotation([item for _,item in notes],point,tolerance)
             return None if index is None else notes[index][0]
-        kinds = {'line':(Line,),'round':(Circle,Arc,Curve),'cut':(Line,Arc,Circle)}.get(kind)
+        kinds = {'line':(Line,),'round':(Circle,Arc,Curve),'cut':(Line,Arc,Circle),'open':(Line,Arc),'circle':(Circle,)}.get(kind)
         hidden = self.hidden_indices()|{index for index,_ in self.circle_picks}
         candidates = ((distance_to_entity(entity,point),i) for i,entity in enumerate(self.entities)
                       if i not in hidden and (kinds is None or isinstance(entity,kinds))
@@ -2868,13 +2961,16 @@ class SketchPage(QWidget):
             index,pick = picks[0]
             mode = self.break_mode.currentData()
             entities = break_divide(entities,index,pick,remove=mode!='divide',remove_selected=mode=='gap')
-        elif method=='slice':
+        elif method in ('slice','slice_circle'):
             index,_pick = picks[0]
+            circle = method=='slice_circle'                # SLC: no ends, no fixed step (LibreCAD line/circle variants)
             ticks,pieces = slice_divide(picked[0],self.bisector_count.value(),length=self.tick_length.value(),
                                         angle=self.tick_angle.value(),relative=self.tick_relative.isChecked(),
                                         snap=self.part_snap.currentData(),offset=self.end_offset.value(),
-                                        edges=self.point_edges.currentData(),fixed=self.step_distance.value() or None,
-                                        start_angle=self.circle_start.value(),divide=self.slice_split.isChecked())
+                                        edges='both' if circle else self.point_edges.currentData(),
+                                        fixed=None if circle else self.step_distance.value() or None,
+                                        start_angle=self.circle_start.value() if circle else 0.,
+                                        divide=self.slice_split.isChecked())
             if pieces is not None:
                 entities = [*entities[:index],*pieces,*entities[index+1:]]
             if ticks:
@@ -2921,7 +3017,7 @@ class SketchPage(QWidget):
             if self.method=='freehand':
                 self.freehand_trace = []
             self.finish_construction(entities,annotations=annotations)
-            if self.method in ('break','slice','cross','duplicate'):
+            if self.method in ('break','slice','slice_circle','cross','duplicate'):
                 self.note.setText(self.note.text() or METHODS[self.active_tool][self.method].steps[0])
             return
         self.circle_picks,self.pending = picks,points

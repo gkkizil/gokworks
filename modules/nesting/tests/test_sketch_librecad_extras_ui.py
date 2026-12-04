@@ -129,6 +129,30 @@ def test_break_divide_gap_and_slice_by_mouse_and_command_line(window, qtbot):
     assert sketch.entities == list(POSTS) and not sketch.annotations
 
 
+def test_slice_circle_is_its_own_step_with_start_angle(window, qtbot):
+    sketch = start(qtbot, window, (*FRAME, Line((0., 0.), (100., 0.)), Circle((50., 50.), 10.)))
+    send_command(qtbot, sketch, 'SLL')
+    assert 'circle_start' not in sketch.visible_options() and 'step' in sketch.visible_options()
+    click(qtbot, sketch, (60., 50.))                                  # SLL ignores circles (LibreCAD slice line)
+    assert not sketch.annotations
+    send_command(qtbot, sketch, 'SLC')
+    assert sketch.method == 'slice_circle'
+    assert 'circle_start' in sketch.visible_options() and not {'step', 'point_edges'} & sketch.visible_options()
+    sketch.bisector_count.setValue(3)
+    sketch.tick_length.setValue(4.)
+    sketch.circle_start.setValue(90.)
+    click(qtbot, sketch, (50., 0.))                                   # the line is not a circle
+    assert not sketch.annotations
+    click(qtbot, sketch, (60., 50.))
+    ticks = [item for item in sketch.annotations if isinstance(item, Segment)]
+    assert len(ticks) == 4 and sketch.entities[-1] == Circle((50., 50.), 10.)
+    middles = sorted((round((t.start[0] + t.end[0]) / 2, 6), round((t.start[1] + t.end[1]) / 2, 6)) for t in ticks)
+    assert middles == [(40., 50.), (50., 40.), (50., 60.), (60., 50.)]           # first tick at 90°
+    send_command(qtbot, sketch, 'ESC')
+    sketch.undo()
+    assert not sketch.annotations
+
+
 def test_cross_line_points_duplicate_and_explode_text(window, qtbot):
     sketch = start(qtbot, window, (*FRAME, Circle((50., 50.), 10.)))
     send_command(qtbot, sketch, 'CX')

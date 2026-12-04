@@ -102,6 +102,7 @@ Kaynak: `7793f30` sonrası `main`.
   Görünüm: pencereyle yakınlaştır (`ZW`), kaydır (`ZP`), önceki görünüm (`ZV`), yeniden çiz (`RG`). Yakalama:
   ızgara (`SG`), mesafe (`SD`), elle orta oranı (`SMM`), yalnız-bu (`SNAPEXCL`), yatay/dikey kısıt (`RH/RV`),
   çizim tercihleri (`DP`). Artı ve dilim işaretleri Yardımcı çizgi katmanında; Nesting bu katmanı kesmez.
+- Dar pencerede çok seçenekli araçlarda (ör. `RE1`, `SLL`, Blok ekle) seçenekler ezilmek yerine ikinci satıra geçer.
 - Hidrolik ünitede faz basıncı, pompa/yağ dengesi ve sayısal taşma düzeltmeleri.
 - Kullanıcı sayıları için tek kural (`shared/numbers.py`; ağırlık aracı kullanıyor).
 - Dosya yazımı tek ortak atomik yazıcıda toplandı; ekrandaki "SOLIDWORKS"
