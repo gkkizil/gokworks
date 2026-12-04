@@ -4,8 +4,11 @@ from math import atan2, ceil, degrees, floor, isfinite
 from pathlib import Path
 import re
 
+from dataclasses import replace
+
+from ezdxf.colors import aci2rgb
 from PySide6.QtCore import QEvent, QLineF, QPoint, QPointF, QRect, QRectF, QSize, Qt, Signal
-from PySide6.QtGui import QActionGroup, QColor, QFont, QFontMetricsF, QKeySequence, QTransform, QPainter, QPainterPath, QPainterPathStroker, QPen, QShortcut
+from PySide6.QtGui import QAction, QActionGroup, QColor, QFont, QFontMetricsF, QKeySequence, QTransform, QPainter, QPainterPath, QPainterPathStroker, QPen, QShortcut
 from PySide6.QtWidgets import (
     QButtonGroup, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QFileDialog, QFormLayout, QFrame,
     QGraphicsScene, QGraphicsView, QGridLayout, QGroupBox, QHBoxLayout, QInputDialog, QLineEdit,
@@ -17,7 +20,7 @@ from gui_qt.icons import icon
 from gui_qt.theme import COLORS
 from shared.numbers import parse
 from .sketch import Arc, Circle, Curve, Line, distance, distance_to_entity, drawn_part, fillet, save_sketch_dxf
-from .sketch_blocks import LAYERS, Pen, inherit_pens, insert_block, layer_named, layer_of, locked_change, make_block, remove_block, rename_block
+from .sketch_blocks import ACI_COLORS, LAYERS, LINETYPES, LINEWEIGHTS, Pen, with_pen, checked_layer_name, color_named, color_title, inherit_pens, renamed_pens, insert_block, layer_named, layer_of, locked_change, make_block, remove_block, rename_block
 from .sketch_polyline import delete_between, delete_node, join, offset_chain, trim_segments
 from .sketch_construction import METHODS, bisector_lines, circle_with_radius, line_construction, orthogonal_line, relative_line, tangent_arc, tangent_between, tangent_from_point,\
      circle_by_arc, construction, coordinate, ellipse_inscribed, fillet_pair, tangent_circle_through, position, scalar, tangent_circle
@@ -98,6 +101,10 @@ def annotation_paths(annotations):
     return lines, text
 
 
+KEEP = '__değiştirme__'                         # attribute left as it is (Nitelikler, several entities)
+LINE_STYLES = {'DASHED':Qt.DashLine,'CENTER':Qt.DashDotLine,'DOT':Qt.DotLine}
+
+
 class SketchView(QGraphicsView):
     hidden_layers = frozenset()
     pointClicked = Signal(float,float,bool)
@@ -143,6 +150,8 @@ class SketchView(QGraphicsView):
         self.guide_lines = self.scene().addPath(QPainterPath(),self.pen('muted',Qt.DashDotLine,width=1.))
         self.annotation_text = self.scene().addPath(QPainterPath(),Qt.NoPen,QColor(self.colors['muted']))
         self.annotation_draft = self.scene().addPath(QPainterPath(),self.pen('accent',Qt.DashLine,width=1.))
+        self.styled = []                              # entities with their own colour / line type
+        self.drawn = ((),())
 
     def set_annotations(self, annotations):
         annotations = [item for item in annotations if layer_of(item) not in self.hidden_layers]
@@ -168,6 +177,7 @@ class SketchView(QGraphicsView):
         self.guide_lines.setPen(self.pen('muted',Qt.DashDotLine,width=1.))
         self.annotation_text.setBrush(QColor(self.colors['muted']))
         self.annotation_draft.setPen(self.pen('accent',Qt.DashLine,width=1.))
+        self.draw_styled()
         self.refresh_rulers()
         self.viewport().update()
 
@@ -221,10 +231,32 @@ class SketchView(QGraphicsView):
         self.fitInView(bounds,Qt.KeepAspectRatio)
         self.refresh_rulers()
 
-    def set_entities(self, entities):
+    def set_entities(self, entities, looks=None):
+        """Draw the entities; ``looks`` gives each one's (ACI colour, line type), None meaning the theme pen."""
+        entities = list(entities)
+        looks = list(looks) if looks is not None else [(None,None)]*len(entities)
+        self.drawn = entities,looks
         self.current_path = entity_path(entities)
-        self.outline.setPath(self.current_path)
+        self.draw_styled()
         self.show_creation_preview((),())
+
+    def draw_styled(self):
+        entities,looks = self.drawn
+        groups = {}
+        for entity,look in zip(entities,looks):
+            groups.setdefault(look,[]).append(entity)
+        self.outline.setPath(entity_path(groups.pop((None,None),[])))
+        for item in self.styled:
+            self.scene().removeItem(item)
+        self.styled = []
+        for (color,linetype),members in groups.items():
+            pen = self.pen('text',LINE_STYLES.get(linetype,Qt.SolidLine))
+            if color is not None:
+                pen.setColor(QColor(*aci2rgb(color)))
+            item = self.scene().addPath(entity_path(members),pen)
+            item.setZValue(-1)
+            item.setOpacity(self.outline.opacity())
+            self.styled.append(item)
 
     def show_creation_preview(self, entities, guide):
         self.preview.setPath(entity_path(entities))
@@ -248,6 +280,8 @@ class SketchView(QGraphicsView):
         self.preview.setPath(path)
         self.edit_preview = not path.isEmpty()
         self.outline.setOpacity(.35 if self.edit_preview else 1.)
+        for item in self.styled:
+            item.setOpacity(self.outline.opacity())
         self.selected.setVisible(not self.edit_preview)
         self.viewport().update()
 
@@ -483,7 +517,8 @@ class SketchPage(QWidget):
                           'jo':'join','join':'join','pj':'join','plinejoin':'join','birleştir':'join',
                           'sa':'all','tümü':'all','is':'invert','tersseç':'invert',
                           'tn':'none','ds':'none','seçimikaldır':'none','si':'crossing','kesişenseç':'crossing',
-                          'mp':'properties','properties':'properties','özellik':'properties','ozellik':'properties'}
+                          'mp':'properties','properties':'properties','özellik':'properties','ozellik':'properties',
+                          'ma':'attributes','attributes':'attributes','nitelik':'attributes'}
     TARGET_TOOLS = ('trim','extend','offset','divide')
     # Circle methods that pick entities, then points: (entities, points).
     CIRCLE_PICKS = {'tangent_two_points':(1,2),'tangent_two_point':(2,1),'tangent_three':(3,0),'by_arc':(1,0),
@@ -522,6 +557,7 @@ class SketchPage(QWidget):
         self.block_source = ()
         self.hidden_layers = set()
         self.locked_layers = set()
+        self.user_layers = {}                     # LibreCAD layer list: user layer name → ACI colour
         self.active_tool = 'select'
         self.fitted = False
         self.last_transfer = None
@@ -649,8 +685,9 @@ class SketchPage(QWidget):
         row.addWidget(self.cursor_position,1)
         self.layer_button = self.command('Katmanlar','layers')
         self.layer_button.setPopupMode(QToolButton.InstantPopup)
-        self.layer_button.setToolTip('Açıklama katmanlarını göster / gizle (LA <katman>), katmanları kilitle (LK <katman>).')
-        layers = QMenu(self.layer_button)
+        self.layer_button.setToolTip('Katmanları göster / gizle (LA), kilitle (LK); kullanıcı katmanı ekle (LAN), '
+                                     'güncel katman (LAC), düzenle (LAR), sil (LAD).')
+        layers = self.layer_menu = QMenu(self.layer_button)
         self.layer_actions = {}
         for name,title in LAYERS:
             action = layers.addAction(f'{title} · {name}')
@@ -659,13 +696,20 @@ class SketchPage(QWidget):
             action.setEnabled(name!='0')                   # the cut geometry always stays visible
             action.toggled.connect(lambda shown,name=name:self.show_layer(name,shown))
             self.layer_actions[name] = action
-        locks = layers.addMenu('Kilitli katmanlar (LK)')
+        self.layer_section = layers.addSeparator()
+        self.current_menu = layers.addMenu('Güncel katman (LAC)')
+        layers.addAction('Yeni katman… (LAN)').triggered.connect(lambda checked=False:self.ask_new_layer())
+        layers.addAction('Katmanı düzenle… (LAR)').triggered.connect(lambda checked=False:self.ask_edit_layer())
+        layers.addAction('Boş katmanı sil… (LAD)').triggered.connect(lambda checked=False:self.ask_delete_layer())
+        locks = self.lock_menu = layers.addMenu('Kilitli katmanlar (LK)')
         self.lock_actions = {}
         for name,title in LAYERS:
             action = locks.addAction(title)
             action.setCheckable(True)
             action.toggled.connect(lambda locked,name=name:self.lock_layer(name,locked))
             self.lock_actions[name] = action
+        self.user_layer_items, self.current_layer_actions = [], {}
+        self.rebuild_layer_menu()
         self.layer_button.setMenu(layers)
         row.addWidget(self.layer_button)
         self.block_button = self.command('Bloklar','block')
@@ -1301,9 +1345,11 @@ class SketchPage(QWidget):
         if option in ('la','layer','katman'):
             if not argument.strip():
                 self.note.setText('Katmanlar: '+' · '.join(f'{title}{" (gizli)" if name in self.hidden_layers else ""}'
-                                                         for name,title in LAYERS)+' · Gizle/göster: LA <katman>')
+                                                         f'{" (güncel)" if name==self.current_pen.layer else ""}'
+                                                         for name,title in self.layer_titles())
+                                  +' · Gizle/göster: LA <katman> · Yeni: LAN <ad>[;renk] · Güncel: LAC <ad>')
                 return True
-            name = layer_named(argument)
+            name = self.layer_called(argument)
             if name=='0':
                 raise ValueError('Kesim katmanı gizlenemez.')
             self.show_layer(name,name in self.hidden_layers)
@@ -1325,12 +1371,29 @@ class SketchPage(QWidget):
             control.setValue(value)
             self.update_preview()
             return True
+        layer_text = original.strip().partition(' ')[2]
+        if option in ('lan','layeradd','katmanekle'):
+            name,_,color = layer_text.partition(';')
+            self.add_layer(name,color_named(color) or 7)
+            return True
+        if option in ('lac','layercurrent','güncelkatman'):
+            self.set_current_layer(self.layer_called(layer_text))
+            return True
+        if option in ('lar','layeredit','katmandüzenle'):
+            old,_,rest = layer_text.partition(';')
+            new,_,color = rest.partition(';')
+            self.edit_layer(self.layer_called(old),new.strip() or None,color_named(color) if color.strip() else None)
+            return True
+        if option in ('lad','layerdelete','katmansil'):
+            self.delete_layer(self.layer_called(layer_text))
+            return True
         if option in ('lk','layerlock','kilit'):
             if not argument.strip():
-                self.note.setText('Kilitli katmanlar: '+(', '.join(title for name,title in LAYERS if name in self.locked_layers)
+                self.note.setText('Kilitli katmanlar: '+(', '.join(title for name,title in self.layer_titles()
+                                                                   if name in self.locked_layers)
                                                         or 'yok')+' · Kilitle/aç: LK <katman>')
                 return True
-            name = layer_named(argument)
+            name = self.layer_called(layer_text)
             self.lock_layer(name,name not in self.locked_layers)
             return True
         if option in ('br','blockrename','blokadı'):
@@ -1639,8 +1702,9 @@ class SketchPage(QWidget):
                                  pending=self.pending,endpoint_only=self.active_tool=='fillet')
 
     def snap_entities(self):
-        """Drawing entities plus construction lines, which snap but are never cut."""
-        return [*self.entities,*(Line(*guide_segment(item)) for item in self.annotations
+        """Drawing entities plus construction lines, which snap but are never cut (hidden layers do not snap)."""
+        hidden = self.hidden_indices()
+        return [*(entity for i,entity in enumerate(self.entities) if i not in hidden),*(Line(*guide_segment(item)) for item in self.annotations
                                  if isinstance(item,Guide) and GUIDE_LAYER not in self.hidden_layers)]
 
     def acquire_snap(self, point, entities, *, endpoint_only=False, **options):
@@ -1939,7 +2003,7 @@ class SketchPage(QWidget):
             return
         refused = locked_change(self.locked_layers,self.entities,self.annotations,entities,annotations,old_pens,pens)
         if refused:
-            self.view.set_entities(self.entities)
+            self.draw_entities()
             self.note.setText(refused)
             return
         self.past.append((self.entities,frozenset(self.selection.indices),self.annotations,old_pens))
@@ -1949,7 +2013,7 @@ class SketchPage(QWidget):
         if annotations is not self.annotations:
             self.annotations = annotations
             self.view.set_annotations(annotations)
-        self.view.set_entities(entities)
+        self.draw_entities()
         self.selection.sync(selected)
         self.update_tools()
 
@@ -1957,6 +2021,166 @@ class SketchPage(QWidget):
         """The pens of the entities (entities set without pens get the default layer-0 pen)."""
         pens = list(self.pens[:len(self.entities)])
         return pens+[Pen()]*(len(self.entities)-len(pens))
+
+    def layer_titles(self):
+        return [*LAYERS,*((name,name) for name in self.user_layers)]
+
+    def layer_title(self,name):
+        return dict(self.layer_titles()).get(name,name)
+
+    def layer_called(self,text):
+        wanted = text.strip().casefold()
+        for name in self.user_layers:
+            if name.casefold()==wanted:
+                return name
+        try:
+            return layer_named(text)
+        except ValueError:
+            raise ValueError('Katman bulunamadı. Katmanlar: '+', '.join(title for _name,title in self.layer_titles())+'.') from None
+
+    def hidden_indices(self):
+        return {i for i,pen in enumerate(self.aligned_pens()) if pen.layer in self.hidden_layers}
+
+    def pen_look(self,pen):
+        color = pen.color if pen.color is not None else self.user_layers.get(pen.layer)
+        return (None if color in (None,7) else color, None if pen.linetype in (None,'CONTINUOUS') else pen.linetype)
+
+    def draw_entities(self):
+        hidden = self.hidden_indices()
+        shown = [(entity,pen) for i,(entity,pen) in enumerate(zip(self.entities,self.aligned_pens())) if i not in hidden]
+        self.view.set_entities([entity for entity,_pen in shown],[self.pen_look(pen) for _entity,pen in shown])
+
+    def keep_pen_layers(self):
+        """Undo may bring back entities of a deleted user layer: the layer comes back too."""
+        known = {name for name,_title in LAYERS}|set(self.user_layers)
+        missing = [pen.layer for pen in self.aligned_pens() if pen.layer not in known]
+        if missing:
+            self.user_layers.update(dict.fromkeys(missing,7))
+            self.rebuild_layer_menu()
+
+    def add_layer(self,name,color=7):
+        name = checked_layer_name(name,self.layer_titles())
+        self.user_layers[name] = color
+        self.rebuild_layer_menu()
+        self.set_current_layer(name)
+        self.note.setText(f'"{name}" katmanı eklendi ({color_title(color)}) ve güncel katman yapıldı.')
+
+    def set_current_layer(self,name):
+        if name!='0' and name not in self.user_layers:
+            raise ValueError('Çizim öğeleri Kesim (0) veya bir kullanıcı katmanına çizilir; LAN <ad> ile katman ekleyin.')
+        self.current_pen = replace(self.current_pen,layer=name)
+        for layer,action in self.current_layer_actions.items():
+            action.setChecked(layer==name)
+        self.note.setText(f'Güncel katman: {self.layer_title(name)}. Yeni öğeler bu katmana çizilir.')
+
+    def edit_layer(self,old,new=None,color=None):
+        """LibreCAD layer edit: rename a user layer and/or change its colour (all pens and history follow)."""
+        if old not in self.user_layers:
+            raise ValueError('Yalnız kullanıcı katmanları düzenlenir.')
+        new = checked_layer_name(new,self.layer_titles(),keep=old) if new else old
+        color = self.user_layers[old] if color is None else color
+        self.user_layers = {(new if name==old else name):(color if name==old else value)
+                            for name,value in self.user_layers.items()}
+        if new!=old:
+            self.pens = renamed_pens(self.aligned_pens(),old,new)
+            for history in (self.past,self.future):
+                history[:] = [(*entry[:3],renamed_pens(entry[3],old,new)) for entry in history]
+            for names in (self.hidden_layers,self.locked_layers):
+                if old in names:
+                    names.discard(old); names.add(new)
+            self.view.hidden_layers = frozenset(self.hidden_layers)
+            if self.current_pen.layer==old:
+                self.current_pen = replace(self.current_pen,layer=new)
+        self.rebuild_layer_menu()
+        self.draw_entities()
+        self.note.setText(f'"{new}" katmanı · {color_title(color)}.')
+
+    def delete_layer(self,name):
+        if name not in self.user_layers:
+            raise ValueError('Kesim ve açıklama katmanları silinemez; yalnız kullanıcı katmanları.')
+        used = sum(pen.layer==name for pen in self.aligned_pens())
+        if used:
+            raise ValueError(f'"{name}" katmanında {used} öğe var; önce silin veya başka katmana taşıyın (MA).')
+        del self.user_layers[name]
+        self.hidden_layers.discard(name); self.locked_layers.discard(name)
+        self.view.hidden_layers = frozenset(self.hidden_layers)
+        if self.current_pen.layer==name:
+            self.current_pen = replace(self.current_pen,layer='0')
+        self.rebuild_layer_menu()
+        self.note.setText(f'"{name}" katmanı silindi.')
+
+    def rebuild_layer_menu(self):
+        """User layers in the Katmanlar menu: visibility, lock and the current-layer choice."""
+        for action in self.user_layer_items:
+            for menu in (self.layer_menu,self.lock_menu):
+                menu.removeAction(action)
+            action.deleteLater()
+        self.user_layer_items = []
+        for name in self.user_layers:
+            shown = QAction(f'{name} · {color_title(self.user_layers[name])}',self.layer_menu)
+            shown.setCheckable(True); shown.setChecked(name not in self.hidden_layers)
+            shown.toggled.connect(lambda checked,name=name:self.show_layer(name,checked))
+            self.layer_menu.insertAction(self.layer_section,shown)
+            locked = QAction(name,self.lock_menu)
+            locked.setCheckable(True); locked.setChecked(name in self.locked_layers)
+            locked.toggled.connect(lambda checked,name=name:self.lock_layer(name,checked))
+            self.lock_menu.addAction(locked)
+            self.layer_actions[name], self.lock_actions[name] = shown, locked
+            self.user_layer_items += [shown,locked]
+        for name in [name for name in self.layer_actions if name not in dict(self.layer_titles())]:
+            del self.layer_actions[name], self.lock_actions[name]
+        self.current_menu.clear()
+        self.current_layer_actions = {}
+        for name in ('0',*self.user_layers):
+            action = self.current_menu.addAction(self.layer_title(name))
+            action.setCheckable(True); action.setChecked(name==self.current_pen.layer)
+            action.triggered.connect(lambda checked=False,name=name:self.set_current_layer(name))
+            self.current_layer_actions[name] = action
+
+    def ask_new_layer(self):
+        name,accepted = QInputDialog.getText(self,'Yeni katman','Katman adı:')
+        if not accepted:
+            return
+        titles = [title for _number,title in ACI_COLORS]
+        color,accepted = QInputDialog.getItem(self,'Yeni katman','Renk:',titles,0,False)
+        if accepted:
+            try:
+                self.add_layer(name,ACI_COLORS[titles.index(color)][0])
+            except ValueError as error:
+                self.note.setText(str(error))
+
+    def ask_layer(self,title):
+        if not self.user_layers:
+            self.note.setText('Kullanıcı katmanı yok; Yeni katman (LAN <ad>) ile ekleyin.')
+            return None
+        names = list(self.user_layers)
+        name,accepted = QInputDialog.getItem(self,title,'Katman:',names,0,False)
+        return name if accepted else None
+
+    def ask_edit_layer(self):
+        old = self.ask_layer('Katmanı düzenle')
+        if old is None:
+            return
+        new,accepted = QInputDialog.getText(self,'Katmanı düzenle','Katman adı:',text=old)
+        if not accepted:
+            return
+        titles = [title for _number,title in ACI_COLORS]
+        current = color_title(self.user_layers[old])
+        color,accepted = QInputDialog.getItem(self,'Katmanı düzenle','Renk:',titles,
+                                              titles.index(current) if current in titles else 0,False)
+        if accepted:
+            try:
+                self.edit_layer(old,new,ACI_COLORS[titles.index(color)][0])
+            except ValueError as error:
+                self.note.setText(str(error))
+
+    def ask_delete_layer(self):
+        name = self.ask_layer('Katmanı sil')
+        if name is not None:
+            try:
+                self.delete_layer(name)
+            except ValueError as error:
+                self.note.setText(str(error))
 
     def accept_point(self,x,y):
         key = self.active_tool
@@ -2098,7 +2322,7 @@ class SketchPage(QWidget):
             return
         self.locked_layers ^= {name}
         self.lock_actions[name].setChecked(locked)
-        self.note.setText(f'{dict(LAYERS)[name]} katmanı {"kilitlendi: görünür ve yakalanır, değiştirilemez" if locked else "kilidi açıldı"}.')
+        self.note.setText(f'{self.layer_title(name)} katmanı {"kilitlendi: görünür ve yakalanır, değiştirilemez" if locked else "kilidi açıldı"}.')
 
     def show_layer(self,name,shown):
         if shown==(name not in self.hidden_layers):
@@ -2107,7 +2331,10 @@ class SketchPage(QWidget):
         self.view.hidden_layers = frozenset(self.hidden_layers)
         self.view.set_annotations(self.annotations)
         self.layer_actions[name].setChecked(shown)
-        title = dict(LAYERS)[name]
+        if name in self.user_layers:
+            self.selection.sync(self.selection.indices)
+            self.draw_entities()
+        title = self.layer_title(name)
         self.note.setText(f'{title} katmanı {"gösteriliyor" if shown else "gizlendi"}.')
 
     def edits_nodes(self):
@@ -2134,6 +2361,7 @@ class SketchPage(QWidget):
         """Nearest line/arc/circle (only arcs for Yaydan daire) not picked yet."""
         picked = {index for index,_ in self.circle_picks}
         kinds = (Arc,) if self.method=='by_arc' else (Line,) if self.method=='ellipse_lines' else (Line,Arc,Circle)
+        picked |= self.hidden_indices()
         candidates = ((distance_to_entity(entity,point),i) for i,entity in enumerate(self.entities)
                       if i not in picked and isinstance(entity,kinds))
         gap,index = min(candidates,default=(float('inf'),None))
@@ -2335,6 +2563,7 @@ class SketchPage(QWidget):
 
     def target_at(self,point):
         excluded = self.first_target[0] if self.first_target is not None else None
+        hidden = self.hidden_indices()
         any_kind = (self.method in ('tangent','length','tangential','point_entity') or self.active_tool in self.TARGET_TOOLS
                     or (self.active_tool,self.method)==('fillet','two_lines')
                     or self.gathering())
@@ -2344,7 +2573,7 @@ class SketchPage(QWidget):
         curves = (self.gathering() or self.method in ('length','point_entity')
                   or (self.keeps_limit() and self.first_target is None))
         candidates = ((distance_to_entity(entity,point),i) for i,entity in enumerate(self.entities)
-                      if i!=excluded and (curves if isinstance(entity,Curve) else
+                      if i!=excluded and i not in hidden and (curves if isinstance(entity,Curve) else
                                           not isinstance(entity,Line) if radial else
                                           any_kind or isinstance(entity,Line)))
         gap,index = min(candidates,default=(float('inf'),None))
@@ -2364,7 +2593,7 @@ class SketchPage(QWidget):
             self.view.set_selection((self.entities[hit],),())
             self.update_tools()
         elif self.keeps_limit() or (self.target_count()==1 and not self.pending):
-            self.commit(self.construct_from_targets(hit,point))
+            self.commit(self.construct_from_targets(hit,point),sources=(hit,) if self.active_tool=='offset' else ())
             self.view.show_creation_preview((),())
             limit = (self.entities[self.first_target[0]],) if self.first_target is not None else ()
             self.view.set_selection(limit,())
@@ -2505,6 +2734,9 @@ class SketchPage(QWidget):
                 raise ValueError('Özellikler için tek bir öğe seçin.')
             self.edit_properties(indices[0])
             return
+        if name=='attributes':
+            self.edit_attributes(indices)
+            return
         if name=='join':
             entities,made = join(self.entities,indices)
             self.commit(entities,made)
@@ -2530,6 +2762,7 @@ class SketchPage(QWidget):
             control.setAccessibleName(title)
             form.addRow(title,control)
             dialog.fields[key] = control
+        dialog.pen_fields = self.pen_rows(form,self.aligned_pens()[index])
         buttons = QDialogButtonBox(QDialogButtonBox.Ok|QDialogButtonBox.Cancel)
         buttons.button(QDialogButtonBox.Ok).setText('Uygula')
         buttons.button(QDialogButtonBox.Cancel).setText('Vazgeç')
@@ -2545,7 +2778,60 @@ class SketchPage(QWidget):
         values = {key:control.value() for key,control in dialog.fields.items()}
         entities = list(self.entities)
         entities[index] = with_properties(entities[index],values)
-        self.commit(entities,[index])
+        pens = with_pen(self.aligned_pens(),{index},**self.pen_changes(dialog.pen_fields))
+        self.commit(entities,[index],pens=pens)
+        return True
+
+    def pen_rows(self,form,pen=None):
+        """Katman / Renk / Çizgi tipi / Kalınlık rows; without ``pen`` (several entities) each starts at "Değiştirme"."""
+        keep = [('Değiştirme',KEEP)] if pen is None else []
+        choices = {'layer':('Katman',[(self.layer_title(name),name) for name in ('0',*self.user_layers)]),
+                   'color':('Renk',[('Katmandan',None),*((title,number) for number,title in ACI_COLORS)]),
+                   'linetype':('Çizgi tipi',[('Katmandan',None),*((title,name) for name,title in LINETYPES)]),
+                   'width':('Kalınlık (mm)',[('Katmandan',None),*((f'{width:.2f}'.replace('.',','),width) for width in LINEWEIGHTS)])}
+        fields = {}
+        for key,(title,options) in choices.items():
+            control = QComboBox()
+            control.setAccessibleName(title)
+            for text,value in [*keep,*options]:
+                control.addItem(text,value)
+            if pen is not None:
+                value = getattr(pen,key)
+                values = [value for _text,value in options]
+                if value not in values:                 # e.g. an ACI colour or weight from an opened DXF
+                    control.addItem(color_title(value) if key=='color' else str(value),value)
+                    values.append(value)
+                control.setCurrentIndex(values.index(value))
+            form.addRow(title,control)
+            fields[key] = control
+        return fields
+
+    @staticmethod
+    def pen_changes(fields):
+        return {key:control.currentData() for key,control in fields.items() if control.currentData()!=KEEP}
+
+    def attributes_dialog(self,count):
+        """LibreCAD Attributes (ma): layer and pen of every selected entity at once."""
+        dialog = QDialog(self)
+        dialog.setWindowTitle(f'Nitelikler · {count} öğe')
+        form = QFormLayout(dialog)
+        dialog.pen_fields = self.pen_rows(form)
+        buttons = QDialogButtonBox(QDialogButtonBox.Ok|QDialogButtonBox.Cancel)
+        buttons.button(QDialogButtonBox.Ok).setText('Uygula')
+        buttons.button(QDialogButtonBox.Cancel).setText('Vazgeç')
+        buttons.accepted.connect(dialog.accept)
+        buttons.rejected.connect(dialog.reject)
+        form.addRow(buttons)
+        return dialog
+
+    def edit_attributes(self,indices):
+        dialog = self.attributes_dialog(len(indices))
+        if dialog.exec()!=QDialog.Accepted:
+            return False
+        changes = self.pen_changes(dialog.pen_fields)
+        if changes:
+            self.commit(self.entities,indices,pens=with_pen(self.aligned_pens(),set(indices),**changes))
+            self.note.setText(f'{len(indices)} öğenin nitelikleri değiştirildi.')
         return True
 
     def finish_construction(self,entities,annotations=None):
@@ -2624,7 +2910,8 @@ class SketchPage(QWidget):
             self.entities,indices,self.annotations,self.pens = history.pop()
             self.view.set_annotations(self.annotations)
             self.modify_indices, self.modify_ready = set(), False
-            self.view.set_entities(self.entities)
+            self.keep_pen_layers()
+            self.draw_entities()
             self.selection.sync(indices if self.active_tool=='select' else ())
             self.cancel_points()
 
@@ -2655,7 +2942,8 @@ class SketchPage(QWidget):
                 raise ValueError('Çizim dosyasının uzantısı .dxf olmalı.')
             save_sketch_dxf(self.entities,path,overwrite=path.exists(),annotations=self.annotations,
                             blocks=tuple(self.blocks.values()),hidden_layers=tuple(self.hidden_layers),
-                            locked_layers=tuple(sorted(self.locked_layers)))
+                            locked_layers=tuple(sorted(self.locked_layers)),pens=self.aligned_pens(),
+                            layers=tuple(self.user_layers.items()))
         except (ValueError,OSError) as error:
             self.note.setText(str(error))
         else:

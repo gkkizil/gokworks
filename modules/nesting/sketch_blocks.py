@@ -194,17 +194,69 @@ def inherit_pens(old, old_pens, new, current, sources=()):
     for i, entity in enumerate(new):
         if pens[i] is None and i in unused and type(old[i]) is type(entity):
             pens[i] = old_pens[i]; changed.append(i)
-    unused -= set(changed)
+    donors = unused | set(changed)                         # old entities that did not stay as they were
     rest = [i for i, pen in enumerate(pens) if pen is None]
     sources = [k for k in sources if k < len(old_pens)]
     for n, i in enumerate(rest):
         if sources:
             pens[i] = old_pens[sources[n % len(sources)]]
-        elif len(unused) == 1 and len(new) <= len(old)+len(rest):
-            pens[i] = old_pens[next(iter(unused))]
+        elif len(donors) == 1:
+            pens[i] = old_pens[next(iter(donors))]
         else:
             pens[i] = current
     return pens
 
 
 __all__ += ['LINETYPES', 'Pen', 'inherit_pens']
+
+
+# --- LibreCAD layer list and Attributes (Pen) helpers -------------------------------------------------
+
+ACI_COLORS = ((7, 'Beyaz/Siyah'), (1, 'Kırmızı'), (2, 'Sarı'), (3, 'Yeşil'), (4, 'Camgöbeği'),
+              (5, 'Mavi'), (6, 'Eflatun'), (8, 'Gri'), (30, 'Turuncu'))
+LINEWEIGHTS = (0.13, 0.18, 0.25, 0.35, 0.5, 0.7, 1.0, 1.4, 2.0)   # mm, DXF lineweights LibreCAD offers
+
+
+def color_named(text):
+    """ACI colour from a number or Turkish name; ``katman``/``bylayer`` (and empty) mean ByLayer (None)."""
+    wanted = text.strip().casefold()
+    if wanted in ('', 'katman', 'bylayer', 'katmandan'):
+        return None
+    for number, title in ACI_COLORS:
+        if wanted in (str(number), title.casefold(), title.split('/')[0].casefold()):
+            return number
+    if wanted.isdigit() and 1 <= int(wanted) <= 255:
+        return int(wanted)
+    raise ValueError('Renk bulunamadı: 1–255 arası ACI numarası veya '+', '.join(t for _n, t in ACI_COLORS)+'.')
+
+
+def color_title(color):
+    return 'Katmandan' if color is None else dict(ACI_COLORS).get(color, f'ACI {color}')
+
+
+def checked_layer_name(name, existing, *, keep=None):
+    """A new user layer name: valid DXF characters, not a GOKWORKS layer, not taken (``keep`` may stay)."""
+    name = name.strip()
+    if not name or len(name) > MAX_NAME or any(c in name for c in '<>/\\":;?*|=`'):
+        raise ValueError('Katman adı 1–64 karakter olmalı ve <>/\\":;?*|=` içermemeli.')
+    if name.casefold().startswith('gokworks-'):
+        raise ValueError('GOKWORKS- ile başlayan adlar açıklama katmanlarına ayrılmıştır.')
+    taken = {text.casefold() for pair in existing for text in pair} - ({keep.casefold()} if keep else set())
+    if name.casefold() in taken:
+        raise ValueError(f'"{name}" adında bir katman zaten var.')
+    return name
+
+
+def with_pen(pens, indices, **changes):
+    """LibreCAD Attributes: the pens with ``changes`` (layer, color, linetype, width) applied to ``indices``."""
+    if 'width' in changes and changes['width'] is not None and changes['width'] not in LINEWEIGHTS:
+        raise ValueError('Çizgi kalınlığı: '+', '.join(f'{w:g}' for w in LINEWEIGHTS)+' mm.')
+    if 'linetype' in changes and changes['linetype'] not in (None, *dict(LINETYPES)):
+        raise ValueError('Çizgi tipi: '+', '.join(dict(LINETYPES).values())+'.')
+    from dataclasses import replace
+    return [replace(pen, **changes) if i in indices else pen for i, pen in enumerate(pens)]
+
+
+def renamed_pens(pens, old, new):
+    from dataclasses import replace
+    return [replace(pen, layer=new) if pen.layer == old else pen for pen in pens]
