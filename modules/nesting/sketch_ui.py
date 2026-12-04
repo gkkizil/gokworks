@@ -332,7 +332,7 @@ class SketchPage(QWidget):
         '2p':('circle','diameter_points'),'3p':('circle','through_points'),'ttr':('circle','tangent'),
         'a':('arc','through_points'),'arc':('arc','through_points'),'yay':('arc','through_points'),
         'rec':('rectangle','corners'),'rectang':('rectangle','corners'),'dikdörtgen':('rectangle','corners'),
-        'f':('fillet','two_lines'),'fillet':('fillet','two_lines'),'radyüs':('fillet','two_lines'),
+        'f':('fillet','two_lines'),'fi':('fillet','two_lines'),'fillet':('fillet','two_lines'),'radyüs':('fillet','two_lines'),
         'select':('select',None),'seç':('select',None),
         # LibreCAD 2.2.1 aliases next to the GOKWORKS/AutoCAD ones.
         'tm':('trim','single'),'trim':('trim','single'),'modtrim':('trim','single'),'kırp':('trim','single'),'kirp':('trim','single'),
@@ -350,13 +350,14 @@ class SketchPage(QWidget):
         'di':('divide','point'),'div':('divide','point'),'cut':('divide','point'),'böl':('divide','point'),
     }
     SELECTION_COMMANDS = {'er':'delete','del':'delete','erase':'delete','sil':'delete',
-                          'md':'revert','rev':'revert','revert':'revert','yönçevir':'revert'}
+                          'md':'revert','rev':'revert','revert':'revert','yönçevir':'revert',
+                          'sa':'all','tümü':'all','is':'invert','tersseç':'invert'}
     TARGET_TOOLS = ('trim','extend','offset','divide')
 
     HELP = ('Komutlar: L çizgi · C daire · 2P/3P/TTR daire yöntemleri · A yay · REC dikdörtgen · F radyüs · '
             'TM kırp · T2 iki öğeyi kırp · EX uzat · LE boy değiştir (eksi kısaltır) · BOYT toplam uzunluk · '
             'MV taşı · RO döndür · SZ ölçekle · MI aynala · SS gerdir · MO ötele · CH pah · DI böl · '
-            'N sayı kopya · ER sil · MD yön çevir (seçime) · '
+            'N sayı kopya · ER sil · MD yön çevir (seçime) · SA tümünü seç · IS seçimi ters çevir · '
             'SEÇ seçim · C (çizgide) konturu kapat · U geri al · YİNELE · ESC iptal. '
             'Nokta: X,Y · @X,Y göreli · @mesafe<açı. Daire/radyüs: R değer, D değer (çap). '
             'Tuşlar: F3 nesne yakalama · F8 Ortho · F12 dinamik giriş · Ctrl+Z / Ctrl+Y.')
@@ -1460,6 +1461,13 @@ class SketchPage(QWidget):
             self.cancel_points()
 
     def selection_command(self,name):
+        if name in ('all','invert'):
+            # LibreCAD sa / is: (invert) select every entity, then edit it with the Seç tool.
+            current = set(self.selection.indices) if self.active_tool=='select' else set()
+            self.activate_tool('select')
+            everything = set(range(len(self.entities)))
+            self.selection.select(everything if name=='all' else everything-current)
+            return
         indices = sorted(self.selection.indices) if self.active_tool=='select' else []
         if not indices:
             raise ValueError('Önce Seç aracıyla öğeleri seçin.')

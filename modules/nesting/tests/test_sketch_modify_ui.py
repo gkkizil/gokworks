@@ -143,6 +143,13 @@ def test_bevel_divide_revert_and_delete(window, qtbot):
     assert ends(sketch.entities[0]) == [40, 0, 4, 0]
     send_command(qtbot, sketch, 'ER')
     assert len(sketch.entities) == 2
+    send_command(qtbot, sketch, 'IS')
+    assert sketch.selection.indices == {0, 1}
+    send_command(qtbot, sketch, 'SA')
+    assert sketch.selection.indices == {0, 1}
+    sketch.selection.select([1])
+    send_command(qtbot, sketch, 'IS')
+    assert sketch.selection.indices == {0}
     sketch.selection.select([])
     sketch.command_input.setText('ER')
     qtbot.keyClick(sketch.command_input, Qt.Key_Return)
