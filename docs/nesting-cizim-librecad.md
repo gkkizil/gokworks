@@ -107,7 +107,7 @@ Geometri türleri: Ç = çizgi, Y = yay, D = daire.
 | Nesne yakalama: uç, orta, merkez, kesişim, dik, teğet, en yakın, çeyrek | F3 menüsü | Tamam | `test_sketch_snap` |
 | Göreli sıfır (relative zero) | `@` son noktaya göre | Kısmi | Taşınabilir göreli sıfır yok. |
 | Eksen kısıtları | Ortho (F8), Shift ile geçici | Tamam | |
-| Bilgi: mesafe (`id`, `dist`), açı (`ia`), alan (`aa`), toplam uzunluk (`ii`) | Seç ve dinamik okuma (L, R, açı) | Kısmi | Ayrı ölçüm araçları yok. |
+| Bilgi: mesafe (`id`, `dist`), açı (`ia`), alan (`aa`), toplam uzunluk (`ii`) | Bilgi › Mesafe, Öğe uzunluğu, İki çizgi arası açı, Çokgen alanı | Tamam | Sonuç durum satırında; çizim değişmez. `ii` seçili öğelerin toplamı yerine tıklanan öğeyi ölçer. Nokta–öğe mesafesi yok. `test_sketch_info` |
 | Katmanlar, bloklar | — | Yok | Ölçü/yazı ile birlikte planlanmalı (kesim dışı katman). |
 
 ## Davranış notları (2.2.1 kaynağına göre)

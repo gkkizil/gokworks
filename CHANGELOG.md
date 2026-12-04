@@ -48,7 +48,8 @@ Kaynak: `7793f30` sonrası `main`.
 - Nesting çizim sekmesinde `?` komutu bütün komutları ve kısayolları listeler.
 - Nesting çizim sekmesine LibreCAD 2.2.1 davranışıyla **Kırp, İki öğeyi kırp, Uzat,
   Boy değiştir, Ötele, Pah, Böl, Taşı/kopyala, Döndür, Ölçekle, Aynala, Gerdir, Çokgen,
-  Ölçü ve Yazı** (ölçü/yazı DXF'te ayrı katmanda, kesime girmez);
+  Ölçü, Yazı ve Bilgi**, çizgi yöntemleri (açılı, yatay/dikey, dik, açıortay, teğet) ve
+  köşede "Kırp" seçeneği (ölçü/yazı DXF'te ayrı katmanda, kesime girmez);
   LibreCAD komut adları (TM, T2, LE, MO, CH, DI, MV, RO, SZ, MI, SS…), araç grupları
   ve yalnız etkin adımın seçenekleri. Karşılaştırma: [docs/nesting-cizim-librecad.md](docs/nesting-cizim-librecad.md).
 - Hidrolik ünitede faz basıncı, pompa/yağ dengesi ve sayısal taşma düzeltmeleri.

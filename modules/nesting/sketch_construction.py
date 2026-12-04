@@ -219,6 +219,24 @@ METHODS = {
             'Silinecek ölçüyü veya yazıyı tıklayın.',
         )),
     },
+    'info': {
+        'distance': Method('İki nokta arası mesafe', (
+            'İlk noktayı tıklayın.',
+            'İkinci noktayı tıklayın; mesafe, ΔX, ΔY ve açı gösterilir.',
+        )),
+        'length': Method('Öğe uzunluğu', (
+            'Ölçülecek çizgi, yay veya daireyi tıklayın.',
+        )),
+        'angle': Method('İki çizgi arası açı', (
+            'Birinci çizgiyi tıklayın.',
+            'İkinci çizgiyi tıklayın.',
+        )),
+        'area': Method('Çokgen alanı', (
+            'Alanın ilk köşesini tıklayın.',
+            'Sonraki köşeyi tıklayın.',
+            'Sonraki köşeyi tıklayın; Enter veya ilk köşe alanı hesaplar.',
+        )),
+    },
     'divide': {
         'point': Method('Noktadan böl', (
             'Bölünecek çizgi veya yayı bölme noktasından tıklayın.',
