@@ -44,6 +44,10 @@ METHODS = {
             'Teğetin başlayacağı noktayı belirtin.',
             'Yay veya daireyi teğetin değeceği taraftan tıklayın.',
         )),
+        'tangent_circles': Method('İki daireye teğet', (
+            'Birinci daire veya yayı teğetin değeceği yerden tıklayın.',
+            'İkinci daire veya yayı tıklayın; dış veya çapraz teğet tıklanan yerlere en yakın olandır.',
+        )),
     },
     'circle': {
         'center_point': Method('Merkez ve çevre', (
@@ -162,6 +166,10 @@ METHODS = {
             'Açıyı yazın (ör. 90 veya A 22,5) ya da referans noktasını belirtin.',
             'Hedef yönü belirtin.',
         )),
+        'move_rotate': Method('Taşı ve döndür', (
+            'Taban noktasını belirtin; açıyı alana veya A 30 diye yazın.',
+            'Hedef noktayı belirtin veya @X,Y girin; öğeler hedefte açı kadar döner.',
+        )),
         'scale': Method('Ölçekle', (
             'Ölçek merkezini belirtin.',
             'Çarpanı yazın (ör. 2 veya F 1,5) ya da referans noktasını belirtin.',
@@ -217,6 +225,24 @@ METHODS = {
         )),
         'erase': Method('Ölçü veya yazıyı sil', (
             'Silinecek ölçüyü veya yazıyı tıklayın.',
+        )),
+    },
+    'info': {
+        'distance': Method('İki nokta arası mesafe', (
+            'İlk noktayı tıklayın.',
+            'İkinci noktayı tıklayın; mesafe, ΔX, ΔY ve açı gösterilir.',
+        )),
+        'length': Method('Öğe uzunluğu', (
+            'Ölçülecek çizgi, yay veya daireyi tıklayın.',
+        )),
+        'angle': Method('İki çizgi arası açı', (
+            'Birinci çizgiyi tıklayın.',
+            'İkinci çizgiyi tıklayın.',
+        )),
+        'area': Method('Çokgen alanı', (
+            'Alanın ilk köşesini tıklayın.',
+            'Sonraki köşeyi tıklayın.',
+            'Sonraki köşeyi tıklayın; Enter veya ilk köşe alanı hesaplar.',
         )),
     },
     'divide': {
@@ -347,6 +373,32 @@ def tangent_from_point(point, curve, pick):
     return Line(point, touch)
 
 
+def tangent_between(first, first_pick, second, second_pick):
+    """Line tangent to two circles or arcs (LibreCAD ``lc``): of the outer and crossing
+    tangents, the one whose contact points are nearest the two picks."""
+    (ax, ay), (bx, by) = first.center, second.center
+    span = distance(first.center, second.center)
+    if span <= EPS:
+        raise ValueError('Eş merkezli dairelerin ortak teğeti yok.')
+    base = atan2(by-ay, bx-ax)
+    options = []
+    for sign in (1, -1):                          # 1: outer tangent, -1: crossing tangent
+        ratio = (first.radius-sign*second.radius)/span
+        if abs(ratio) > 1+EPS:
+            continue
+        spread = acos(max(-1., min(1., ratio)))
+        for turn in (spread, -spread):
+            nx, ny = cos(base+turn), sin(base+turn)
+            touch_a = ax+first.radius*nx, ay+first.radius*ny
+            touch_b = bx+sign*second.radius*nx, by+sign*second.radius*ny
+            if distance(touch_a, touch_b) > EPS and on_curve(first, touch_a) and on_curve(second, touch_b):
+                options.append((distance(touch_a, first_pick)+distance(touch_b, second_pick), touch_a, touch_b))
+    if not options:
+        raise ValueError('Bu iki öğeye ortak teğet bulunamadı (iç içe daireler veya yay dışında kalan teğet).')
+    _gap, start, end = min(options)
+    return Line(start, end)
+
+
 def line_construction(method, points, angle):
     if method == 'horizontal':
         return [angled_line(*points, 0.)]
@@ -460,7 +512,8 @@ def tangent_circle(first, first_pick, second, second_pick, radius):
     return Circle(min(options)[1],radius)
 
 
-def fillet_pair(entities, first_index, first_pick, second_index, second_pick, radius):
+def fillet_pair(entities, first_index, first_pick, second_index, second_pick, radius, *, trim=True):
+    """Round the corner of two lines; with ``trim`` off (LibreCAD's Trim box) the lines stay as they are."""
     first,second = entities[first_index],entities[second_index]
     dx,dy = first.end[0]-first.start[0],first.end[1]-first.start[1]
     ux,uy = second.end[0]-second.start[0],second.end[1]-second.start[1]
@@ -481,6 +534,7 @@ def fillet_pair(entities, first_index, first_pick, second_index, second_pick, ra
 
     line_a,line_b,curve = fillet([retained(first,first_pick),retained(second,second_pick)],corner,radius)
     result = list(entities)
-    result[first_index],result[second_index] = line_a,line_b
+    if trim:
+        result[first_index],result[second_index] = line_a,line_b
     result.append(curve)
     return result

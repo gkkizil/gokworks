@@ -213,5 +213,42 @@ def test_line_methods_from_the_command_line(window, qtbot):
     tangent = sketch.entities[-1]
     assert tangent.start == (100., 30.) and tangent.end[0] > 100.
     assert ((tangent.end[0]-100.)**2 + tangent.end[1]**2) == approx(100.)    # touches the circle
+    sketch.commit([*sketch.entities, Circle((140., 0.), 10.)])
+    send_command(qtbot, sketch, 'LC')                                          # tangent to two circles
+    click(qtbot, sketch, (100., 10.))
+    click(qtbot, sketch, (140., 10.))
+    assert ends(sketch.entities[-1]) == [100, 10, 140, 10]
     send_command(qtbot, sketch, 'L')
     assert sketch.method == 'chain'
+
+
+def test_fillet_trim_box_keeps_the_lines_when_off(window, qtbot):
+    corner = (Line((0., 0.), (40., 0.)), Line((0., 0.), (0., 30.)))
+    sketch = start(qtbot, window, corner)
+    send_command(qtbot, sketch, 'FI')
+    assert sketch.bevel_trim.isVisibleTo(sketch) and sketch.radius.isVisibleTo(sketch)
+    send_command(qtbot, sketch, 'R 5')
+    sketch.bevel_trim.setChecked(False)
+    click(qtbot, sketch, (30., 0.))
+    click(qtbot, sketch, (0., 20.))
+    assert sketch.entities[:2] == list(corner) and isinstance(sketch.entities[2], Arc)
+    assert sketch.entities[2].radius == approx(5.)
+    sketch.undo()
+    sketch.bevel_trim.setChecked(True)
+    click(qtbot, sketch, (30., 0.))
+    click(qtbot, sketch, (0., 20.))
+    assert sketch.entities[0].start == approx((5., 0.)) and sketch.entities[1].start == approx((0., 5.))
+
+
+def test_move_rotate_moves_then_turns_about_the_target(window, qtbot):
+    sketch = start(qtbot, window, SQUARE)
+    sketch.selection.select(range(4))
+    send_command(qtbot, sketch, 'MR')
+    assert sketch.line_angle.isVisibleTo(sketch) and sketch.copies.isVisibleTo(sketch)
+    send_command(qtbot, sketch, 'A 90')
+    assert sketch.line_angle.value() == 90.
+    send_command(qtbot, sketch, '0,0')
+    send_command(qtbot, sketch, '100,0')
+    assert len(sketch.entities) == 4
+    assert [*sketch.entities[0].start, *sketch.entities[0].end] == approx([100, 0, 100, 40])
+    assert [*sketch.entities[1].end] == approx([60, 40])

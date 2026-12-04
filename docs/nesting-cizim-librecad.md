@@ -57,7 +57,7 @@ Geometri türleri: Ç = çizgi, Y = yay, D = daire.
 | Lengthen (`le`) | Uzat › Mesafe kadar (`LE`), Toplam uzunluğa (`BOYT`) | Tamam | Ç, Y | Eksi mesafe kısaltır. Yay açıyla uzar, 360°'yi aşamaz. Daire reddedilir. | aynı |
 | — (Trim ile uzatma) | Uzat › Sınıra kadar (`EX`, `UZAT`) | Tamam | Ç, Y | GOKWORKS eki. Öğe yalnız uzar, ucun ilerisindeki ilk sınıra gider. | aynı |
 | Offset (`mo`, `moff`) | Ötele › Mesafe ve taraf (`MO`), Noktadan geçen | Tamam | Ç, Y, D | Kopya sayısı var. İçe öteleme yarıçapı sıfırlayamaz. "Noktadan geçen" GOKWORKS ekidir. | `test_sketch_transform`, `test_sketch_modify_ui` |
-| Fillet (`fi`) | Köşe › İki çizgi, Ortak köşe (`F`, `FI`) | Kısmi | Ç | LibreCAD'deki "Kırpma" seçeneği ve yay–çizgi radyüsü yok. | `test_sketch_drafting`, `test_manual_layout` |
+| Fillet (`fi`) | Köşe › İki çizgi, Ortak köşe (`F`, `FI`) | Kısmi | Ç | "Kırp" kutusu var (kapalıyken çizgiler korunur); yay–çizgi radyüsü yok. | `test_sketch_drafting`, `test_sketch_modify_ui` |
 | Bevel (`ch`) | Köşe › Pah (`CH`, `PAH`) | Tamam | Ç | Pah 1 / Pah 2 uzunlukları ve Kırp onay kutusu. Komut satırında `4 6` yazılabilir. | `test_sketch_transform`, `test_sketch_modify_ui` |
 | Divide / Cut (`di`, `cut`) | Böl (`DI`) | Tamam | Ç, Y | Daire, LibreCAD'deki gibi önce kırpılmalı. | aynı |
 | Stretch (`ss`) | Dönüştür › Gerdir (`SS`) | Tamam | Ç, Y, D | Pencere içindeki uçlar taşınır. Tek ucu içerde kalan yay açısını korur (LibreCAD bulge). | aynı |
@@ -65,7 +65,7 @@ Geometri türleri: Ç = çizgi, Y = yay, D = daire.
 | Rotate (`ro`) | Dönüştür › Döndür (`RO`) | Tamam | Ç, Y, D | Açı yazılır (`90`, `A 22,5`) ya da referans ve hedefle verilir. Kopya, orijinali koru. | aynı |
 | Scale (`sz`) | Dönüştür › Ölçekle (`SZ`) | Kısmi | Ç, Y, D | Yalnız eş oranlı (X/Y ayrı ölçek yok). Çarpan `2` ya da `F 1,5`. | aynı |
 | Mirror (`mi`) | Dönüştür › Aynala (`MI`) | Tamam | Ç, Y, D | Orijinali koru. Yayın yönü çevrilir. | aynı |
-| Move and Rotate (`mr`) | — | Yok | | | |
+| Move and Rotate (`mr`) | Dönüştür › Taşı ve döndür (`MR`) | Tamam | D | Açı alanı veya `A 30`; kopya k, k·Δ taşınıp taşınmış taban çevresinde k·açı döner (LibreCAD gibi). | `test_sketch_transform`, `test_sketch_modify_ui` |
 | Rotate Two (`r2`) | — | Yok | | | |
 | Revert direction (`md`, `rev`) | Seçime `MD` | Tamam | Ç, Y | Yalnız komut satırından. | `test_sketch_modify`, `test_sketch_modify_ui` |
 | Delete (`er`, `del`) | Seçiliyi sil, Delete, `ER` | Tamam | Hepsi | | `test_sketch_modify_ui` |
@@ -85,7 +85,8 @@ Geometri türleri: Ç = çizgi, Y = yay, D = daire.
 | Rectangle (`re`, `rect`) | Dikdörtgen (`REC`) › Karşılıklı köşeler, Döndürülmüş | Tamam | |
 | Parallel (`pa`, `ll`, `lineoff`) | Ötele | Tamam | |
 | Polygons (`pp`, `pv`, `p2`) | Çokgen › Merkez ve köşe, Merkez ve kenar ortası, İki komşu köşe | Tamam | Kenar sayısı alanı veya komut satırına sayı. `test_sketch_transform`, `test_sketch_modify_ui` |
-| Tangent circle–circle (`lc`), relative angle (`lr`), freehand | — | Yok | |
+| Tangent circle–circle (`lc`) | Çizgi › İki daireye teğet | Tamam | Dış ve çapraz teğetten tıklanan yerlere en yakını; yaylarda teğet noktası yay üzerinde olmalı. `test_sketch_transform`, `test_sketch_modify_ui` |
+| Relative angle (`lr`), freehand | — | Yok | |
 | Circle center, point (`c`, `ci`) | Daire (`C`) › Merkez ve çevre | Tamam | |
 | Circle 2 points (`c2`), 3 points (`c3`), center–radius (`cr`), tan-tan-radius (`tr`) | Daire › Çap üzerinden 2 nokta (`2P`), Çevreden 3 nokta (`3P`), Merkez ve sabit yarıçap, Teğet-teğet-yarıçap (`TTR`) | Tamam | `C2`, `C3`, `CR` LibreCAD adlarıyla da çalışır. |
 | Diğer daire yöntemleri (`cc`, `td`, `tc`, `t3`) | — | Yok | |
@@ -107,7 +108,7 @@ Geometri türleri: Ç = çizgi, Y = yay, D = daire.
 | Nesne yakalama: uç, orta, merkez, kesişim, dik, teğet, en yakın, çeyrek | F3 menüsü | Tamam | `test_sketch_snap` |
 | Göreli sıfır (relative zero) | `@` son noktaya göre | Kısmi | Taşınabilir göreli sıfır yok. |
 | Eksen kısıtları | Ortho (F8), Shift ile geçici | Tamam | |
-| Bilgi: mesafe (`id`, `dist`), açı (`ia`), alan (`aa`), toplam uzunluk (`ii`) | Seç ve dinamik okuma (L, R, açı) | Kısmi | Ayrı ölçüm araçları yok. |
+| Bilgi: mesafe (`id`, `dist`), açı (`ia`), alan (`aa`), toplam uzunluk (`ii`) | Bilgi › Mesafe, Öğe uzunluğu, İki çizgi arası açı, Çokgen alanı | Tamam | Sonuç durum satırında; çizim değişmez. `ii` seçili öğelerin toplamı yerine tıklanan öğeyi ölçer. Nokta–öğe mesafesi yok. `test_sketch_info` |
 | Katmanlar, bloklar | — | Yok | Ölçü/yazı ile birlikte planlanmalı (kesim dışı katman). |
 
 ## Davranış notları (2.2.1 kaynağına göre)

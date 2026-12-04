@@ -63,6 +63,8 @@ def test_construction_methods_and_cad_coordinate_syntax_are_exact():
     assert rounded[0].end==horizontal.end and rounded[1].end==vertical.end
     assert rounded[2].radius==pytest.approx(2.)
     assert rounded[0].start==pytest.approx((2.,0.)) and rounded[1].start==pytest.approx((0.,2.))
+    kept = fillet_pair([horizontal,vertical],0,(9.,0.),1,(0.,9.),2.,trim=False)
+    assert kept[:2]==[horizontal,vertical] and kept[2]==rounded[2]
 
 
 def test_default_circle_takes_two_mouse_points_and_accepts_typed_sizes(window,qtbot,tmp_path):
@@ -110,7 +112,7 @@ def test_tool_menu_arc_entry_and_xy_rulers_follow_the_view(window,qtbot):
     sketch = drawing(window,qtbot)
     view = sketch.view
     circle = sketch.tool_buttons['circle']
-    assert set(sketch.method_actions)=={'circle','arc','rectangle','fillet','trim','extend','transform','offset','polygon','dimension','text','line'}
+    assert set(sketch.method_actions)=={'circle','arc','rectangle','fillet','trim','extend','transform','offset','polygon','dimension','text','line','info'}
     for actions in sketch.method_actions.values():
         assert sum(action.isChecked() for action in actions.values())==1
         icons = [action.icon().pixmap(20,20).toImage() for action in actions.values()]
