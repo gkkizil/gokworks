@@ -482,11 +482,22 @@ class SketchPage(QWidget):
         self.update_tools()
 
     def build_status_bar(self):
+        """Options of the active step on the left, live X/Y and Sığdır on the right."""
         status = QFrame()
         status.setObjectName('sketchStatus')
         row = QHBoxLayout(status)
         row.setContentsMargins(0,3,0,0)
         row.setSpacing(3)
+        row.addWidget(self.build_options())
+        self.cursor_position = ElidedLabel()
+        self.cursor_position.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        row.addWidget(self.cursor_position,1)
+        self.fit_button = self.command('Sığdır','fit',self.view.fit)
+        self.fit_button.setToolTip('Çizimi pencereye sığdırır.')
+        row.addWidget(self.fit_button)
+        return status
+
+    def build_snap_controls(self):
         settings = self.nesting.settings
         self.ortho = self.command('Ortho (F8)','ortho')
         self.ortho.setCheckable(True)
@@ -544,19 +555,11 @@ class SketchPage(QWidget):
             action.setChecked(radius==self.snap_radius)
             action.triggered.connect(lambda checked,radius=radius:self.set_snap_radius(radius))
         self.snap.setMenu(self.snap_menu)
-        self.delete_button = self.command('Seçiliyi sil','delete',self.selection.delete)
-        self.delete_button.setToolTip('Seçili öğeleri sil (Delete)')
-        for control in (self.ortho,self.snap,self.command('Sığdır','fit',self.view.fit),self.delete_button):
-            row.addWidget(control)
-        self.cursor_position = ElidedLabel()
-        self.cursor_position.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
-        row.addWidget(self.cursor_position,1)
         enabled.toggled.connect(self.show_snap_checks)
         self.snap_indicators.toggled.connect(self.show_snap_checks)
         group.triggered.connect(self.show_snap_checks)
         self.show_snap_checks()
         self.set_snap_icons()
-        return status
 
     def set_snap_icons(self):
         for action, name in self.snap_menu_icons.items():
@@ -596,7 +599,7 @@ class SketchPage(QWidget):
                 self.thickness.setValue(sheet.thickness)
         self.material.setCurrentIndex(max(0,index))
 
-    def command(self,title,image,callback=None,*,large=False):
+    def command(self,title,image,callback=None):
         control = QToolButton()
         control.setProperty('ribbonCommand',True)
         control.setProperty('sketchIcon','sketch_'+image)
@@ -604,10 +607,8 @@ class SketchPage(QWidget):
         control.setAccessibleName(title)
         control.setToolTip(title)
         control.setIcon(icon(control.property('sketchIcon'),self.view.colors['accent']))
-        size = 30 if large else 19
-        control.setIconSize(QSize(size,size))
-        style = Qt.ToolButtonTextUnderIcon if large else Qt.ToolButtonTextBesideIcon
-        control.setToolButtonStyle(style)
+        control.setIconSize(QSize(20,20))
+        control.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
         control.setSizePolicy(QSizePolicy.Minimum,QSizePolicy.Fixed)
         if callback:
             control.clicked.connect(callback)
@@ -634,12 +635,14 @@ class SketchPage(QWidget):
 
         drawing = section('Çizim')
         editing = section('Düzenleme')
+        choosing = section('Seçim')
+        snapping = section('Yakalama')
         self.tool_buttons = {}
         self.method_actions = {}
         modes = QButtonGroup(self)
 
-        def tool(title,key,*,large=False):
-            control = self.command(title,key,large=large)
+        def tool(title,key):
+            control = self.command(title,key)
             control.setCheckable(True)
             modes.addButton(control)
             self.tool_buttons[key] = control
@@ -657,29 +660,34 @@ class SketchPage(QWidget):
                     action.triggered.connect(lambda checked,key=key,method=method:self.choose_method(key,method))
                     self.method_actions[key][method] = action
                 control.setMenu(menu)
+            elif key in METHODS:
+                control.setToolTip(f'{title} · {next(iter(METHODS[key].values())).title}')
             return control
 
-        for index,(title,key) in enumerate(self.TOOLS):
-            drawing.addWidget(tool(title,key,large=True),0,index,Qt.AlignTop)
-        self.tool_buttons['select'].setToolTip('Öğe seçin ve sürükleyin. Ctrl ile çoklu seçim, çift tıkla kontur seçimi.')
-        for column,(title,key) in enumerate((('Köşe','fillet'),('Kırp','trim'),('Uzat','extend'),
-                                             ('Dönüştür','transform'))):
-            editing.addWidget(tool(title,key),0,column)
-        editing.addWidget(tool('Ötele','offset'),1,0)
-        editing.addWidget(tool('Böl','divide'),1,1)
-        self.close_line = self.command('Konturu kapat','close',self.close_contour)
-        editing.addWidget(self.close_line,1,2)
-        history = QHBoxLayout()
-        history.setSpacing(2)
+        for index,(title,key) in enumerate(self.TOOLS[1:]):
+            drawing.addWidget(tool(title,key),index//2,index%2)
+        for index,(title,key) in enumerate((('Köşe','fillet'),('Kırp','trim'),('Uzat','extend'),
+                                            ('Dönüştür','transform'),('Ötele','offset'),('Böl','divide'))):
+            editing.addWidget(tool(title,key),index//4,index%4)
         self.undo_button = self.command('Geri al','undo',self.undo)
         self.redo_button = self.command('Yinele','redo',self.redo)
-        for control,keys in ((self.undo_button,'Ctrl+Z'),(self.redo_button,'Ctrl+Y')):
-            control.setToolButtonStyle(Qt.ToolButtonIconOnly)
-            control.setToolTip(f'{control.text()} ({keys})')
-            history.addWidget(control)
-        history.addStretch(1)
-        editing.addLayout(history,1,3)
-        editing.addWidget(self.build_options(),2,0,1,4)
+        self.undo_button.setToolTip('Geri al (Ctrl+Z)')
+        self.redo_button.setToolTip('Yinele (Ctrl+Y)')
+        editing.addWidget(self.undo_button,1,2)
+        editing.addWidget(self.redo_button,1,3)
+        choosing.addWidget(tool('Seç','select'),0,0)
+        self.tool_buttons['select'].setToolTip('Öğe seçin ve sürükleyin. Ctrl ile çoklu seçim, çift tıkla kontur seçimi.')
+        self.delete_button = self.command('Seçiliyi sil','delete',self.selection.delete)
+        self.delete_button.setToolTip('Seçili öğeleri sil (Delete)')
+        choosing.addWidget(self.delete_button,1,0)
+        self.build_snap_controls()
+        snapping.addWidget(self.ortho,0,0)
+        snapping.addWidget(self.snap,1,0)
+        self.ribbon_buttons = [*self.tool_buttons.values(),self.undo_button,self.redo_button,self.delete_button,
+                               self.ortho,self.snap]
+        self.close_line = self.command('Konturu kapat','close',self.close_contour)
+        self.close_line.setToolTip('Çizgi zincirini ilk noktaya bağlar (C).')
+
         toolbar.addStretch(1)
         self.tool_buttons[self.active_tool].setChecked(True)
         for key,control in self.tool_buttons.items():
@@ -726,7 +734,7 @@ class SketchPage(QWidget):
         self.bevel_trim = QCheckBox('Kırp')
         self.bevel_trim.setChecked(True)
         self.bevel_trim.setToolTip('Çizgileri pahın uçlarına kadar kırpar.')
-        for control in (self.keep_original,self.bevel_trim):
+        for control in (self.keep_original,self.bevel_trim,self.close_line):
             row.addWidget(control)
         row.addStretch(1)
         self.option_widgets = {
@@ -736,6 +744,7 @@ class SketchPage(QWidget):
             'bevel':(self.bevel_first_label,self.bevel_first,self.bevel_second_label,self.bevel_second,self.bevel_trim),
             'copies':(self.copies_label,self.copies),
             'keep':(self.keep_original,),
+            'close':(self.close_line,),
         }
         box.setMinimumHeight(self.radius.sizeHint().height())
         for control in (self.radius,self.amount,self.offset_distance,self.bevel_first,self.bevel_second,
@@ -747,6 +756,8 @@ class SketchPage(QWidget):
 
     def visible_options(self):
         key,method = self.active_tool,self.method
+        if key=='line':
+            return {'close'}
         if key=='circle' and method not in ('diameter_points','through_points'):
             return {'radius'}
         if key=='fillet':
@@ -771,7 +782,10 @@ class SketchPage(QWidget):
 
     def update_method_tooltip(self,key):
         title = METHODS[key][self.method_ids[key]].title
-        self.tool_buttons[key].setToolTip(title+' · Diğer yöntemler için oku açın.')
+        control = self.tool_buttons[key]
+        control.setToolTip(f'{control.text()} · {title} · Diğer yöntemler için oku açın.')
+        control.setProperty('sketchIcon',f'sketch_method_{key}_{self.method_ids[key]}')
+        control.setIcon(icon(control.property('sketchIcon'),self.view.colors['accent']))
         for method,action in self.method_actions[key].items():
             action.setText(checked_menu_text(action,METHODS[key][method].title))
 
@@ -1033,6 +1047,19 @@ class SketchPage(QWidget):
             sweep = -value if self.method=='center_cw' else value
             return self.accept_point(*position(center,distance(center,start),angle+sweep))
         raise ValueError('Noktayı X,Y, @X,Y veya @mesafe<açı biçiminde girin.')
+
+    WIDE_RIBBON = 1060
+
+    def resizeEvent(self,event):
+        super().resizeEvent(event)
+        self.fit_ribbon()
+
+    def fit_ribbon(self):
+        """Names beside the icons when there is room, LibreCAD-style icons with tooltips otherwise."""
+        style = Qt.ToolButtonTextBesideIcon if self.width()>=self.WIDE_RIBBON else Qt.ToolButtonIconOnly
+        for control in self.ribbon_buttons:
+            if control.toolButtonStyle()!=style:
+                control.setToolButtonStyle(style)
 
     def showEvent(self,event):
         super().showEvent(event)

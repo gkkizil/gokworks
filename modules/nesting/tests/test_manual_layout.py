@@ -168,10 +168,14 @@ def test_sketch_tab_saves_dxf_and_transfers_via_separate_actions(window,qtbot,tm
         window.set_theme(theme)
         window.resize(820,560); qtbot.wait(60)
         assert sketch.view.height()>=105
-        for control in commands + [sketch.save_button,sketch.transfer_button]:
+        contextual = [sketch.close_line]          # shown only while the line tool is active
+        for control in [c for c in commands if c not in contextual] + [sketch.save_button,sketch.transfer_button]:
             assert control.isVisible() and sketch.rect().contains(control.mapTo(sketch,control.rect().bottomRight()))
+        assert not sketch.close_line.isVisible()
     sketch.code.setText('Çizim parçası')
     qtbot.mouseClick(sketch.tool_buttons['line'],Qt.LeftButton)
+    assert sketch.close_line.isVisible() and sketch.rect().contains(
+        sketch.close_line.mapTo(sketch,sketch.close_line.rect().bottomRight()))
     command = sketch.coordinate_button
     for x,y in ((0,0),(60,0),(60,35),(0,35)):
         sketch.x.setValue(x); sketch.y.setValue(y)
