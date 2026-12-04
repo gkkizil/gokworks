@@ -80,6 +80,7 @@ Kaynak: `7793f30` sonrası `main`.
 - Seçimde `SI` (çizginin kestiği öğeleri seç) ve `TN` (seçimi kaldır); sola dönük kılavuzda
   yazı sağa hizalı.
 - Blok eklemede ayrı açı ve ölçek alanı; blok yeniden adlandırma (`BR`) ve kitaplıktan silme (`BD`).
+- Katman kilidi (`LK`, Katmanlar menüsü): kilitli katmandaki öğeler değişmez, DXF'te kilitli yazılır.
 - Hidrolik ünitede faz basıncı, pompa/yağ dengesi ve sayısal taşma düzeltmeleri.
 - Kullanıcı sayıları için tek kural (`shared/numbers.py`; ağırlık aracı kullanıyor).
 - Dosya yazımı tek ortak atomik yazıcıda toplandı; ekrandaki "SOLIDWORKS"

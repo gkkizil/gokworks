@@ -117,3 +117,36 @@ def test_block_rename_remove_and_scaled_insert(window, qtbot, monkeypatch):
     assert not sketch.blocks and sketch.entities[-1] == Circle(approx((70, 30)), approx(10))
     path = save_sketch_dxf(sketch.entities, sketch.nesting.settings.path.parent/'blok.dxf', blocks=tuple(sketch.blocks.values()))
     assert 'Delik büyük' not in ezdxf.readfile(path).blocks
+
+
+def test_locked_layers_keep_their_items_but_allow_new_ones(window, qtbot, tmp_path):
+    from modules.nesting.sketch_blocks import locked_change
+    square = rectangle((0, 0), (100, 60))
+    note = Note((10, 70), 'Not')
+    assert locked_change({'0'}, square, [], [*square, Circle((50, 30), 5)], []) is None
+    assert 'Kesim katmanı kilitli' in locked_change({'0'}, square, [], square[1:], [])
+    assert 'Yazı katmanı kilitli' in locked_change({'GOKWORKS-YAZI'}, square, [note], square, [])
+    assert locked_change({'GOKWORKS-YAZI'}, square, [note], square[1:], [note, Mark((1, 1))]) is None
+    drawing = [*square, Line((50., -10.), (50., 70.))]
+    sketch = start(qtbot, window, drawing)
+    send_command(qtbot, sketch, 'LK kesim')
+    assert sketch.locked_layers == {'0'} and sketch.lock_actions['0'].isChecked()
+    send_command(qtbot, sketch, 'TM')                                    # trimming changes an existing line
+    click(qtbot, sketch, (20, 0))
+    click(qtbot, sketch, (50, -6))
+    assert sketch.entities == drawing and 'kilitli' in sketch.note.text()
+    send_command(qtbot, sketch, 'ESC')
+    send_command(qtbot, sketch, 'SA')
+    sketch.selection.delete()
+    assert len(sketch.entities) == 5 and 'kilitli' in sketch.note.text()
+    send_command(qtbot, sketch, 'C')                                     # drawing new geometry still works
+    send_command(qtbot, sketch, '70,30')
+    send_command(qtbot, sketch, 'R 4')
+    assert sketch.entities[-1] == Circle(approx((70, 30)), approx(4))
+    path = save_sketch_dxf(sketch.entities, tmp_path/'kilit.dxf', locked_layers=('0',))
+    assert ezdxf.readfile(path).layers.get('0').is_locked()
+    sketch.lock_actions['0'].setChecked(False)                         # menu unlocks
+    assert not sketch.locked_layers
+    send_command(qtbot, sketch, 'SA')
+    sketch.selection.delete()
+    assert sketch.entities == []

@@ -17,7 +17,7 @@ from gui_qt.icons import icon
 from gui_qt.theme import COLORS
 from shared.numbers import parse
 from .sketch import Arc, Circle, Curve, Line, distance, distance_to_entity, drawn_part, fillet, save_sketch_dxf
-from .sketch_blocks import LAYERS, insert_block, layer_named, layer_of, make_block, remove_block, rename_block
+from .sketch_blocks import LAYERS, insert_block, layer_named, layer_of, locked_change, make_block, remove_block, rename_block
 from .sketch_polyline import delete_between, delete_node, join, offset_chain, trim_segments
 from .sketch_construction import METHODS, bisector_lines, circle_with_radius, line_construction, orthogonal_line, relative_line, tangent_arc, tangent_between, tangent_from_point,\
      circle_by_arc, construction, coordinate, ellipse_inscribed, fillet_pair, tangent_circle_through, position, scalar, tangent_circle
@@ -482,7 +482,7 @@ class SketchPage(QWidget):
             'TM kırp · T2 iki öğeyi kırp · EX uzat · LE boy değiştir (eksi kısaltır) · BOYT toplam uzunluk · '
             'EA elips · AE eliptik yay · EI dört çizgiye teğet elips · EB kutuya elips · EF/E3/E4 elips · SPL/SP spline · ALINE açılı, LH/LV yatay/dikey, BI açıortay, LT teğet, LC iki daireye teğet, OR dik çizgi, LR çizgiye göre açılı, XL yardımcı çizgi · PP/PV/P2 çokgen (sayı: kenar) · DA/DH/DV/DR/DD/DG ölçü · TX yazı · LD kılavuz · ID/DIST mesafe · IP nokta-öğe mesafesi · II uzunluk (seçimde toplam) · IA açı · AA alan · MV taşı · MR taşı ve döndür · R2 iki merkezli döndür · RO döndür · SZ ölçekle · MI aynala · SS gerdir · MO ötele · CH pah · DI böl · '
             'N sayı kopya · ER sil · MD yön çevir (seçime) · SA tümünü seç · TN seçimi kaldır · SI çizginin kestiklerini seç · MP özellikler · IS seçimi ters çevir · '
-            'BC/IB blok oluştur/ekle · BR yeniden adlandır · BD bloğu sil · LA katman · SEÇ seçim · C (çizgide) konturu kapat · U geri al · YİNELE · ESC iptal. '
+            'BC/IB blok oluştur/ekle · BR yeniden adlandır · BD bloğu sil · LA katman göster/gizle · LK katman kilidi · SEÇ seçim · C (çizgide) konturu kapat · U geri al · YİNELE · ESC iptal. '
             'Nokta: X,Y · @X,Y göreli · @mesafe<açı · RZ X,Y göreli sıfır, RZL kilitle. Daire/radyüs: R değer, D değer (çap). '
             'Tuşlar: F3 nesne yakalama · F8 Ortho · F12 dinamik giriş · Ctrl+Z / Ctrl+Y.')
 
@@ -507,6 +507,7 @@ class SketchPage(QWidget):
         self.blocks = {}
         self.block_source = ()
         self.hidden_layers = set()
+        self.locked_layers = set()
         self.active_tool = 'select'
         self.fitted = False
         self.last_transfer = None
@@ -627,7 +628,7 @@ class SketchPage(QWidget):
         row.addWidget(self.cursor_position,1)
         self.layer_button = self.command('Katmanlar','layers')
         self.layer_button.setPopupMode(QToolButton.InstantPopup)
-        self.layer_button.setToolTip('Ölçü, yazı, nokta, yardımcı çizgi ve tarama katmanlarını göster / gizle (LA <katman>).')
+        self.layer_button.setToolTip('Açıklama katmanlarını göster / gizle (LA <katman>), katmanları kilitle (LK <katman>).')
         layers = QMenu(self.layer_button)
         self.layer_actions = {}
         for name,title in LAYERS:
@@ -637,6 +638,13 @@ class SketchPage(QWidget):
             action.setEnabled(name!='0')                   # the cut geometry always stays visible
             action.toggled.connect(lambda shown,name=name:self.show_layer(name,shown))
             self.layer_actions[name] = action
+        locks = layers.addMenu('Kilitli katmanlar (LK)')
+        self.lock_actions = {}
+        for name,title in LAYERS:
+            action = locks.addAction(title)
+            action.setCheckable(True)
+            action.toggled.connect(lambda locked,name=name:self.lock_layer(name,locked))
+            self.lock_actions[name] = action
         self.layer_button.setMenu(layers)
         row.addWidget(self.layer_button)
         self.block_button = self.command('Bloklar','block')
@@ -1217,6 +1225,14 @@ class SketchPage(QWidget):
             if name=='0':
                 raise ValueError('Kesim katmanı gizlenemez.')
             self.show_layer(name,name in self.hidden_layers)
+            return True
+        if option in ('lk','layerlock','kilit'):
+            if not argument.strip():
+                self.note.setText('Kilitli katmanlar: '+(', '.join(title for name,title in LAYERS if name in self.locked_layers)
+                                                        or 'yok')+' · Kilitle/aç: LK <katman>')
+                return True
+            name = layer_named(argument)
+            self.lock_layer(name,name not in self.locked_layers)
             return True
         if option in ('br','blockrename','blokadı'):
             self.rename_current_block(original.strip().partition(' ')[2])
@@ -1815,6 +1831,11 @@ class SketchPage(QWidget):
         annotations = self.annotations if annotations is None else annotations
         if entities==self.entities and annotations==self.annotations:
             return
+        refused = locked_change(self.locked_layers,self.entities,self.annotations,entities,annotations)
+        if refused:
+            self.view.set_entities(self.entities)
+            self.note.setText(refused)
+            return
         self.past.append((self.entities,frozenset(self.selection.indices),self.annotations))
         self.past = self.past[-100:]; self.future.clear()
         self.entities = entities
@@ -1955,6 +1976,13 @@ class SketchPage(QWidget):
             self.note.setText(str(error))
             return
         self.note.setText(f'"{name}" bloğu kitaplıktan silindi; yerleştirilmiş kopyalar çizimde kalır.')
+
+    def lock_layer(self,name,locked):
+        if locked==(name in self.locked_layers):
+            return
+        self.locked_layers ^= {name}
+        self.lock_actions[name].setChecked(locked)
+        self.note.setText(f'{dict(LAYERS)[name]} katmanı {"kilitlendi: görünür ve yakalanır, değiştirilemez" if locked else "kilidi açıldı"}.')
 
     def show_layer(self,name,shown):
         if shown==(name not in self.hidden_layers):
@@ -2509,7 +2537,8 @@ class SketchPage(QWidget):
             if path.suffix.casefold()!='.dxf':
                 raise ValueError('Çizim dosyasının uzantısı .dxf olmalı.')
             save_sketch_dxf(self.entities,path,overwrite=path.exists(),annotations=self.annotations,
-                            blocks=tuple(self.blocks.values()),hidden_layers=tuple(self.hidden_layers))
+                            blocks=tuple(self.blocks.values()),hidden_layers=tuple(self.hidden_layers),
+                            locked_layers=tuple(sorted(self.locked_layers)))
         except (ValueError,OSError) as error:
             self.note.setText(str(error))
         else:

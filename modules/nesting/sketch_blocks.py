@@ -8,7 +8,8 @@ section, so the library travels with the file.
 
 Layers are the fixed GOKWORKS layers: cut geometry on ``0`` and one layer per
 annotation kind. Annotation layers can be hidden on the canvas; a hidden layer
-is written switched off in the DXF.
+is written switched off in the DXF. Any layer can be locked: its items stay
+visible and snappable but cannot be changed or erased (written locked).
 """
 
 from dataclasses import dataclass
@@ -53,6 +54,22 @@ def _checked_name(name):
     if not name or len(name) > MAX_NAME or any(c in name for c in '<>/\\":;?*|=`'):
         raise ValueError('Blok adı 1–64 karakter olmalı ve <>/\\":;?*|=` içermemeli.')
     return name
+
+
+def locked_change(locked, entities, annotations, new_entities, new_annotations):
+    """LibreCAD layer lock: the message if a change touches existing items of a locked layer, else None.
+
+    New items may still be added; existing ones on a locked layer must stay as they are, in order.
+    """
+    titles = dict(LAYERS)
+    if '0' in locked and list(new_entities[:len(entities)]) != list(entities):
+        return f'{titles["0"]} katmanı kilitli: mevcut öğeler değiştirilemez. Kilidi Katmanlar menüsünden (LK) açın.'
+    for name in sorted(locked-{'0'}):
+        before = [item for item in annotations if layer_of(item) == name]
+        after = [item for item in new_annotations if layer_of(item) == name]
+        if after[:len(before)] != before:
+            return f'{titles[name]} katmanı kilitli: öğeleri silinemez veya değiştirilemez. Kilidi Katmanlar menüsünden (LK) açın.'
+    return None
 
 
 @dataclass(frozen=True)
@@ -111,5 +128,5 @@ def write_blocks(document, blocks, write_entity):
             write_entity(definition, entity)
 
 
-__all__ = ['LAYERS', 'Block', 'Line', 'insert_block', 'layer_named', 'layer_of', 'make_block', 'remove_block',
+__all__ = ['LAYERS', 'Block', 'Line', 'insert_block', 'layer_named', 'layer_of', 'locked_change', 'make_block', 'remove_block',
            'rename_block', 'write_blocks']
