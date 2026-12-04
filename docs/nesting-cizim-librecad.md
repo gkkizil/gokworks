@@ -64,7 +64,7 @@ Geometri türleri: Ç = çizgi, Y = yay, D = daire.
 | Stretch (`ss`) | Dönüştür › Gerdir (`SS`) | Tamam | Ç, Y, D | Pencere içindeki uçlar taşınır. Tek ucu içerde kalan yay açısını korur (LibreCAD bulge). | aynı |
 | Move / Copy (`mv`) | Dönüştür › Taşı / kopyala (`MV`) | Tamam | Ç, Y, D | Kopya sayısı ve orijinali koru. Önce seçilen öğeler kullanılır ya da tıklanıp Enter ile onaylanır. | aynı |
 | Rotate (`ro`) | Dönüştür › Döndür (`RO`) | Tamam | Ç, Y, D | Açı yazılır (`90`, `A 22,5`) ya da referans ve hedefle verilir. Kopya, orijinali koru. | aynı |
-| Scale (`sz`) | Dönüştür › Ölçekle (`SZ`) | Kısmi | Ç, Y, D | Yalnız eş oranlı (X/Y ayrı ölçek yok). Çarpan `2` ya da `F 1,5`. | aynı |
+| Scale (`sz`) | Dönüştür › Ölçekle (`SZ`) | Tamam | Ç, Y, D, E, S | Eş oranlı: çarpan `2`, `F 1,5` ya da referans ve hedef noktası. X/Y ayrı (LibreCAD "isotropic" kapalı): `F 2;0,5`; daire ve yay elipse dönüşür, elips asıl eksenlerine getirilip DXF'e doğru yazılır. Kopya sayısı ve orijinali koru çalışır. | `test_sketch_transform`, `test_sketch_curve` |
 | Mirror (`mi`) | Dönüştür › Aynala (`MI`) | Tamam | Ç, Y, D | Orijinali koru. Yayın yönü çevrilir. | aynı |
 | Move and Rotate (`mr`) | Dönüştür › Taşı ve döndür (`MR`) | Tamam | D | Açı alanı veya `A 30`; kopya k, k·Δ taşınıp taşınmış taban çevresinde k·açı döner (LibreCAD gibi). | `test_sketch_transform`, `test_sketch_modify_ui` |
 | Rotate Two (`r2`) | Dönüştür › İki merkezli döndür (`R2`) | Tamam | D | İki açı alanı veya `90 -90`; ikinci merkez birinci dönüşle taşınır (LibreCAD gibi). Kopya/orijinali koru. | `test_sketch_transform`, `test_sketch_modify_ui` |
@@ -99,7 +99,7 @@ Geometri türleri: Ç = çizgi, Y = yay, D = daire.
 | Spline (`spl`, `sf`), spline through points (`sp`, `stp`) | Eğri › Kontrol noktalı spline, Noktalardan geçen spline | Tamam | Kübik B-spline; Enter bitirir, ilk noktaya tıklamak kapatır, Esc vazgeçer. DXF SPLINE kontrol noktalarıyla yazılır, böylece kesim çizilenle aynıdır. Yön çevir (`MD`) çalışır. `test_sketch_curve` |
 | Freehand (`fh`) | — | Yok | Kesim için uygun değil. |
 | Polyline (`pl`) | Çizgi › Çoklu çizgi (`PL`), "Yay" kutusu | Kısmi | Çizgi ve teğet yay parçaları, `C` ile kapatma. Tek nesne değil: ayrı LINE/ARC olarak kaydedilir, Nesting uçları birleştirir. Polyline düzenleme komutları yok. `test_sketch_modify_ui` |
-| Text (`tx`, `mt`) | Yazı › Yazı ekle (`TX`, `MT`), Ölçü veya yazıyı sil | Kısmi | Tek satır, yükseklik seçilir. Çok satır, yazı tipi ve açı yok. `test_sketch_annotation` |
+| Text (`tx`, `mt`) | Yazı › Yazı ekle (`TX`, `MT`), Ölçü veya yazıyı sil | Kısmi | Yükseklik seçilir; `\P` ile çok satır (DXF MTEXT, tek satır TEXT). Yazı tipi ve açı alanı yok. `test_sketch_annotation` |
 | Dimensions aligned (`da`), horizontal (`dh`), vertical (`dv`), radius (`dr`), diameter (`dd`) | Ölçü (`DA`, `DH`, `DV`, `DR`, `DD`) | Tamam | Yazı yüksekliği seçilir, ondalık virgül. Ölçüler geometriye bağlı değil, geometri değişince güncellenmez. `test_sketch_annotation` |
 | Point (`po`) | Nokta (`PO`) | Tamam | DXF POINT, `GOKWORKS-NOKTA` katmanında; kesime girmez, Yazı › Sil ile silinir. Nokta stili (PDMODE) yok. `test_sketch_annotation` |
 | Angular dimension (`dg`) | Ölçü › Açı (`DG`) | Tamam | İki çizgi, sonra yay yeri; yayın bulunduğu bölgedeki açı. DXF açısal DIMENSION. `test_sketch_annotation` |

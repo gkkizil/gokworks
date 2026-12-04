@@ -212,3 +212,38 @@ def test_line_trims_at_a_drawn_ellipse(window, qtbot):
     click(qtbot, sketch, (0, -20))
     click(qtbot, sketch, (-70, 0))
     assert sketch.entities[-1].end == approx((-50, 0), abs=1e-6)
+
+
+def test_separate_x_y_scale_turns_circles_and_arcs_into_ellipses(tmp_path):
+    from modules.nesting.sketch import Arc, arc_through
+    from modules.nesting.sketch_transform import scale_copy, scaled_xy
+    oval = scaled_xy(Circle((10, 0), 5), (0, 0), 2, 1)
+    assert oval.kind == 'ellipse' and oval.definition == (approx((20, 0)), approx((30, 0)), approx((20, 5)))
+    arc = arc_through((5, 0), (0, 5), (-5, 0))
+    half = scaled_xy(arc, (0, 0), 1, 3)
+    assert half.start == approx((5, 0)) and half.end == approx((-5, 0))
+    assert max(p[1] for p in half.points) == approx(15)
+    assert scaled_xy(Line((1, 1), (2, 3)), (0, 0), 2, 3) == Line((2, 3), (4, 9))
+    assert isinstance(scale_copy([arc], {0}, (0, 0), 2)[0][0], Arc)            # isotropic stays an arc
+    # A turned ellipse scaled along X is no longer on its old axes: the DXF ellipse must still match.
+    skew = scaled_xy(rotated(ellipse((0, 0), (40, 0), (0, 10)), (0, 0), 30), (0, 0), 1.5, .5)
+    (cx, cy), (mx, my), (nx, ny) = skew.definition
+    assert abs((mx-cx)*(nx-cx)+(my-cy)*(ny-cy)) < 1e-6 and distance((cx, cy), (mx, my)) >= distance((cx, cy), (nx, ny))
+    path = tmp_path/'skew.dxf'
+    save_sketch_dxf([skew], path)
+    written = next(iter(ezdxf.readfile(path).modelspace()))
+    for vertex in written.vertices([.3, 1.7, 4.]):
+        assert distance(nearest_on_entity(skew, tuple(vertex)[:2]), tuple(vertex)[:2]) < .05
+
+
+def test_scale_with_separate_factors_from_the_command_line(window, qtbot):
+    sketch = start(qtbot, window, [Circle((0, 0), 10), Line((-10, -20), (10, -20))])
+    for text in ('sa', 'sz'):
+        send_command(qtbot, sketch, text)
+    for text in ('0,0', 'F 2;0,5'):
+        send_command(qtbot, sketch, text)
+    oval, line = sketch.entities
+    assert oval.kind == 'ellipse' and oval.definition[1] == approx((20, 0)) and oval.definition[2] == approx((0, 5))
+    assert line == Line((-20, -10), (20, -10))
+    sketch.undo()
+    assert sketch.entities[0] == Circle((0, 0), 10)

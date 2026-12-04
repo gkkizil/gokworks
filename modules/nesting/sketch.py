@@ -91,7 +91,28 @@ def ellipse(center, major, minor, params=(0., 2*pi)):
     return _ellipse_curve(((cx, cy), (mx, my), (cx+nx, cy+ny)), (t0, t1))
 
 
+def _principal(definition, params):
+    """The same ellipse on its perpendicular axes, the major one first (DXF needs ratio ≤ 1).
+
+    Any pair of conjugate half axes A, B works for p(t) = c + cos t·A + sin t·B; an
+    affine map (X/Y scale) keeps them conjugate but not perpendicular.
+    """
+    (cx, cy), (mx, my), (nx, ny) = definition
+    ax, ay, bx, by = mx-cx, my-cy, nx-cx, ny-cy
+    t0, t1 = params
+    turn = atan2(2*(ax*bx+ay*by), ax*ax+ay*ay-bx*bx-by*by)/2
+    if abs(turn) > 1e-12:
+        c, s = cos(turn), sin(turn)
+        ax, ay, bx, by = ax*c+bx*s, ay*c+by*s, -ax*s+bx*c, -ay*s+by*c
+        t0, t1 = t0-turn, t1-turn
+    if hypot(bx, by) > hypot(ax, ay)+EPS:
+        ax, ay, bx, by = bx, by, -ax, -ay
+        t0, t1 = t0-pi/2, t1-pi/2
+    return ((cx, cy), (cx+ax, cy+ay), (cx+bx, cy+by)), (t0, t1)
+
+
 def _ellipse_curve(definition, params):
+    definition, params = _principal(definition, params)
     (cx, cy), (mx, my), (nx, ny) = definition
     t0, t1 = params
     count = max(8, int(CURVE_SEGMENTS*abs(t1-t0)/(2*pi)))

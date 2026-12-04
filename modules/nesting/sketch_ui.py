@@ -1183,6 +1183,12 @@ class SketchPage(QWidget):
             # Like R 8,5 for a circle: A 22,5 / F 1,5; a bare number without a comma also works.
             option,_,argument = original.strip().partition(' ')
             names = ('a','açı','angle') if method=='rotate' else ('f','çarpan','factor')
+            if method=='scale' and option.casefold() in names and ';' in argument:
+                # LibreCAD without "isotropic": F 2;0,5 scales X by 2 and Y by 0,5.
+                first,_,second = argument.partition(';')
+                values = (parse(first,'X çarpanı'),parse(second,'Y çarpanı'))
+                self.finish_construction(self.transform_value(*values)[0])
+                return True
             if option.casefold() in names:
                 value = parse(argument,'Açı' if method=='rotate' else 'Çarpan')
             elif ',' in original:
@@ -2009,12 +2015,12 @@ class SketchPage(QWidget):
             raise ValueError('Referans noktası merkezden farklı olmalı.')
         return scale_copy(self.entities,self.modify_indices,center,distance(center,target)/size,**options)
 
-    def transform_value(self,value):
+    def transform_value(self,value,value_y=None):
         center = self.pending[0]
         options = dict(keep=self.keep_original.isChecked(),number=self.copies.value())
         if self.method=='rotate':
             return rotate_copy(self.entities,self.modify_indices,center,value,**options)
-        return scale_copy(self.entities,self.modify_indices,center,value,**options)
+        return scale_copy(self.entities,self.modify_indices,center,value,value_y,**options)
 
     def show_modify(self):
         self.view.set_selection(tuple(self.entities[i] for i in sorted(self.modify_indices)),())

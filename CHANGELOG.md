@@ -56,6 +56,8 @@ Kaynak: `7793f30` sonrası `main`.
   ve spline (`SPL`, `SP`); DXF'e tam ELLIPSE/SPLINE yazılır, delik olarak aktarılabilir.
 - Daire yöntemleri: 2 nokta ve yarıçap (`CC`), teğet ve 2 nokta (`TD`), iki teğet ve
   nokta (`TR`), üç öğeye teğet (`T3`), yaydan daire (`CBA`).
+- Ölçekle'de X/Y ayrı çarpan (`F 2;0,5`; daire ve yay elipse dönüşür) ve yazıda `\P` ile
+  çok satır (DXF MTEXT).
 - Hidrolik ünitede faz basıncı, pompa/yağ dengesi ve sayısal taşma düzeltmeleri.
 - Kullanıcı sayıları için tek kural (`shared/numbers.py`; ağırlık aracı kullanıyor).
 - Dosya yazımı tek ortak atomik yazıcıda toplandı; ekrandaki "SOLIDWORKS"

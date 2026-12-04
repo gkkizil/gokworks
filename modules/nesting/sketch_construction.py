@@ -243,7 +243,7 @@ METHODS = {
         )),
         'scale': Method('Ölçekle', (
             'Ölçek merkezini belirtin.',
-            'Çarpanı yazın (ör. 2 veya F 1,5) ya da referans noktasını belirtin.',
+            'Çarpanı yazın (ör. 2, F 1,5 ya da X ve Y ayrı: F 2;0,5) veya referans noktasını belirtin.',
             'Hedef noktayı belirtin.',
         )),
         'mirror': Method('Aynala', (
@@ -584,7 +584,7 @@ def curve_construction(method, points):
     sweep = (end-start) % (2*pi)
     if sweep <= 1e-9:
         raise ValueError('Yayın başlangıç ve bitiş yönleri farklı olmalı.')
-    return ellipse(center, major, whole.definition[2], (start, start+sweep))
+    return ellipse(*whole.definition, (start, start+sweep))
 
 
 def construction(tool, method, points, size, sides=6):
