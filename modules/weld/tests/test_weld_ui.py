@@ -42,7 +42,7 @@ def test_sketch_shows_the_weld_and_loads_and_the_verdict_says_what_to_do(qtbot, 
     assert 'YETERLİ' in labels(verdict, 'verdict')
 
     page.form.set_value('count', '2'); page.form.set_value('size_kind', 'Bacak z'); page.form.set_value('size', '6')
-    page.form.set_value('across_force', '300000')
+    page.form.set_value('across_force', '300')
     qtbot.waitUntil(lambda: page.result.count == 2 and page.result.across_n == 300000)
     assert len(weld.tagged['weld_section']) == 2 and 'toplam 200 mm' in labels(weld)
     assert page.headline.text().startswith('Dikiş yetersiz')
@@ -51,6 +51,22 @@ def test_sketch_shows_the_weld_and_loads_and_the_verdict_says_what_to_do(qtbot, 
     qtbot.waitUntil(lambda: page.result.thin_plate_mm == 12)
     assert page.summary.text().startswith('Boğazı a = 6 mm')
     assert 'YETERSİZ' in labels(verdict, 'verdict') and 'Çözüm' in labels(verdict, 'verdict')
+
+
+def test_forces_are_typed_in_kn_or_kg_and_converted_when_the_unit_changes(qtbot, tmp_path):
+    window, page = open_page(qtbot, tmp_path)
+    caption = page.form.form.labelForField(page.form.fields['along_force'])
+    assert page.form.value('force_unit') == 'kN' and caption.text() == 'Boyuna yük F∥ · kN'
+    assert page.result.along_n == 10000
+    page.form.set_value('force_unit', 'kg')
+    qtbot.waitUntil(lambda: page.result.force_unit == 'kg')
+    assert page.form.value('along_force') == '1019,72' and caption.text() == 'Boyuna yük F∥ · kg'
+    assert abs(page.result.along_n-10000) < .1
+    assert 'kg taşır' in page.summary.text()
+    assert 'F∥ = 1.020 kg' in labels(page.diagrams['weld'].vector)
+    page.form.set_value('force_unit', 'kN')
+    qtbot.waitUntil(lambda: page.result.force_unit == 'kN')
+    assert page.form.value('along_force') == '10'
 
 
 def test_every_input_explains_itself(qtbot, tmp_path):

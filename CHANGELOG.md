@@ -46,8 +46,8 @@ Kaynak: `7793f30` sonrası `main`.
 
 **Diğer**
 - Köşe kaynağı için yönsel ve basitleştirilmiş ön boyutlandırma. Kaynak ölçüsü
-  boğaz a veya bacak z, dikiş sayısı ve kuvvet *dikiş boyunca / dikişe dik* olarak
-  girilir. Kesit ve üstten görünüş çizimi, sade dilde “yeterli / yetersiz” sonucu,
+  boğaz a veya bacak z, dikiş sayısı ve yük kN veya kg olarak *dikiş boyunca / dikişe
+  dik* girilir. Kesit ve üstten görünüş çizimi, sade dilde “yeterli / yetersiz” sonucu,
   taşınabilecek yük ve yetmezse önerilen boğaz ya da dikiş boyu gösterilir.
 - Rulmanlarda ISO 281 temel nominal ömür, devirden saate dönüşüm ve a1 katsayısı.
   Sayfada yükleri gösteren şematik rulman kesiti, güvenilirliğe göre ömür

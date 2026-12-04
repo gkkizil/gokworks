@@ -4,8 +4,9 @@ from PySide6.QtCore import Qt
 
 from gui_qt.calculations import CalculationPage
 from gui_qt.components import Disclosure, card, label, section_header
+from shared.numbers import parse
 from . import rules
-from .diagram import draw_verdict, draw_weld, kilonewton, number, remedy
+from .diagram import draw_verdict, draw_weld, force_text, number, remedy
 
 
 def fmt(value):
@@ -21,6 +22,8 @@ HELP = dict(
     length='Tek bir dikişin tam ölçüde dolu boyu. Başlangıç ve bitişteki krater hesaba katılmaz.',
     count='Yükü birlikte taşıyan eş dikiş sayısı. Parçanın iki yanı kaynaklıysa 2 girin.',
     thin_plate='Kaynaklanan parçalardan ince olanın kalınlığı. Kaynağın ne kadar büyük olabileceğini sınırlar.',
+    force_unit='Kuvveti kN (kilonewton) ya da kg (o kütlenin ağırlığı, 1 kg ≈ 9,81 N) olarak girin. '
+               'Birim değişince girilen değerler çevrilir.',
     along_force='Dikiş çizgisi boyunca, onu kaydırmaya çalışan kuvvet. Yoksa 0 girin.',
     across_force='Dikiş çizgisine dik, parçayı kaynaktan koparmaya çalışan kuvvet. Yoksa 0 girin.',
     gamma_m2='Kaynak için güvenlik katsayısı. EN 1993-1-8 önerisi 1,25; şartname başka değer vermiyorsa değiştirmeyin.',
@@ -30,7 +33,7 @@ HELP = dict(
 
 GUIDE = ('<b>1. Malzemeyi seçin.</b> İki parçadan zayıf olanı.<br>'
          '<b>2. Kaynağı tanımlayın.</b> Ölçüsünü (a veya z), dikiş boyunu ve kaç dikiş olduğunu yazın.<br>'
-         '<b>3. Yükü girin.</b> Kuvveti dikiş boyunca ve dikişe dik olarak ayırın. '
+         '<b>3. Yükü girin.</b> Birimi (kN veya kg) seçin; yükü dikiş boyunca ve dikişe dik olarak ayırın. '
          'Sağda dikişin yeterli olup olmadığı ve gerekirse ne yapılacağı yazar.')
 
 FORMULAS = ('Boğaz alanı: <b>A = a · n · L</b><br>'
@@ -55,8 +58,12 @@ class WeldPage(CalculationPage):
         self.hint(form.text('count', 'Dikiş sayısı', '1'), 'count')
         self.hint(form.text('thin_plate', 'Levha kalınlığı t · mm', '8'), 'thin_plate')
         form.form.addRow(section_header('Yük'))
-        self.hint(form.text('along_force', 'Boyuna kuvvet F∥ · N', '10000'), 'along_force')
-        self.hint(form.text('across_force', 'Dik kuvvet F⊥ · N', '0'), 'across_force')
+        self.hint(form.combo('force_unit', 'Yük birimi', ('kN', 'kg')), 'force_unit')
+        self.hint(form.text('along_force', 'Boyuna yük F∥', '10'), 'along_force')
+        self.hint(form.text('across_force', 'Dik yük F⊥', '0'), 'across_force')
+        self.unit = form.value('force_unit')
+        form.fields['force_unit'].currentTextChanged.connect(self.convert_forces)
+        self.label_forces()
         form.form.addRow(section_header('İleri ayarlar · genelde değiştirmeyin'))
         self.hint(form.text('gamma_m2', 'Güvenlik katsayısı γM2', fmt(rules.DEFAULT_GAMMA_M2)), 'gamma_m2')
         self.hint(form.text('fu', 'Çekme dayanımı · MPa', ''), 'fu').setPlaceholderText('Boşsa katalog değeri')
@@ -81,6 +88,24 @@ class WeldPage(CalculationPage):
         self.scope_note = label(rules.SCOPE, 'muted')
         self.right.insertWidget(self.right.indexOf(self.report_disclosure), self.scope_note)
         self.update_result()
+
+    def label_forces(self):
+        for key, title in (('along_force', 'Boyuna yük F∥'), ('across_force', 'Dik yük F⊥')):
+            self.form.form.labelForField(self.form.fields[key]).setText(f'{title} · {self.unit}')
+
+    def convert_forces(self, unit):
+        """Keep the same force when the unit changes: 10 kN becomes 1.019,72 kg."""
+        if unit not in rules.FORCE_UNITS or unit == self.unit:
+            return
+        ratio = rules.FORCE_UNITS[self.unit]/rules.FORCE_UNITS[unit]
+        self.unit = unit
+        for key in ('along_force', 'across_force'):
+            try:
+                value = parse(self.form.value(key))
+            except ValueError:
+                continue
+            self.form.set_value(key, fmt(round(value*ratio, 6)))
+        self.label_forces()
 
     @staticmethod
     def hint(widget, key):
@@ -113,8 +138,8 @@ class WeldPage(CalculationPage):
             self.summary.setText('Dikiş yüksüz; kuvvet girildiğinde taşıyıp taşımadığı görünür.')
         elif result.ok:
             self.headline.setText(f'Dikiş yeterli · kullanım %{percent}')
-            self.summary.setText(f'Bu dikiş aynı yönde yaklaşık {kilonewton(result.capacity_n)} kN taşır; '
-                                 f'uygulanan yük {kilonewton(result.total_force_n)} kN.')
+            self.summary.setText(f'Bu dikiş aynı yönde yaklaşık {force_text(result, result.capacity_n)} taşır; '
+                                 f'uygulanan yük {force_text(result, result.total_force_n)}.')
         else:
             self.headline.setText(f'Dikiş yetersiz · kullanım %{percent}')
             text = remedy(result)
@@ -131,6 +156,9 @@ class WeldPage(CalculationPage):
             ('Boğaz a / bacak z · mm', f'{fmt(result.throat_mm)} / {fmt(result.leg_mm)}'),
             ('Dikiş boyu × sayısı · mm', f'{fmt(result.length_mm)} × {result.count} = {fmt(result.total_length_mm)}'),
             ('İnce parça · mm', fmt(result.thin_plate_mm)),
+            ('Yük birimi', result.force_unit),
+            (f'Kuvvet boyunca F∥ / dik F⊥ · {result.force_unit}',
+             f'{fmt(result.force(result.along_n))} / {fmt(result.force(result.across_n))}'),
             ('Kuvvet boyunca F∥ / dik F⊥ · N', f'{fmt(result.along_n)} / {fmt(result.across_n)}'),
             ('Geometrik boğaz üst sınırı · mm', fmt(result.maximum_throat_mm)),
             ('Etkin boğaz alanı · mm²', fmt(result.throat_area_mm2)),
@@ -141,7 +169,7 @@ class WeldPage(CalculationPage):
             ('Yönsel kullanım · %', fmt(result.directional_ratio*100)),
             ('Dikiş yükü / Fw,Rd · N/mm', f'{fmt(result.load_n_per_mm)} / {fmt(result.resistance_n_per_mm)}'),
             ('Basitleştirilmiş kullanım · %', fmt(result.simplified_ratio*100)),
-            ('Taşıyabileceği yük · N', fmt(result.capacity_n)),
+            (f'Taşıyabileceği yük · {result.force_unit}', fmt(result.force(result.capacity_n))),
             ('Yeterli boğaz a · mm', fmt(result.required_throat_mm)),
             ('Yeterli dikiş boyu · mm', fmt(result.required_length_mm)),
             *[('Uyarı', warning) for warning in warnings],

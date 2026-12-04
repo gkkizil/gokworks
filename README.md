@@ -577,7 +577,7 @@ olarak kaydedilir. Sonuçlar ön boyutlandırma içindir.
   girdileriyle montaj ön yükünü ve momenti tahmin edin.
 - **Hızlı tork:** Çap, sınıf, diş tipi ve bağlantı koşullarını seçin; tork ve ön yükü okuyun.
 - **Kaynak dikişi:** Malzemeyi, kaynak ölçüsünü (boğaz a veya bacak z), dikiş
-  boyunu ve sayısını, kuvveti de *dikiş boyunca* ve *dikişe dik* olarak girin.
+  boyunu ve sayısını, yükü de kN veya kg olarak *dikiş boyunca* ve *dikişe dik* girin.
   *Kaynak ve yükler* çizimi kesiti ve kuvvet yönlerini, *Sonuç* sekmesi dikişin
   gücünün ne kadarının kullanıldığını, taşıyabileceği yükü ve yetmezse hangi boğaz
   ya da dikiş boyunun yeteceğini sade dille gösterir.

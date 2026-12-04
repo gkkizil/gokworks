@@ -42,6 +42,15 @@ def test_force_across_the_weld_splits_at_45_degrees_and_gains_on_the_simple_meth
     assert calculate(**inputs(along_force=0, across_force=-100000)).directional_ratio == result.directional_ratio
 
 
+def test_forces_in_kn_and_kg_are_converted_to_newtons():
+    assert calculate(**inputs(along_force=10, force_unit='kN')).along_n == 10000
+    kilograms = calculate(**inputs(along_force=1000, across_force=500, force_unit='kg'))
+    assert kilograms.along_n == pytest.approx(9806.65) and kilograms.across_n == pytest.approx(4903.325)
+    assert kilograms.force(kilograms.along_n) == pytest.approx(1000)
+    with pytest.raises(ValueError):
+        calculate(**inputs(force_unit='ton'))
+
+
 def test_leg_size_and_weld_count_are_converted_to_throat_and_total_length():
     leg = calculate(**inputs(size_kind='Bacak z', size=4*sqrt(2)))
     assert leg.throat_mm == pytest.approx(4) and leg.leg_mm == pytest.approx(4*sqrt(2))

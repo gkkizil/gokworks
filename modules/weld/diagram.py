@@ -16,8 +16,9 @@ def number(value):
     return f'{value:.3g}'.replace('.', ',')
 
 
-def kilonewton(force_n):
-    return number(force_n/1000)
+def force_text(result, force_n):
+    """A force in the unit the user chose, e.g. '10 kN' or '1.020 kg'."""
+    return f'{number(result.force(force_n))} {result.force_unit}'
 
 
 def _helpers(scene, c):
@@ -100,11 +101,11 @@ def draw_weld(scene, result, appearance):
               + (f' · {result.count} dikiş, toplam {number(result.total_length_mm)} mm' if result.count > 1 else ''))
     across = c['warning'] if result.across_n else c['muted']
     arrow(left+40, 40, left+40, middle-10, across, 'across_load')
-    text(left+52, 46, f'F⊥ = {kilonewton(result.across_n)} kN', color=across, bold=True, anchor='w')
+    text(left+52, 46, f'F⊥ = {force_text(result, result.across_n)}', color=across, bold=True, anchor='w')
     text(left+52, 66, 'dikişe dik', color=c['muted'], size=12, anchor='w')
     along = c['accent'] if result.along_n else c['muted']
     arrow(left+80, middle-24, left+180, middle-24, along, 'along_load')
-    text(left+186, middle-24, f'F∥ = {kilonewton(result.along_n)} kN', color=along, bold=True, anchor='w')
+    text(left+186, middle-24, f'F∥ = {force_text(result, result.along_n)}', color=along, bold=True, anchor='w')
     text(left+80, middle-60, 'dikiş boyunca', color=c['muted'], size=12, anchor='w')
 
 
@@ -141,13 +142,13 @@ def draw_verdict(scene, result, appearance):
     if not result.total_force_n:
         lines = ('Kuvvet girilmedi: dikiş yüksüz.',)
     elif result.ok:
-        lines = (f'Dikiş YETERLİ. Bu dikiş aynı yönde yaklaşık {kilonewton(result.capacity_n)} kN taşır; '
-                 f'uygulanan yük {kilonewton(result.total_force_n)} kN.',
+        lines = (f'Dikiş YETERLİ. Bu dikiş aynı yönde yaklaşık {force_text(result, result.capacity_n)} taşır; '
+                 f'uygulanan yük {force_text(result, result.total_force_n)}.',
                  f'Dikişin gücünün %{number(result.directional_ratio*100)} kadarı kullanılıyor, '
                  f'%{number(max(0, 100-result.directional_ratio*100))} pay kalıyor.')
     else:
-        lines = (f'Dikiş YETERSİZ. Bu dikiş yaklaşık {kilonewton(result.capacity_n)} kN taşır; '
-                 f'uygulanan yük {kilonewton(result.total_force_n)} kN.', 'Çözüm: '+remedy(result))
+        lines = (f'Dikiş YETERSİZ. Bu dikiş yaklaşık {force_text(result, result.capacity_n)} taşır; '
+                 f'uygulanan yük {force_text(result, result.total_force_n)}.', 'Çözüm: '+remedy(result))
     text(40, 176, lines[0], color=color, bold=True, anchor='nw', width=570, tag='verdict')
     for index, line in enumerate(lines[1:]):
         text(40, 216+index*26, line, anchor='nw', width=570, tag='verdict')

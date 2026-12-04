@@ -21,6 +21,8 @@ from shared.numbers import parse, parse_range
 BETA = {'S235JR': .8, 'S275JR': .85, 'S355JR': .9}
 DEFAULT_GAMMA_M2 = 1.25  # EN 1993-1-8 önerilen değeri; ulusal ek farklı olabilir.
 SIZE_KINDS = ('Boğaz a', 'Bacak z')
+# Force units the user may type in; kg means the weight of that mass (standard gravity).
+FORCE_UNITS = {'kN': 1000.0, 'kg': 9.80665, 'N': 1.0}
 SOURCE = 'https://www.dlubal.com/en-US/support-and-learning/support/knowledge-base/001469'
 SCOPE = ('Ön boyutlandırma · EN 1993-1-8:2005 §4.5.1–4.5.3, Tablo 4.1. '
          'Tek dikişte eş dağılımlı statik yük varsayılır. Standart bütünüyle uygulanmaz. '
@@ -43,6 +45,7 @@ class Result:
     leg_mm: float
     length_mm: float
     count: int
+    force_unit: str
     total_length_mm: float
     thin_plate_mm: float
     along_n: float
@@ -68,6 +71,10 @@ class Result:
     def total_force_n(self):
         return hypot(self.along_n, self.across_n)
 
+    def force(self, newton):
+        """A force in newtons, in the unit the user typed."""
+        return newton/FORCE_UNITS[self.force_unit]
+
     @property
     def throat_fits(self):
         """The suggested throat still fits on the thinner plate (equal legs, 90°)."""
@@ -84,7 +91,7 @@ def round_up(value, step=.5):
 
 
 def calculate(*, material, size_kind=SIZE_KINDS[0], size, length, count='1', thin_plate,
-              along_force, across_force, gamma_m2=DEFAULT_GAMMA_M2, fu=''):
+              along_force, across_force, force_unit='N', gamma_m2=DEFAULT_GAMMA_M2, fu=''):
     grade = find(material)
     if grade is None or grade.name not in BETA:
         raise ValueError('Malzeme için S235JR, S275JR veya S355JR seçin.')
@@ -100,8 +107,10 @@ def calculate(*, material, size_kind=SIZE_KINDS[0], size, length, count='1', thi
         raise ValueError('Dikiş sayısı tam sayı olmalı.')
     welds = int(welds)
     plate = parse_range(thin_plate, 'İnce levha kalınlığı', positive=True)
-    along = parse(along_force, 'Dikiş boyunca kuvvet')
-    across = parse(across_force, 'Dikişe dik kuvvet')
+    if force_unit not in FORCE_UNITS:
+        raise ValueError('Yük birimi için kN veya kg seçin.')
+    along = parse(along_force, 'Boyuna yük')*FORCE_UNITS[force_unit]
+    across = parse(across_force, 'Dik yük')*FORCE_UNITS[force_unit]
     use_catalog = fu is None or isinstance(fu, str) and not fu.strip()
     tensile = grade.rm_min if use_catalog else parse_range(fu, 'Çekme dayanımı fu', positive=True)
     source = f'Katalog alt sınırı · {grade.source}' if use_catalog else 'Kullanıcı girdisi'
@@ -138,7 +147,7 @@ def calculate(*, material, size_kind=SIZE_KINDS[0], size, length, count='1', thi
     if weld_length > 150*a:
         warnings.append('Dikiş boyu 150 × a üstünde: uzun birleşim azaltması (EN 1993-1-8 §4.11) '
                         'hesaba katılmadı.')
-    return Result(grade.name, tensile, source, beta, gamma, a, a*sqrt(2), weld_length, welds, total_length,
+    return Result(grade.name, tensile, source, beta, gamma, a, a*sqrt(2), weld_length, welds, force_unit, total_length,
                   plate, along, across, area, normal, transverse, longitudinal, equivalent, equivalent_limit,
                   normal_limit, directional, load_per_mm, resistance, simplified, capacity, required_throat,
                   required_length, maximum, tuple(warnings))
