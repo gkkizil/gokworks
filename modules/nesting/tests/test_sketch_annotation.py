@@ -138,3 +138,21 @@ def test_angular_dimension_measures_the_sector_of_the_location(window, qtbot, tm
     send_command(qtbot, sketch, '0,25')
     assert label(sketch.annotations[-1]) == '135°' and sketch.entities == [base, slope]
 
+
+
+def test_leader_by_command_line_is_an_annotation_and_a_dxf_leader(window, qtbot, tmp_path):
+    sketch = start(qtbot, window, PLATE)
+    send_command(qtbot, sketch, 'LD')
+    assert sketch.method == 'leader' and sketch.note_text.isVisibleTo(sketch)
+    send_command(qtbot, sketch, 'Ø20 delik')
+    for text in ('60,30', '75,45', '90,45'):
+        send_command(qtbot, sketch, text)
+    send_command(qtbot, sketch, '')                               # Enter finishes the leader
+    item = sketch.annotations[-1]
+    assert item.points == ((60., 30.), (75., 45.), (90., 45.)) and item.text == 'Ø20 delik'
+    assert sketch.entities == PLATE and not sketch.pending
+    path = save_sketch_dxf(sketch.entities, tmp_path / 'Kılavuz.dxf', annotations=sketch.annotations)
+    space = ezdxf.readfile(path).modelspace()
+    assert len(space.query('LEADER')) == 1 and space.query('TEXT')[0].dxf.text == 'Ø20 delik'
+    part, = read_dxf(path, material='S235JR', thickness=2., quantity=1)
+    assert len(part.polygon.interiors) == 1

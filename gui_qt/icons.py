@@ -241,6 +241,9 @@ def _draft_method_icon(painter, name):
         _dimension_icon(painter,method)
     elif tool=='text':
         painter.drawLine(10,10,38,10); painter.drawLine(24,10,24,38)
+        if method=='leader':
+            painter.drawLine(6,42,20,28); painter.drawLine(20,28,30,28)
+            painter.drawPolyline([QPointF(6,35),QPointF(6,42),QPointF(13,42)])
         if method=='erase':
             painter.drawLine(30,30,42,42); painter.drawLine(42,30,30,42)
     elif tool=='info':

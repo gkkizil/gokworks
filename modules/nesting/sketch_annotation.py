@@ -59,10 +59,27 @@ class Note:
 
 
 @dataclass(frozen=True)
+class Leader:
+    """Arrow, polyline and text (LibreCAD ``ld``); ``points`` start at the arrow tip."""
+    points: tuple
+    text: str
+    height: float = 3.5
+
+
+@dataclass(frozen=True)
 class Mark:
     """A reference point (LibreCAD ``po``); written as a DXF POINT, never cut."""
     position: Point
     height: float = 1.            # pick tolerance beyond the cross
+
+
+def leader(points, text, height=3.5):
+    points = tuple(points)
+    if len(points) < 2 or distance(points[0], points[1]) <= EPS:
+        raise ValueError('Kılavuz için ok ucu ve en az bir farklı nokta gerekir.')
+    if not text.strip():
+        raise ValueError('Önce kılavuz yazısını alana veya komut satırına yazın.')
+    return Leader(points, text.strip(), height)
 
 
 def _number(value):
@@ -149,6 +166,14 @@ def layout(item):
     """(segments, text position, text angle, text) to draw a dimension or a note."""
     if isinstance(item, Note):
         return [], item.position, item.angle, item.text
+    if isinstance(item, Leader):
+        points = item.points
+        (tx, ty), (nx, ny) = points[0], points[1]
+        span = distance(points[0], points[1])
+        segments = list(zip(points, points[1:]))+_ticks(points[0], (tx-nx)/span, (ty-ny)/span, 1)
+        bx, by = points[-1]
+        side = 1 if bx >= points[-2][0] else -1
+        return segments, (bx+side*GAP, by+GAP/2), 0., item.text
     if isinstance(item, Mark):
         x, y = item.position
         return [((x-ARROW/2, y), (x+ARROW/2, y)), ((x, y-ARROW/2), (x, y+ARROW/2))], item.position, 0., ''
@@ -221,6 +246,12 @@ def write_annotations(space, annotations):
         if name not in document.layers:
             document.layers.add(name, color=color)
     for item in annotations:
+        if isinstance(item, Leader):
+            space.add_leader(item.points, override={'dimasz': ARROW}, dxfattribs={'layer': DIMENSION_LAYER})
+            _segments, anchor, _angle, _text = layout(item)
+            text = space.add_text(item.text, height=item.height, dxfattribs={'layer': TEXT_LAYER})
+            text.set_placement(anchor)
+            continue
         if isinstance(item, Mark):
             space.add_point(item.position, dxfattribs={'layer': POINT_LAYER})
             continue

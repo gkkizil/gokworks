@@ -240,6 +240,11 @@ METHODS = {
         'place': Method('Yazı ekle', (
             'Yazıyı alana veya komut satırına yazın ve yerini tıklayın.',
         )),
+        'leader': Method('Kılavuz (ok ve yazı)', (
+            'Yazıyı alana yazın ve okun ucunu tıklayın.',
+            'Kırılma noktasını tıklayın.',
+            'Sonraki noktayı tıklayın veya Enter ile bitirin.',
+        )),
         'erase': Method('Ölçü veya yazıyı sil', (
             'Silinecek ölçüyü veya yazıyı tıklayın.',
         )),

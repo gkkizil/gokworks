@@ -19,7 +19,7 @@ from shared.numbers import parse
 from .sketch import Arc, Circle, Line, distance, distance_to_entity, drawn_part, fillet, save_sketch_dxf
 from .sketch_construction import METHODS, bisector_line, circle_with_radius, line_construction, orthogonal_line, tangent_arc, tangent_between, tangent_from_point,\
      construction, coordinate, fillet_pair, position, scalar, tangent_circle
-from .sketch_annotation import AngularDimension, Mark, Note, RadialDimension, angular_dimension, layout, linear_dimension, nearest_annotation
+from .sketch_annotation import AngularDimension, Leader, Mark, Note, RadialDimension, angular_dimension, layout, leader, linear_dimension, nearest_annotation
 from .sketch_properties import properties, with_properties
 from .sketch_info import entity_length, line_angle, point_distance, polygon_area
 from .sketch_modify import extend, length, lengthen, reversed_entity, trim, trim_two
@@ -68,7 +68,7 @@ def annotation_paths(annotations):
         glyphs = QPainterPath()
         glyphs.addText(0,0,font,content)
         width = glyphs.boundingRect().width()
-        centred = not isinstance(item,Note)
+        centred = not isinstance(item,(Note,Leader))
         transform = QTransform()
         transform.translate(anchor[0],-anchor[1])
         transform.rotate(-angle)
@@ -413,7 +413,8 @@ class SketchPage(QWidget):
         'da':('dimension','aligned'),'dh':('dimension','horizontal'),'dv':('dimension','vertical'),
         'dg':('dimension','angular'),'dimangular':('dimension','angular'),'açıölçü':('dimension','angular'),
         'dr':('dimension','radius'),'dd':('dimension','diameter'),'dim':('dimension','aligned'),
-        'ölçü':('dimension','aligned'),'tx':('text','place'),'mt':('text','place'),'text':('text','place'),
+        'ölçü':('dimension','aligned'),
+        'ld':('text','leader'),'leader':('text','leader'),'kılavuz':('text','leader'),'tx':('text','place'),'mt':('text','place'),'text':('text','place'),
         'yazı':('text','place'),
         'dist':('info','distance'),'distance':('info','distance'),'mesafe':('info','distance'),'bilgi':('info','distance'),
         'len':('info','length'),'uzunluk':('info','length'),'ang':('info','angle'),'açıölç':('info','angle'),
@@ -431,7 +432,7 @@ class SketchPage(QWidget):
 
     HELP = ('Komutlar: L çizgi · PL çoklu çizgi (Yay kutusu) · C daire · 2P/3P/TTR daire yöntemleri · A yay · AT teğet yay · PO nokta · REC dikdörtgen · F radyüs · '
             'TM kırp · T2 iki öğeyi kırp · EX uzat · LE boy değiştir (eksi kısaltır) · BOYT toplam uzunluk · '
-            'ALINE açılı, LH/LV yatay/dikey, BI açıortay, LT teğet, LC iki daireye teğet, OR dik çizgi · PP/PV/P2 çokgen (sayı: kenar) · DA/DH/DV/DR/DD/DG ölçü · TX yazı · ID/DIST mesafe · II uzunluk · IA açı · AA alan · MV taşı · MR taşı ve döndür · R2 iki merkezli döndür · RO döndür · SZ ölçekle · MI aynala · SS gerdir · MO ötele · CH pah · DI böl · '
+            'ALINE açılı, LH/LV yatay/dikey, BI açıortay, LT teğet, LC iki daireye teğet, OR dik çizgi · PP/PV/P2 çokgen (sayı: kenar) · DA/DH/DV/DR/DD/DG ölçü · TX yazı · LD kılavuz · ID/DIST mesafe · II uzunluk · IA açı · AA alan · MV taşı · MR taşı ve döndür · R2 iki merkezli döndür · RO döndür · SZ ölçekle · MI aynala · SS gerdir · MO ötele · CH pah · DI böl · '
             'N sayı kopya · ER sil · MD yön çevir (seçime) · SA tümünü seç · MP özellikler · IS seçimi ters çevir · '
             'SEÇ seçim · C (çizgide) konturu kapat · U geri al · YİNELE · ESC iptal. '
             'Nokta: X,Y · @X,Y göreli · @mesafe<açı · RZ X,Y göreli sıfır, RZL kilitle. Daire/radyüs: R değer, D değer (çap). '
@@ -909,7 +910,7 @@ class SketchPage(QWidget):
         if key=='dimension':
             return {'height'}
         if key=='text':
-            return {'text','height'} if method=='place' else set()
+            return {'text','height'} if method in ('place','leader') else set()
         if key=='circle' and method not in ('diameter_points','through_points'):
             return {'radius'}
         if key=='fillet':
@@ -1128,7 +1129,7 @@ class SketchPage(QWidget):
                 if argument.strip():
                     self.store_size(scalar(argument),diameter)
                 return True
-        if (self.active_tool,self.method)==('text','place'):
+        if self.active_tool=='text' and self.method in ('place','leader'):
             try:
                 coordinate(original,self.last_point)
             except ValueError:
@@ -1434,6 +1435,8 @@ class SketchPage(QWidget):
         """The dimension or note made by the current points plus ``point`` (None if more are needed)."""
         key,method = self.active_tool,self.method
         height = self.text_height.value()
+        if (key,method)==('text','leader'):
+            return None
         if key=='text':
             text = self.note_text.text().strip()
             if not text:
@@ -1457,6 +1460,9 @@ class SketchPage(QWidget):
     def annotation_preview(self,point):
         if (self.active_tool,self.method)==('text','erase'):
             return (),(),None
+        if self.method=='leader':
+            corners = [*self.pending,point]
+            return (),tuple(Line(a,b) for a,b in zip(corners,corners[1:]) if distance(a,b)>1e-9),None
         guide = (Line(self.pending[-1],point),) if (len(self.pending)==1 and self.method!='angular'
                                                      and distance(self.pending[-1],point)>1e-9) else ()
         item = self.annotation_at(point)
@@ -1861,6 +1867,9 @@ class SketchPage(QWidget):
             self.update_tools()
         elif self.line_steps:
             self.cancel_points()
+        elif (self.active_tool,self.method)==('text','leader') and self.pending:
+            item = leader(self.pending,self.note_text.text(),self.text_height.value())
+            self.finish_construction(self.entities,annotations=[*self.annotations,item])
         elif self.active_tool=='info' and self.method=='area' and self.pending:
             self.report(polygon_area(self.pending))
 

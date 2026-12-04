@@ -98,7 +98,8 @@ Geometri türleri: Ç = çizgi, Y = yay, D = daire.
 | Dimensions aligned (`da`), horizontal (`dh`), vertical (`dv`), radius (`dr`), diameter (`dd`) | Ölçü (`DA`, `DH`, `DV`, `DR`, `DD`) | Tamam | Yazı yüksekliği seçilir, ondalık virgül. Ölçüler geometriye bağlı değil, geometri değişince güncellenmez. `test_sketch_annotation` |
 | Point (`po`) | Nokta (`PO`) | Tamam | DXF POINT, `GOKWORKS-NOKTA` katmanında; kesime girmez, Yazı › Sil ile silinir. Nokta stili (PDMODE) yok. `test_sketch_annotation` |
 | Angular dimension (`dg`) | Ölçü › Açı (`DG`) | Tamam | İki çizgi, sonra yay yeri; yayın bulunduğu bölgedeki açı. DXF açısal DIMENSION. `test_sketch_annotation` |
-| Leader (`ld`), hatch (`ha`) | — | Yok | |
+| Leader (`ld`) | Yazı › Kılavuz (`LD`) | Kısmi | Ok ucu, kırık çizgi, Enter ile bitir; yazı son noktada. DXF LEADER + TEXT, kesime girmez. Sola dönük kılavuzda yazı hizalaması yok. `test_sketch_annotation` |
+| Hatch (`ha`) | — | Yok | Kesim için gerekmez. |
 
 ## Seçim, yakalama, bilgi
 
