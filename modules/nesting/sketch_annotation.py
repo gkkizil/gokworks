@@ -107,6 +107,14 @@ def guide_segment(item):
 
 
 @dataclass(frozen=True)
+class Segment:
+    """Finite helper line (LibreCAD cross ``cx`` / slice ticks): LINE on the helper layer, never cut."""
+    start: Point
+    end: Point
+    height: float = 1.
+
+
+@dataclass(frozen=True)
 class Leader:
     """Arrow, polyline and text (LibreCAD ``ld``); ``points`` start at the arrow tip."""
     points: tuple
@@ -292,6 +300,8 @@ def layout(item):
         return [], item.position, item.angle, item.text
     if isinstance(item, Guide):
         return [guide_segment(item)], item.point, 0., ''
+    if isinstance(item, Segment):
+        return [(item.start, item.end)], item.start, 0., ''
     if isinstance(item, Hatch):
         return hatch_segments(item), item.loops[0][0], 0., ''
     if isinstance(item, Leader):
@@ -381,6 +391,9 @@ def write_annotations(space, annotations):
             hatch.set_pattern_fill('ANSI31', scale=item.spacing/3.175, angle=item.angle-45.)
             for k, loop in enumerate(item.loops):
                 hatch.paths.add_polyline_path(loop[:-1], is_closed=True, flags=1 if k == 0 else 0)
+            continue
+        if isinstance(item, Segment):
+            space.add_line(item.start, item.end, dxfattribs={'layer': GUIDE_LAYER})
             continue
         if isinstance(item, Guide):
             space.add_xline(item.point, (cos(radians(item.angle)), sin(radians(item.angle))), dxfattribs={'layer': GUIDE_LAYER})

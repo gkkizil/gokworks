@@ -133,7 +133,7 @@ def test_extend_to_a_boundary_and_lengthen_by_typed_amounts(window, qtbot):
 
 def test_trim_and_extend_tools_have_method_menus_icons_and_help(window, qtbot):
     sketch = drawing(window, qtbot)
-    assert set(sketch.method_actions['trim']) == {'single', 'both'}
+    assert set(sketch.method_actions['trim']) == {'single', 'both', 'join'}         # join: LibreCAD lj
     assert set(sketch.method_actions['extend']) == {'boundary', 'amount', 'total'}
     for key in ('trim', 'extend'):
         assert not sketch.tool_buttons[key].icon().isNull()

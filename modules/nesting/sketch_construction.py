@@ -57,6 +57,15 @@ METHODS = {
             'Teğetin dik olacağı çizgiyi seçin.',
             'Yay veya daireyi teğetin değeceği taraftan tıklayın.',
         )),
+        # LibreCAD 2.2.1.6 p2l and fh.
+        'point_to_line': Method('Noktadan çizgiye (açılı)', (
+            'Çizginin başlangıç noktasını belirtin.',
+            'Hedef çizgiyi seçin; çizgi ona açıyla uzanır.',
+        )),
+        'freehand': Method('Serbest çizim', (
+            'Başlangıcı tıklayın; imleç izi çizgi olur.',
+            'Bitirmek için yeniden tıklayın.',
+        )),
         'tangent_circles': Method('İki daireye teğet', (
             'Birinci daire veya yayı teğetin değeceği yerden tıklayın.',
             'İkinci daire veya yayı tıklayın; dış veya çapraz teğet tıklanan yerlere en yakın olandır.',
@@ -185,6 +194,20 @@ METHODS = {
             'İlk kontrol noktasını belirtin.',
             'Sonraki kontrol noktasını tıklayın; en az dört nokta, Enter bitirir.',
         )),
+        # LibreCAD 2.2.1.6 parabolas: pl4 and plfd (kept as exact quadratic splines).
+        'parabola4': Method('Parabol (4 nokta)', (
+            'Parabolün ilk noktasını belirtin.',
+            'İkinci noktayı belirtin.',
+            'Üçüncü noktayı belirtin.',
+            'Dördüncü noktayı belirtin (noktalar dışbükey dörtgen olmalı).',
+            'İki parabol var: eksenine yakın bir yeri tıklayarak birini seçin.',
+        )),
+        'parabola_focus': Method('Parabol (odak ve doğrultman)', (
+            'Odak noktasını belirtin.',
+            'Doğrultman çizgisini seçin.',
+            'Parabol yayının başlangıç noktasını belirtin.',
+            'Bitiş noktasını belirtin.',
+        )),
     },
     'rectangle': {
         'corners': Method('Karşılıklı köşeler', (
@@ -195,6 +218,10 @@ METHODS = {
             'İlk köşeyi belirtin.',
             'İlk kenarın bitişini belirtin.',
             'Yüksekliği ve tarafı belirlemek için bir nokta seçin.',
+        )),
+        # LibreCAD 2.2.1.6 Rectangle 1 point (re1).
+        'one_point': Method('Tek noktadan ölçülü', (
+            'Genişlik, yükseklik, köşe ve tutamağı ayarlayın; yerleştirme noktasını belirtin.',
         )),
     },
     # LibreCAD 2.2.1 Polygon (Cen, Cor) pp, Polygon (Cen, Tan) pv, Polygon (Cor, Cor) p2.
@@ -210,6 +237,12 @@ METHODS = {
         'two_corners': Method('İki komşu köşe', (
             'Kenar sayısını ayarlayın ve ilk köşeyi belirtin.',
             'Saat yönünün tersindeki komşu köşeyi belirtin.',
+        )),
+        # LibreCAD 2.2.1.6 Star (st).
+        'star': Method('Yıldız', (
+            'Kol sayısını ayarlayın ve yıldızın merkezini belirtin.',
+            'Bir kolun ucunu (dış nokta) belirtin.',
+            'İç köşenin uzaklığını (iç nokta) belirtin.',
         )),
     },
     'fillet': {
@@ -234,6 +267,11 @@ METHODS = {
         'both': Method('İki öğeyi birbirine kırp', (
             'Birinci öğenin kalacak tarafını tıklayın.',
             'İkinci öğenin kalacak tarafını tıklayın.',
+        )),
+        # LibreCAD 2.2.1.6 Line join (lj): per-line edge mode, collinear lines become one.
+        'join': Method('Çizgileri birleştir', (
+            'Birinci çizgiyi korunacak tarafından seçin.',
+            'İkinci çizgiyi korunacak tarafından seçin; iki çizgi kesişimde buluşur.',
         )),
     },
     'extend': {
@@ -282,6 +320,10 @@ METHODS = {
             'Pencerenin karşı köşesini belirtin.',
             'Taban noktasını belirtin.',
             'Hedef noktayı belirtin veya @X,Y girin.',
+        )),
+        # LibreCAD 2.2.1.6 Duplicate (dup): a click copies the entity by ΔX, ΔY at once.
+        'duplicate': Method('Çoğalt', (
+            'ΔX ve ΔY ayarlayın; çoğaltılacak öğeyi tıklayın (seçim varken DUP hepsini çoğaltır).',
         )),
     },
     'offset': {
@@ -340,6 +382,10 @@ METHODS = {
         'erase': Method('Ölçü veya yazıyı sil', (
             'Silinecek ölçüyü veya yazıyı tıklayın.',
         )),
+        # LibreCAD 2.2.1.6 Explode text into letters (xt).
+        'explode': Method('Yazıyı harflere ayır', (
+            'Harflerine ayrılacak yazıyı tıklayın.',
+        )),
     },
     'info': {
         'distance': Method('İki nokta arası mesafe', (
@@ -366,6 +412,14 @@ METHODS = {
     'point': {
         'single': Method('Nokta', (
             'Noktanın yerini tıklayın veya X,Y girin. Nokta kesime girmez.',
+        )),
+        # LibreCAD 2.2.1.6 lpoints and cx: marks and helper lines, never cut.
+        'line_points': Method('Çizgi üstünde noktalar', (
+            'İlk noktayı belirtin.',
+            'İkinci noktayı belirtin; aradaki noktalar eşit aralıkla konur.',
+        )),
+        'cross': Method('Merkez artısı', (
+            'Daire, yay veya elips seçin; merkez çizgileri yardımcı katmana çizilir.',
         )),
     },
     # LibreCAD Block list: create a block from the selection, insert it (exploded).
@@ -395,6 +449,13 @@ METHODS = {
         'segments': Method('Parçaları kırp', (
             'Zincirdeki ilk çizgi parçasını seçin.',
             'İkinci çizgi parçasını seçin; kesişimde birleşir, aradakiler silinir.',
+        )),
+        # LibreCAD 2.2.1.6 Break/Divide (bd, gl) and Slice/Divide (sll, slc).
+        'break': Method('Kesişimlerden kır / boşluk', (
+            'Çizgi, yay veya dairenin kesişimler arasındaki parçasını tıklayın.',
+        )),
+        'slice': Method('Eşit dilimle (çentik)', (
+            'Çizgi, yay veya daire seçin; çentikler yardımcı katmana çizilir.',
         )),
     },
 }

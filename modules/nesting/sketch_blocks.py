@@ -16,7 +16,7 @@ from dataclasses import dataclass
 
 from .sketch import EPS, Line, Point, translated
 from .sketch_annotation import (DIMENSION_LAYER, GUIDE_LAYER, HATCH_LAYER, POINT_LAYER, TEXT_LAYER,
-                                AngularDimension, Dimension, Guide, Hatch, Leader, Mark, Note, RadialDimension)
+                                AngularDimension, Dimension, Guide, Hatch, Leader, Mark, Note, RadialDimension, Segment)
 from .sketch_transform import rotated, scaled
 
 MAX_NAME = 64
@@ -32,7 +32,7 @@ def layer_of(item):
         return TEXT_LAYER
     if isinstance(item, Mark):
         return POINT_LAYER
-    if isinstance(item, Guide):
+    if isinstance(item, (Guide, Segment)):
         return GUIDE_LAYER
     if isinstance(item, Hatch):
         return HATCH_LAYER
