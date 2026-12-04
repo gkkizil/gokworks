@@ -925,6 +925,11 @@ class SketchPage(QWidget):
         self.hatch_spacing_label = field('Tarama aralığı (mm)',self.hatch_spacing)
         self.text_height = millimetres(.1,3.5)
         self.text_height_label = field('Yazı yüksekliği (mm)',self.text_height)
+        self.text_angle = QDoubleSpinBox()
+        self.text_angle.setDecimals(2)
+        self.text_angle.setRange(-360.,360.)
+        self.text_angle.setKeyboardTracking(False)
+        self.text_angle_label = field('Yazı açısı (°)',self.text_angle)
         self.note_text = QLineEdit()
         self.note_text.setPlaceholderText('Yazı')
         self.note_text.setMaximumWidth(160)
@@ -970,11 +975,12 @@ class SketchPage(QWidget):
             'length':(self.line_length_label,self.line_length),
             'spacing':(self.hatch_spacing_label,self.hatch_spacing),
             'text':(self.note_text,),
+            'text_angle':(self.text_angle_label,self.text_angle),
             'block':(self.block_name_label,self.block_name),
         }
         box.setMinimumHeight(self.radius.sizeHint().height())
         for control in (self.radius,self.amount,self.offset_distance,self.bevel_first,self.bevel_second,
-                        self.copies,self.sides,self.text_height,self.line_angle,self.second_angle,self.line_length):
+                        self.copies,self.sides,self.text_height,self.text_angle,self.line_angle,self.second_angle,self.line_length):
             control.valueChanged.connect(self.update_preview)
         self.keep_original.toggled.connect(self.update_preview)
         self.bevel_trim.toggled.connect(self.update_preview)
@@ -994,7 +1000,7 @@ class SketchPage(QWidget):
         if key=='dimension':
             return {'height'}
         if key=='text':
-            return {'text','height'} if method in ('place','leader') else {'angle','spacing'} if method=='hatch' else set()
+            return {'place':{'text','height','text_angle'},'leader':{'text','height'},'hatch':{'angle','spacing'}}.get(method,set())
         if key=='circle' and method in ('center_point','center_diameter','fixed_radius','tangent','two_points_radius'):
             return {'radius'}
         if key=='fillet':
@@ -1622,7 +1628,7 @@ class SketchPage(QWidget):
             text = self.note_text.text().strip().replace('\\P','\n').replace('\\p','\n')
             if not text:
                 raise ValueError('Önce yazıyı alana veya komut satırına yazın.')
-            return Note(point,text,height)
+            return Note(point,text,height,self.text_angle.value())
         if method in ('radius','diameter'):
             hit = self.target_at(point)
             if hit is None:

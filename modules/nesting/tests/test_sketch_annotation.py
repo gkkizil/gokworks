@@ -207,3 +207,23 @@ def test_multi_line_note_is_written_as_mtext_and_typed_with_backslash_p(window, 
     save_sketch_dxf(sketch.entities, path, annotations=sketch.annotations)
     [mtext] = ezdxf.readfile(path).modelspace().query('MTEXT')
     assert mtext.text == r'S235 2 mm\PAdet 4' and mtext.dxf.layer == 'GOKWORKS-YAZI'
+
+
+def test_text_angle_field_rotates_the_note_and_dxf_text(window, qtbot, tmp_path):
+    import ezdxf
+    from modules.nesting.sketch import save_sketch_dxf
+    from modules.nesting.sketch_annotation import Note
+    from .test_sketch_drafting import send_command as typed
+    from .test_sketch_trim_ui import start as begin
+    sketch = begin(qtbot, window, [Line((0., 0.), (100., 0.))])
+    typed(qtbot, sketch, 'tx')
+    assert sketch.text_angle.isVisibleTo(sketch) and sketch.note_text.isVisibleTo(sketch)
+    sketch.note_text.setText('Kaynak yok')
+    sketch.text_angle.setValue(30.)
+    typed(qtbot, sketch, '10,20')
+    note = sketch.annotations[-1]
+    assert isinstance(note, Note) and note.angle == 30. and note.position == (10., 20.)
+    path = tmp_path/'aci.dxf'
+    save_sketch_dxf(sketch.entities, path, annotations=sketch.annotations)
+    [text] = ezdxf.readfile(path).modelspace().query('TEXT')
+    assert text.dxf.rotation == 30.
