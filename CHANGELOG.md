@@ -45,7 +45,13 @@ Kaynak: `7793f30` sonrası `main`.
   (canlı doğrulama gerekli).
 
 **Diğer**
-- Köşe kaynağı için yönsel ve basitleştirilmiş ön boyutlandırma.
+- Köşe kaynağı için yönsel ve basitleştirilmiş ön boyutlandırma. Kaynak ölçüsü
+  boğaz a veya bacak z, dikiş sayısı ve yük kN veya kg olarak *dikiş boyunca / dikişe
+  dik* girilir. Kesit ve üstten görünüş çizimi, sade dilde “yeterli / yetersiz” sonucu,
+  taşınabilecek yük ve yetmezse önerilen boğaz ya da dikiş boyu gösterilir.
+  Kaynak yöntemi (MAG, MIG, örtülü elektrot, TIG, tozaltı, lazer, lazer hibrit, plazma)
+  ISO 4063 numarasıyla seçilir; EN 1993-1-8'e göre köşe kaynağı dayanımını değiştirmez,
+  çizime ve rapora yazılır, yönteme özgü notları gösterir.
 - Rulmanlarda ISO 281 temel nominal ömür, devirden saate dönüşüm ve a1 katsayısı.
   Sayfada yükleri gösteren şematik rulman kesiti, güvenilirliğe göre ömür
   grafiği, alan açıklamaları, formüller ve yıl karşılığı bulunur.
