@@ -44,7 +44,7 @@ Testler `modules/nesting/tests/` altındadır. Qt'siz geometri testleri
 | Açık kontur aktarılmaz, Uzat ile kapanınca aktarılır | Geçti | `test_sketch_acceptance::test_open_contour_is_refused_on_transfer_until_extended` |
 | Fare ve komut satırı aynı sonucu verir | Geçti: Kırp, İki öğeyi kırp, Taşı, Döndür, Bilgi, teğet yay, nokta | `test_sketch_trim_ui`, `test_sketch_modify_ui` |
 | Ölçü ve yazı kesim geometrisine girmez | Geçti: ölçü, açı ölçüsü, kılavuz, yazı ve noktalar ayrı listede tutulur. DXF'te `GOKWORKS-OLCU` / `GOKWORKS-YAZI` / `GOKWORKS-NOKTA` katmanlarında DIMENSION, LEADER, TEXT, POINT olarak yazılır. Nesting okuyucusu bunları atlar; aktarılan parçanın alanı ölçüsüz parçayla aynı. Sığdır bunları da kadraja alır. | `test_sketch_annotation` |
-| Yardımcı (inşa) çizgileri | Uygulanmadı | Ayrı yardımcı çizgi türü yok. |
+| Yardımcı (inşa) çizgileri kesime girmez | Geçti: Çizgi › Yardımcı çizgi (`XL`) sonsuz çizgi olarak ayrı listede tutulur, yakalamaya katılır, Sığdır'ı büyütmez. DXF'te `GOKWORKS-YARDIMCI` katmanında XLINE; Nesting okuyucusu XLINE/RAY'i atlar. Aktarılan parça 0;0–100;60. | `test_sketch_annotation::test_construction_lines_snap_but_never_reach_the_cut_or_the_fit` |
 
 ## Düzenleme araçları
 

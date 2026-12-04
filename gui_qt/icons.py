@@ -213,6 +213,9 @@ def _draft_method_icon(painter, name):
         elif method=='orthogonal':
             painter.drawLine(6,40,42,40); painter.drawLine(24,40,24,8)
             painter.drawPolyline([QPointF(24,32),QPointF(32,32),QPointF(32,40)])
+        elif method=='construction':
+            _dashed(painter,2,44,46,4)
+            markers((16,31),(32,17))
         elif method=='relative':
             painter.drawLine(4,40,44,28); painter.drawLine(22,35,30,8)
             painter.drawArc(QRectF(12,25,20,20),16*20,16*50)

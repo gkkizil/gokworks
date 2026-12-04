@@ -36,6 +36,10 @@ METHODS = {
             'Dik çizilecek çizgiyi seçin.',
             'Dik çizginin başlayacağı noktayı belirtin.',
         )),
+        'construction': Method('Yardımcı çizgi (sonsuz, kesilmez)', (
+            'Yardımcı çizginin geçtiği ilk noktayı belirtin.',
+            'Yönü veren ikinci noktayı belirtin; çizgi yakalanır ama kesime girmez.',
+        )),
         'relative': Method('Çizgiye göre açılı', (
             'Temel çizgiyi seçin; açı ve uzunluğu alanlara yazın.',
             'Çizginin temel çizgi üzerindeki başlangıç yerini tıklayın.',
