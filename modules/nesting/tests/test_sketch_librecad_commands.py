@@ -35,7 +35,7 @@ LIBRECAD = {
     'mi': ('transform', 'mirror'), 'mr': ('transform', 'move_rotate'), 'r2': ('transform', 'rotate_two'),
     'mo': ('offset', 'side'), 'ch': ('fillet', 'bevel'), 'bev': ('fillet', 'bevel'), 'fi': ('fillet', 'two_lines'),
     'di': ('divide', 'point'), 'cut': ('divide', 'point'), 'ss': ('transform', 'stretch'), 'tm': ('trim', 'single'),
-    't2': ('trim', 'both'), 'lj': ('trim', 'both'), 'linejoin': ('trim', 'both'), 'le': ('extend', 'amount'), 'ha': ('text', 'hatch'), 'id': ('info', 'distance'),
+    't2': ('trim', 'both'), 'lj': ('trim', 'join'), 'linejoin': ('trim', 'join'), 'le': ('extend', 'amount'), 'ha': ('text', 'hatch'), 'id': ('info', 'distance'),
     'dist': ('info', 'distance'), 'ii': ('info', 'point_entity'), 'dep': ('info', 'point_entity'), 'ia': ('info', 'angle'),
     'aa': ('info', 'area'), 'pi': ('divide', 'point'), 'pd': ('divide', 'node_delete'), 'pr': ('divide', 'node_between'),
     'pt': ('divide', 'segments'), 'pe': ('offset', 'chain'), 'ib': ('block', 'insert'), 'bc': ('block', 'create'),

@@ -542,3 +542,61 @@ def letters(note, advance):
     if not result:
         raise ValueError('Yazıda ayrılacak harf yok.')
     return result
+
+
+# ---------------------------------------------------------------- line join
+JOIN_EDGES = {'extend': 'Uzat / kırp', 'segment': 'Ek parça', 'none': 'Dokunma'}
+
+
+def line_join(entities, first, first_pick, second, second_pick, *, first_edge='extend', second_edge='extend'):
+    """LibreCAD Line join (``lj``): two lines meet at their intersection.
+
+    Per line: ``extend`` moves the end to the intersection (the clicked side stays when the
+    intersection lies on the line), ``segment`` adds a separate line from the nearer end to an
+    intersection outside the line, ``none`` leaves the line. Collinear lines become one line.
+    """
+    lines = [entities[first], entities[second]]
+    if first == second or not all(isinstance(line, Line) for line in lines):
+        raise ValueError('Birleştirmek için iki farklı çizgi seçin.')
+    a, b = lines
+    dx, dy = a.end[0]-a.start[0], a.end[1]-a.start[1]
+    ex, ey = b.end[0]-b.start[0], b.end[1]-b.start[1]
+    cross_ = dx*ey-dy*ex
+    if abs(cross_) <= 1e-12*max(1., hypot(dx, dy)*hypot(ex, ey)):
+        size = hypot(dx, dy)
+        if any(abs(dx*(p[1]-a.start[1])-dy*(p[0]-a.start[0]))/size > TOLERANCE for p in (b.start, b.end)):
+            raise ValueError('Çizgiler paralel; kesişmiyorlar.')
+        ends = [a.start, a.end, b.start, b.end]
+        key = [(p[0]-a.start[0])*dx+(p[1]-a.start[1])*dy for p in ends]
+        joined = Line(ends[key.index(min(key))], ends[key.index(max(key))])
+        result = [entity for i, entity in enumerate(entities) if i not in (first, second)]
+        return [*result[:min(first, second)], joined, *result[min(first, second):]]
+    t = ((b.start[0]-a.start[0])*ey-(b.start[1]-a.start[1])*ex)/cross_
+    meet = (a.start[0]+t*dx, a.start[1]+t*dy)
+    result = list(entities)
+    added = []
+    for index, line, pick, edge in ((first, a, first_pick, first_edge), (second, b, second_pick, second_edge)):
+        if edge == 'none':
+            continue
+        size = distance(line.start, line.end)
+        ux, uy = (line.end[0]-line.start[0])/size, (line.end[1]-line.start[1])/size
+        along = (meet[0]-line.start[0])*ux+(meet[1]-line.start[1])*uy
+        inside = TOLERANCE < along < size-TOLERANCE
+        near_start = distance(meet, line.start) <= distance(meet, line.end)
+        if edge == 'segment':
+            if not inside:
+                closest = line.start if near_start else line.end
+                if distance(closest, meet) > TOLERANCE:
+                    added.append(Line(closest, meet))
+            continue
+        if inside:
+            side = (pick[0]-line.start[0])*ux+(pick[1]-line.start[1])*uy
+            kept = line.start if side < along else line.end
+        else:
+            kept = line.end if near_start else line.start
+        if distance(kept, meet) <= TOLERANCE:
+            raise ValueError('Kesişim çizginin ucunda; çizgi sıfır uzunluğa iner.')
+        result[index] = Line(kept, meet) if kept == line.start else Line(meet, kept)
+    if result == list(entities) and not added:
+        raise ValueError('Çizgiler zaten kesişimde birleşiyor.')
+    return [*result, *added]

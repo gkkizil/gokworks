@@ -31,9 +31,12 @@ from .sketch_modify import crossed_by, extend, length, lengthen, reversed_entity
 from .sketch_transform import (bevel, distance_to_support, divide, mirror_copy, move_copy, move_rotate_copy, offset,
                                rotate_copy, rotate_two_copy,
                                scale_copy, stretch)
+from .sketch_extras import (ANCHORS, CORNERS, CROSS_MODES, EDGE_MODES, EDGES, JOIN_EDGES, TICK_SNAPS, break_divide, cross, duplicated,
+                            freehand, letters, line_join, line_points, nearest_parabola, parabola_focus, parabolas_through,
+                            point_to_line, rectangle_at, slice_divide, star)
 from .sketch_rulers import CoordinateRuler, RULER_HEIGHT, RULER_WIDTH, draw_coordinates, measurement, ruler_spacing
 from .sketch_selection import SketchSelection
-from .sketch_snap import DEFAULT_SNAPS, SNAP_MODES, snap_point
+from .sketch_snap import DEFAULT_SNAPS, SNAP_MODES, distance_point, grid_point, snap_point
 
 
 def checked_menu_text(action, title):
@@ -146,6 +149,7 @@ class SketchView(QGraphicsView):
         self.viewport().setCursor(Qt.ArrowCursor)
         self.current_path = QPainterPath()
         self.pan_start = None
+        self.view_history = []                        # LibreCAD zoom previous (zv)
         self.grips = ()
         self.selection_window = None
         self.edit_preview = False
@@ -225,8 +229,40 @@ class SketchView(QGraphicsView):
         pen.setCosmetic(True)
         return pen
 
+    def remember_view(self):
+        self.view_history = [*self.view_history[-19:],(QTransform(self.transform()),
+                                                        self.mapToScene(self.viewport().rect().center()))]
+
+    def previous_view(self):
+        """LibreCAD Zoom previous (``zv``): the view before the last zoom or pan."""
+        if not self.view_history:
+            return False
+        transform,center = self.view_history.pop()
+        self.setTransform(transform)
+        self.centerOn(center)
+        self.refresh_rulers()
+        return True
+
+    def zoom_window(self,first,second):
+        """LibreCAD Zoom window (``zw``): the rectangle of two world points fills the view."""
+        rect = QRectF(QPointF(first[0],-first[1]),QPointF(second[0],-second[1])).normalized()
+        if rect.width()<=1e-9 or rect.height()<=1e-9:
+            raise ValueError('Yakınlaştırma penceresinin iki köşesi farklı X ve Y değerlerinde olmalı.')
+        self.remember_view()
+        self.fitInView(rect,Qt.KeepAspectRatio)
+        self.refresh_rulers()
+
+    def pan_between(self,first,second):
+        """LibreCAD Zoom pan (``zp``): the drawing moves so ``first`` lands on ``second``."""
+        self.remember_view()
+        center = self.mapToScene(self.viewport().rect().center())
+        self.centerOn(center+QPointF(first[0]-second[0],-(first[1]-second[1])))
+        self.refresh_rulers()
+
     def fit(self):
         """Zoom to the drawing together with its dimensions, text and points."""
+        if self.isVisible():
+            self.remember_view()
         paths = [path for path in (self.current_path,self.annotation_lines.path(),self.annotation_text.path())
                  if not path.isEmpty()]
         bounds = QRectF()
@@ -418,6 +454,7 @@ class SketchView(QGraphicsView):
     def wheelEvent(self,event):
         factor = 1.2 if event.angleDelta().y()>0 else 1/1.2
         if .002<self.transform().m11()*factor<1000:
+            self.remember_view()
             self.scale(factor,factor)
             self.refresh_rulers()
         event.accept()
@@ -491,7 +528,7 @@ class SketchPage(QWidget):
         'modmove':('transform','move'),'modrotate':('transform','rotate'),'modscale':('transform','scale'),'modmirror':('transform','mirror'),
         'modmovrot':('transform','move_rotate'),'mod2rot':('transform','rotate_two'),'modoffset':('offset','side'),
         'modbevel':('fillet','bevel'),'bev':('fillet','bevel'),'modfillet':('fillet','two_lines'),'moddivide':('divide','point'),
-        'modstretch':('transform','stretch'),'linejoin':('trim','both'),'lj':('trim','both'),
+        'modstretch':('transform','stretch'),'linejoin':('trim','join'),'lj':('trim','join'),
         'infodistance':('info','distance'),'dpp':('info','distance'),'infodistep':('info','point_entity'),'dep':('info','point_entity'),
         'infoangle':('info','angle'),'infoarea':('info','area'),
         # LibreCAD 2.2.1 aliases next to the GOKWORKS/AutoCAD ones.
@@ -536,6 +573,20 @@ class SketchPage(QWidget):
         't3':('circle','tangent_three'),'ct3':('circle','tangent_three'),'tan3':('circle','tangent_three'),
         'circletan3':('circle','tangent_three'),'cba':('circle','by_arc'),'circlebyarc':('circle','by_arc'),
         'po':('point','single'),'point':('point','single'),'nokta':('point','single'),
+        # LibreCAD 2.2.1.6 additions: star, re1, p2l, fh, parabolas, lpoints, cross, break/divide, slice, dup, xt.
+        'st':('polygon','star'),'star':('polygon','star'),'yıldız':('polygon','star'),
+        're1':('rectangle','one_point'),'rect1':('rectangle','one_point'),
+        'p2l':('line','point_to_line'),'point2line':('line','point_to_line'),
+        'fh':('line','freehand'),'fhl':('line','freehand'),'free':('line','freehand'),'serbest':('line','freehand'),
+        'pl4':('curve','parabola4'),'parabola4p':('curve','parabola4'),'parabol':('curve','parabola4'),
+        'plfd':('curve','parabola_focus'),'parabolafd':('curve','parabola_focus'),
+        'lpoints':('point','line_points'),'linepoints':('point','line_points'),
+        'cx':('point','cross'),'cross':('point','cross'),'artı':('point','cross'),
+        'sll':('divide','slice'),'slicel':('divide','slice'),'slc':('divide','slice'),'slicec':('divide','slice'),
+        'dilimle':('divide','slice'),
+        'bd':('divide','break'),'breakdivide':('divide','break'),'kır':('divide','break'),
+        'dup':('transform','duplicate'),'duplicate':('transform','duplicate'),'çoğalt':('transform','duplicate'),
+        'xt':('text','explode'),'modexpltext':('text','explode'),'harfler':('text','explode'),
         'pi':('divide','point'),'plineadd':('divide','point'),
         'pd':('divide','node_delete'),'plinedel':('divide','node_delete'),
         'pr':('divide','node_between'),'plinedeltwn':('divide','node_between'),
@@ -567,7 +618,8 @@ class SketchPage(QWidget):
             'TM kırp · T2 iki öğeyi kırp · EX uzat · LE boy değiştir (eksi kısaltır) · BOYT toplam uzunluk · '
             'EA elips · AE eliptik yay · EI dört çizgiye teğet elips · EB kutuya elips · EF/E3/E4 elips · SPL/SP spline · ALINE açılı, LH/LV yatay/dikey, BI açıortay, LT teğet, LC iki daireye teğet, LO dik çizgi, OR çizgiye dik daireye teğet, LR çizgiye göre açılı, XL yardımcı çizgi · PP/PV/P2 çokgen (sayı: kenar) · DS/DH/DV/DR/DD hizalı/yatay/dikey/yarıçap/çap ölçü, DA açı ölçüsü · TX yazı · LD kılavuz · ID/DIST mesafe · IP/II nokta-öğe mesafesi · LEN uzunluk (seçimde toplam) · IA açı · AA alan · MV taşı · MR taşı ve döndür · R2 iki merkezli döndür · RO döndür · SZ ölçekle · MI aynala · SS gerdir · MO ötele · CH pah · DI böl · '
             'N sayı kopya · ER sil · MD yön çevir (seçime) · SA tümünü seç · TN seçimi kaldır · KESİŞENSEÇ çizginin kestiklerini seç · MP özellikler · IS seçimi ters çevir · '
-            'BC/IB blok oluştur/ekle · BR yeniden adlandır · BLOKSİL bloğu sil · LA <katman> göster/gizle (yalnız LA: açılı çizgi) · KATMAN liste · LK katman kilidi · SEÇ seçim · C (çizgide) konturu kapat · U geri al · R/RD yinele · ESC iptal · K bütün komutları bitir · ZA sığdır · SE/SM/SC/SI/NP yakalama türü, SO serbest · RR/RN Ortho aç/kapat. '
+            'BC/IB blok oluştur/ekle · BR yeniden adlandır · BLOKSİL bloğu sil · LA <katman> göster/gizle (yalnız LA: açılı çizgi) · KATMAN liste · LK katman kilidi · SEÇ seçim · C (çizgide) konturu kapat · U geri al · R/RD yinele · ESC iptal · K bütün komutları bitir · ZA sığdır · ZW pencere · ZV önceki görünüm · ZP kaydır · RG yeniden çiz · SE/SM/SC/SI/NP yakalama türü, SG [aralık] ızgara, SD [mesafe] mesafe, SMM [%] elle orta, SNAPEXCL tek tür, SO serbest · RR/RN Ortho aç/kapat, RH/RV yalnız yatay/dikey · DP çizim ayarları. '
+            'LibreCAD ek araçlar: ST yıldız · RE1 tek noktadan dikdörtgen · P2L noktadan çizgiye · OLINE çizgiye dik · FH serbest çizim · SL/SLX/SLY yılan çizgi · PL4/PLFD parabol · LPOINTS çizgi üstünde noktalar · CX merkez artısı · BD kır/böl, GL boşluk · SLL/SLC dilimle · LJ çizgileri birleştir · DUP çoğalt · XT yazıyı harflere ayır. '
             'Nokta: X,Y · @X,Y göreli · @mesafe<açı · RZ X,Y göreli sıfır, RZL kilitle. Daire/radyüs: R değer, D değer (çap). '
             'Tuşlar: F3 nesne yakalama · F8 Ortho · F12 dinamik giriş · Ctrl+Z / Ctrl+Y.')
 
@@ -591,6 +643,13 @@ class SketchPage(QWidget):
         self.dynamic_input = nesting.settings.get('nesting_sketch_dynamic_input',True) is not False
         self.line_steps = 0
         self.circle_picks = []
+        self.snake_axis = None                    # LibreCAD slx / sly: 0 next segment along X, 1 along Y
+        self.restriction = None                   # LibreCAD rh / rv
+        self.grid_step = 10.                      # LibreCAD sg grid (mm)
+        self.snap_length = 10.                    # LibreCAD sd snap distance (mm)
+        self.middle_ratio = .5                    # LibreCAD smm percentage
+        self.snap_exclusive = False               # LibreCAD snapexcl: one object snap at a time
+        self.view_pick = None                     # (command, points) of zw / zp / smm, taken before the tool
         self.blocks = {}
         self.inserts = {}                         # referenced inserts: id → Insertion (Pen.insert of its entities)
         self.block_source = ()
@@ -1152,6 +1211,7 @@ class SketchPage(QWidget):
         self.bevel_trim.setToolTip('Çizgileri yuvarlatmanın veya pahın uçlarına kadar kırpar; kapalıyken çizgiler olduğu gibi kalır.')
         self.polyline_arc = QCheckBox('Yay')
         self.polyline_arc.setToolTip('Sonraki parça, önceki parçaya teğet bir yay olur (LibreCAD çoklu çizgi yay kipi).')
+        self.build_extra_options(row,field)
         for control in (self.keep_original,self.bevel_trim,self.polyline_arc,self.close_line):
             row.addWidget(control)
         row.addStretch(1)
@@ -1181,6 +1241,7 @@ class SketchPage(QWidget):
             'block_factor':(self.block_factor_label,self.block_factor),
             'block_array':(self.block_columns_label,self.block_columns,self.block_rows_label,self.block_rows,
                            self.block_column_gap_label,self.block_column_gap,self.block_row_gap_label,self.block_row_gap),
+            **self.extra_option_widgets,
         }
         box.setMinimumHeight(self.radius.sizeHint().height())
         for control in (self.radius,self.amount,self.offset_distance,self.bevel_first,self.bevel_second,
@@ -1195,6 +1256,9 @@ class SketchPage(QWidget):
 
     def visible_options(self):
         key,method = self.active_tool,self.method
+        extra = self.extra_options()
+        if extra is not None:
+            return extra
         if key=='line':
             return {'chain':{'close'},'polyline':{'close','arc'},'angle':{'angle'},'bisector':{'length','count'},
                     'relative':{'angle','length'}}.get(method,set())
@@ -1252,6 +1316,7 @@ class SketchPage(QWidget):
         self.activate_tool(key)
 
     def activate_tool(self,key):
+        self.snake_axis = None
         if key not in self.tool_buttons:                   # Blok: started from its menu or the command line
             checked = self.tool_group.checkedButton()
             if checked is not None:
@@ -1458,6 +1523,13 @@ class SketchPage(QWidget):
         if text in ('?','yardım','help'):
             self.note.setText(self.HELP)
             return True
+        if text in ('dup','duplicate','çoğalt') and self.active_tool=='select' and self.selection.indices:
+            # LibreCAD Duplicate with a selection: every selected entity is copied at once.
+            entities,made = duplicated(self.entities,self.selection.indices,self.dup_dx.value(),self.dup_dy.value())
+            self.commit(entities,selected=made)
+            self.note.setText(f'{len(made)} öğe çoğaltıldı (ΔX {measurement(self.dup_dx.value())}, '
+                              f'ΔY {measurement(self.dup_dy.value())} mm).')
+            return True
         if text in self.COMMANDS:
             key,method = self.COMMANDS[text]
             if method is not None:
@@ -1516,7 +1588,7 @@ class SketchPage(QWidget):
                 number = None
             if number is not None:
                 return self.apply_scalar(number)
-        if self.active_tool=='select' and self.crossing_points is None:
+        if self.active_tool=='select' and self.crossing_points is None and self.view_pick is None:
             raise ValueError('Bir çizim komutu seçin. Örneğin LINE, CIRCLE, ARC veya RECTANG.')
         reference = self.pending[-1] if self.pending and not self.relative_locked else self.last_point
         return self.accept_point(*coordinate(original,reference))
@@ -1620,6 +1692,12 @@ class SketchPage(QWidget):
                 raise ValueError('Çizgi için geçerli bir pozitif uzunluk girin.')
             angle = {'horizontal':0.,'vertical':90.}.get(self.method,self.line_angle.value())
             return self.accept_point(*position(self.pending[0],value,angle))
+        if self.chaining() and self.pending and self.snake_axis is not None:
+            anchor = self.pending[-1]
+            if abs(value)<=1e-9 or abs(value)>100000.:
+                raise ValueError('Yılan çizgi için sıfır olmayan bir uzunluk girin (eksi ters yön).')
+            target = (anchor[0]+value,anchor[1]) if self.snake_axis==0 else (anchor[0],anchor[1]+value)
+            return self.accept_point(*target)
         if self.chaining() and self.pending and self.pointer is not None:
             if self.arc_segment():
                 raise ValueError('Yay parçası için bitiş noktasını tıklayın veya X,Y girin.')
@@ -1715,7 +1793,8 @@ class SketchPage(QWidget):
                               else 'Sonraki noktayı tıklayın, uzunluk girin veya C ile kapatın.')
             return
         method = METHODS[key][self.method]
-        step = len(self.pending)+(len(self.circle_picks) if self.circle_picking() else int(self.first_target is not None))
+        step = len(self.pending)+(len(self.circle_picks) if self.circle_picking() or self.extra_steps()
+                                  else int(self.first_target is not None))
         message = method.steps[min(step,len(method.steps)-1)]
         if self.diameter_override is not None and self.pending:
             message = ('Çapı' if self.using_diameter else 'Yarıçapı')+' yazın veya çevreyi tıklayın.'
@@ -1729,15 +1808,23 @@ class SketchPage(QWidget):
 
     def snapped(self,x,y,shift=False):
         point = (x,y)
-        if self.picks_objects() or self.method in ('radius','diameter','erase'):
+        if self.picks_objects() or self.method in ('radius','diameter','erase') or self.extra_kind() not in (None,'p','axis'):
             self.clear_snap()
             return point
         axis = None
         radial = self.active_tool=='circle' and self.method in ('center_point','center_diameter','diameter_points')
         moving = self.active_tool=='transform' and self.method in ('move','stretch')
         start = self.pending[-1] if self.pending and (self.active_tool=='line' or radial or moving) else None
-        if start is not None and self.ortho.isChecked()!=shift:
+        if self.snake_axis is not None and self.chaining() and self.pending:
+            start = self.pending[-1]
+            axis = 1 if self.snake_axis==0 else 0
+            point = (x,start[1]) if axis==1 else (start[0],y)
+        elif start is not None and self.ortho.isChecked()!=shift:
             axis = 1 if abs(x-start[0])>=abs(y-start[1]) else 0
+            point = (x,start[1]) if axis==1 else (start[0],y)
+        elif self.restriction is not None and (start is not None or self.pending):
+            start = start or self.pending[-1]             # LibreCAD rh / rv: only horizontal or vertical moves
+            axis = 1 if self.restriction=='h' else 0
             point = (x,start[1]) if axis==1 else (start[0],y)
         reference = start if self.active_tool=='line' else None
         return self.acquire_snap(point,self.snap_entities(),reference=reference,axis=axis,
@@ -1757,6 +1844,10 @@ class SketchPage(QWidget):
             modes = {mode for mode,action in self.snap_actions.items() if action.isChecked()}
         tolerance = self.snap_radius / self.view.transform().m11()
         self.current_snap = snap_point(point,entities,modes,tolerance,**options) if modes else None
+        if self.current_snap is None and 'distance' in modes:
+            self.current_snap = distance_point(point,entities,self.snap_length,tolerance)
+        if self.current_snap is None and 'grid' in modes:
+            self.current_snap = grid_point(point,self.grid_step)
         self.view.set_snap_marker(self.current_snap if self.snap_indicators.isChecked() else None)
         return self.current_snap.point if self.current_snap is not None else point
 
@@ -1780,6 +1871,8 @@ class SketchPage(QWidget):
 
     def preview_at(self,point):
         key,method = self.active_tool,self.method
+        if self.extra_steps():
+            return self.extra_preview(point)
         if key in ('dimension','text'):
             return self.annotation_preview(point)
         if key=='info':
@@ -2061,18 +2154,41 @@ class SketchPage(QWidget):
         self.selection.sync(selected)
         self.update_tools()
 
-    SNAP_COMMANDS = {'se':'endpoint','snapend':'endpoint','sm':'midpoint','snapmiddle':'midpoint',
+    SNAP_COMMANDS = {'sg':'grid','snapgrid':'grid','sd':'distance','snapdist':'distance',
+                     'se':'endpoint','snapend':'endpoint','sm':'midpoint','snapmiddle':'midpoint',
                      'sc':'center','snapcenter':'center','si':'intersection','snapintersection':'intersection',
                      'np':'nearest','sn':'nearest','snaponentity':'nearest'}
 
     def librecad_setting(self,text):
         """LibreCAD snap / restriction / view commands typed on the command line."""
+        option,_,argument = text.partition(' ')
+        if argument.strip() and option in ('sg','snapgrid','sd','snapdist','smm','snapmiddlemanual','snapmanual'):
+            value = parse(argument,'Değer')
+            if option in ('smm','snapmiddlemanual','snapmanual'):
+                if not 0.<=value<=100.:
+                    raise ValueError('Elle orta oranı 0 ile 100 arasında olmalı.')
+                self.middle_ratio = value/100
+                return self.librecad_setting('smm')
+            if value<=0:
+                raise ValueError('Aralık sıfırdan büyük olmalı.')
+            if option in ('sg','snapgrid'):
+                self.grid_step = value
+            else:
+                self.snap_length = value
+            mode = 'grid' if option in ('sg','snapgrid') else 'distance'
+            self.snap_actions[mode].setChecked(True)
+            self.snap.setChecked(True)
+            self.note.setText(f'Yakalama · {SNAP_MODES[mode]} {measurement(value)} mm.')
+            return True
         if text in self.SNAP_COMMANDS:
             mode = self.SNAP_COMMANDS[text]
             action = self.snap_actions[mode]
             action.setChecked(not action.isChecked())
             if action.isChecked():
                 self.snap.setChecked(True)
+                if self.snap_exclusive:
+                    for other,control in self.snap_actions.items():
+                        control.setChecked(other==mode)
             self.note.setText(f'Yakalama · {action.text()} {"açık" if action.isChecked() else "kapalı"}.')
             return True
         if text in ('so','os','snapfree'):
@@ -2080,6 +2196,7 @@ class SketchPage(QWidget):
             self.note.setText('Serbest: nesne yakalama kapalı (F3 açar).')
             return True
         if text in ('rr','restrictorthogonal','rn','restrictnothing'):
+            self.restriction = None
             self.ortho.setChecked(text in ('rr','restrictorthogonal'))
             self.note.setText('Ortho açık: yatay/dikey kısıt.' if self.ortho.isChecked() else 'Kısıt yok.')
             return True
@@ -2095,10 +2212,89 @@ class SketchPage(QWidget):
             return True
         if text=='setrelativezero':
             return self.run_command('rz','rz')
+        if text in ('gl','gapline','boşluk'):
+            self.choose_method('divide','break')
+            self.break_mode.setCurrentIndex(self.break_mode.findData('gap'))
+            return True
+        if text in ('oline','ortline'):
+            self.line_angle.setValue(90.)
+            self.choose_method('line','relative')
+            return True
+        if text in ('sl','sli','sline','slx','slix','slinex','sly','sliy','sliney','yılan'):
+            self.choose_method('line','chain')
+            self.snake_axis = 0 if text.startswith('slx') or text in ('slix','slinex') else \
+                1 if text.startswith('sly') or text in ('sliy','sliney') else None
+            self.note.setText('Yılan çizgi: başlangıç noktasını belirtin.' if self.snake_axis is None else
+                              f'Yılan çizgi: ilk parça {"X" if self.snake_axis==0 else "Y"} yönünde; '
+                              'sayı yazın veya tıklayın, yön her parçada değişir.')
+            return True
+        if text in ('zw','zoomwindow','pencere'):
+            self.view_pick = ('zw',[])
+            self.note.setText('Yakınlaştırma penceresinin ilk köşesini tıklayın (Esc vazgeçer).')
+            return True
+        if text in ('zp','zoompan','kaydır'):
+            self.view_pick = ('zp',[])
+            self.note.setText('Kaydırmanın başlangıç noktasını tıklayın.')
+            return True
+        if text in ('zv','zoomprevious','öncekigörünüm'):
+            if not self.view.previous_view():
+                self.note.setText('Önceki görünüm yok.')
+            return True
+        if text in ('rg','zr','redraw','regen','yenile'):
+            self.draw_entities()
+            self.view.set_annotations(self.annotations)
+            self.note.setText('Çizim yeniden çizildi.')
+            return True
+        if text in ('smm','snapmiddlemanual','snapmanual'):
+            self.view_pick = ('smm',[])
+            self.note.setText(f'Elle orta: ilk noktayı tıklayın (oran %{measurement(self.middle_ratio*100,1)}; '
+                              'SMM 25 gibi oran yazılabilir).')
+            return True
+        if text in ('rh','restricthorizontal','rv','restrictvertical'):
+            self.ortho.setChecked(False)
+            self.restriction = 'h' if text.startswith('rh') or text=='restricthorizontal' else 'v'
+            self.note.setText('Yalnız yatay hareket.' if self.restriction=='h' else 'Yalnız dikey hareket.')
+            return True
+        if text in ('snapexcl','yalnızbu'):
+            self.snap_exclusive = not self.snap_exclusive
+            self.note.setText('Tek yakalama: bir tür açılınca diğerleri kapanır.' if self.snap_exclusive
+                              else 'Birden çok yakalama türü birlikte çalışır.')
+            return True
+        if text in ('dp','drawpref','çizimayarları'):
+            self.drawing_preferences()
+            return True
         if text=='la':
             self.choose_method('line','angle')
             return True
         return False
+
+    def drawing_preferences(self,values=None):
+        """LibreCAD Drawing preferences (``dp``): grid step, snap distance and the manual middle ratio."""
+        if values is None:
+            dialog = QDialog(self)
+            dialog.setWindowTitle('Çizim ayarları')
+            form = QFormLayout(dialog)
+            grid,length,ratio = millimetres(.001,self.grid_step),millimetres(.001,self.snap_length),QDoubleSpinBox()
+            ratio.setRange(0.,100.)
+            ratio.setValue(self.middle_ratio*100)
+            form.addRow('Izgara aralığı (mm)',grid)
+            form.addRow('Yakalama mesafesi (mm)',length)
+            form.addRow('Elle orta oranı (%)',ratio)
+            buttons = QDialogButtonBox(QDialogButtonBox.Ok|QDialogButtonBox.Cancel)
+            buttons.accepted.connect(dialog.accept)
+            buttons.rejected.connect(dialog.reject)
+            form.addRow(buttons)
+            if dialog.exec()!=QDialog.Accepted:
+                return False
+            values = grid.value(),length.value(),ratio.value()
+        grid,length,ratio = values
+        if grid<=0 or length<=0 or not 0<=ratio<=100:
+            raise ValueError('Izgara ve mesafe sıfırdan büyük, oran 0–100 olmalı.')
+        self.grid_step,self.snap_length,self.middle_ratio = grid,length,ratio/100
+        self.note.setText(f'Izgara {measurement(grid)} mm · yakalama mesafesi {measurement(length)} mm · '
+                          f'elle orta %{measurement(ratio,1)}.')
+        self.update_preview()
+        return True
 
     def aligned_pens(self):
         """The pens of the entities (entities set without pens get the default layer-0 pen)."""
@@ -2265,7 +2461,39 @@ class SketchPage(QWidget):
             except ValueError as error:
                 self.note.setText(str(error))
 
+    def accept_view_pick(self,point):
+        """Second-level LibreCAD actions taken before the tool: zoom window, pan, snap middle manual."""
+        command,points = self.view_pick
+        points = [*points,point]
+        if len(points)<2:
+            self.view_pick = (command,points)
+            self.note.setText({'zw':'Pencerenin karşı köşesini tıklayın.','zp':'Hedef noktayı tıklayın.',
+                               'smm':'İkinci noktayı tıklayın.'}[command])
+            return True
+        self.view_pick = None
+        first,second = points
+        if command=='zw':
+            self.view.zoom_window(first,second)
+        elif command=='zp':
+            self.view.pan_between(first,second)
+        else:
+            middle = tuple(a+(b-a)*self.middle_ratio for a,b in zip(first,second))
+            if self.active_tool=='select':
+                self.set_relative_zero(middle)
+                self.update_tools()
+                return True
+            return self.accept_point(*middle)
+        self.update_tools()
+        return True
+
     def accept_point(self,x,y):
+        if self.view_pick is not None:
+            try:
+                return self.accept_view_pick((x,y))
+            except ValueError as error:
+                self.view_pick = None
+                self.note.setText(str(error))
+                return False
         key = self.active_tool
         if key=='select':
             return self.accept_crossing((x,y)) if self.crossing_points is not None else False
@@ -2273,7 +2501,9 @@ class SketchPage(QWidget):
         try:
             if not all(isfinite(value) and abs(value)<=100000. for value in point):
                 raise ValueError('Koordinatlar ±100.000 mm aralığında olmalı.')
-            if key in ('dimension','text'):
+            if self.extra_steps():
+                self.accept_extra(point)
+            elif key in ('dimension','text'):
                 self.accept_annotation(point)
             elif key=='info':
                 self.accept_info(point)
@@ -2445,6 +2675,298 @@ class SketchPage(QWidget):
         title = self.layer_title(name)
         self.note.setText(f'{title} katmanı {"gösteriliyor" if shown else "gizlendi"}.')
 
+    # ------------------------------------------------------------ LibreCAD 2.2.1.6 extra tools
+    EXTRA_STEPS = {('polygon','star'):('p','p','p'),('rectangle','one_point'):('p',),
+                   ('line','point_to_line'):('p','line'),('line','freehand'):('p','p'),
+                   ('curve','parabola4'):('p','p','p','p','axis'),('curve','parabola_focus'):('p','line','p','p'),
+                   ('point','line_points'):('p','p'),('point','cross'):('round',),
+                   ('divide','break'):('cut',),('divide','slice'):('cut',),
+                   ('transform','duplicate'):('any',),('text','explode'):('note',),('trim','join'):('line','line')}
+    EXTRA_PICKS = {'line':'Bir çizgi seçin.','round':'Daire, yay veya elips seçin.','cut':'Çizgi, yay veya daire seçin.',
+                   'any':'Bir öğe seçin.','note':'Bir yazı seçin.'}
+
+    def build_extra_options(self,row,field):
+        def combo(items,title):
+            control = QComboBox()
+            for key,value in items.items():
+                control.addItem(value[0] if isinstance(value,tuple) else value,key)
+            control.setMaximumWidth(150)
+            caption = field(title,control)
+            control.currentIndexChanged.connect(lambda _index:self.update_tools() if hasattr(self,'option_widgets') else None)
+            control.currentIndexChanged.connect(lambda _index:self.update_preview() if hasattr(self,'option_widgets') else None)
+            return caption,control
+
+        def number(title,low,high,value,decimals=3):
+            control = QDoubleSpinBox()
+            control.setDecimals(decimals)
+            control.setRange(low,high)
+            control.setValue(value)
+            control.setKeyboardTracking(False)
+            caption = field(title,control)
+            control.valueChanged.connect(self.update_preview)
+            return caption,control
+
+        def check(title,checked=False,tip=''):
+            control = QCheckBox(title)
+            control.setChecked(checked)
+            control.setToolTip(tip)
+            row.addWidget(control)
+            control.toggled.connect(self.update_preview)
+            return control
+        star_outer_label,self.star_outer = number('Uç R (mm)',0.,100000.,10.)
+        star_inner_label,self.star_inner = number('İç R (mm)',0.,100000.,0.)
+        self.star_outer.setToolTip('Kol uçlarının yuvarlatma yarıçapı; 0 sivri uç. Sığmayan uç sivri kalır (LibreCAD).')
+        self.star_inner.setToolTip('İç köşelerin yuvarlatma yarıçapı; 0 sivri köşe.')
+        self.star_symmetric = check('Simetrik',True,'İşaretliyse iç köşeler iki kolun tam ortasındadır; değilse iç noktayı izler.')
+        rect_width_label,self.rect_width = number('Genişlik (mm)',.001,100000.,100.)
+        rect_height_label,self.rect_height = number('Yükseklik (mm)',.001,100000.,50.)
+        shape_angle_label,self.shape_angle = number('Açı (°)',-360.,360.,0.)
+        rect_anchor_label,self.rect_anchor = combo(ANCHORS,'Tutamak')
+        self.rect_anchor.setCurrentIndex(list(ANCHORS).index('middle'))
+        rect_corner_label,self.rect_corners = combo(CORNERS,'Köşe')
+        rect_edges_label,self.rect_edges = combo(EDGES,'Kenarlar')
+        self.rect_inner = check('İç ölçü',False,'Yuvarlatılmış köşede ölçüler yay merkezleri arasıdır (LibreCAD "Size inner").')
+        self.rect_shift = check('Yay merkezine',False,'Tutamak köşe yayının merkezine kayar (LibreCAD "Snap shift").')
+        p2l_mode_label,self.p2l_mode = combo({'intersection':'Kesişime kadar','length':'Sabit uzunluk'},'Boy')
+        p2l_angle_label,self.p2l_angle = number('Açı (°)',-360.,360.,90.)
+        self.p2l_angle.setToolTip('Hedef çizgiye göre açı; 90 dik çizgi.')
+        part_snap_label,self.part_snap = combo(TICK_SNAPS,'Yerleşim')
+        self.part_snap.setCurrentIndex(list(TICK_SNAPS).index('middle'))   # LibreCAD default: SNAP_MIDDLE
+        end_offset_label,self.end_offset = number('Uç kayması (mm)',-100000.,100000.,0.)
+        point_edges_label,self.point_edges = combo(EDGE_MODES,'Uçlar')
+        self.point_edges.setCurrentIndex(list(EDGE_MODES).index('both'))
+        step_label,self.step_distance = number('Sabit aralık (mm)',0.,100000.,0.)
+        self.step_distance.setToolTip('0: sayıya göre eşit bölme; büyük değer: bu aralıkla konur.')
+        self.fit_within = check('Çizgiye sığdır',False,'Sabit aralıkta noktalar iki nokta arasında kalır.')
+        cross_mode_label,self.cross_mode = combo(CROSS_MODES,'Ölçü')
+        cross_x_label,self.cross_x = number('X',0.,100000.,2.)
+        cross_y_label,self.cross_y = number('Y',0.,100000.,0.)
+        self.cross_y.setToolTip('0 ise X değeri kullanılır.')
+        break_label,self.break_mode = combo({'divide':'Böl','gap':'Tıklanan parçayı sil','keep':'Yalnız tıklananı bırak'},'Sonuç')
+        tick_length_label,self.tick_length = number('Çentik (mm)',0.,100000.,20.)
+        tick_angle_label,self.tick_angle = number('Çentik açısı (°)',-360.,360.,90.)
+        self.tick_relative = check('Öğeye göre',True,'Çentik açısı öğenin doğrultusuna göredir.')
+        self.slice_split = check('Böl',False,'Öğeyi çentik noktalarından ayrı parçalara böler.')
+        circle_start_label,self.circle_start = number('Başlangıç (°)',-360.,360.,0.)
+        join_first_label,self.join_first = combo(JOIN_EDGES,'1. çizgi')
+        join_second_label,self.join_second = combo(JOIN_EDGES,'2. çizgi')
+        dup_x_label,self.dup_dx = number('ΔX (mm)',-100000.,100000.,0.)
+        dup_y_label,self.dup_dy = number('ΔY (mm)',-100000.,100000.,0.)
+        self.freehand_trace = []
+        self.extra_option_widgets = {
+            'star':(star_outer_label,self.star_outer,star_inner_label,self.star_inner,self.star_symmetric),
+            'rect':(rect_width_label,self.rect_width,rect_height_label,self.rect_height,rect_anchor_label,self.rect_anchor,
+                    rect_corner_label,self.rect_corners),
+            'rect_more':(rect_edges_label,self.rect_edges),
+            'rect_round':(self.rect_inner,self.rect_shift),
+            'shape_angle':(shape_angle_label,self.shape_angle),
+            'p2l':(p2l_mode_label,self.p2l_mode,p2l_angle_label,self.p2l_angle),
+            'part_snap':(part_snap_label,self.part_snap),
+            'end_offset':(end_offset_label,self.end_offset),
+            'point_edges':(point_edges_label,self.point_edges),
+            'step':(step_label,self.step_distance),
+            'within':(self.fit_within,),
+            'cross':(cross_mode_label,self.cross_mode,cross_x_label,self.cross_x,cross_y_label,self.cross_y),
+            'break':(break_label,self.break_mode),
+            'tick':(tick_length_label,self.tick_length,tick_angle_label,self.tick_angle,self.tick_relative,self.slice_split),
+            'circle_start':(circle_start_label,self.circle_start),
+            'dup':(dup_x_label,self.dup_dx,dup_y_label,self.dup_dy),
+            'join':(join_first_label,self.join_first,join_second_label,self.join_second),
+        }
+
+    def extra_options(self):
+        key,method = self.active_tool,self.method
+        if (key,method)==('polygon','star'):
+            return {'sides','star'}
+        if (key,method)==('rectangle','one_point'):
+            corner = self.rect_corners.currentData()
+            return {'rect','shape_angle',*({'radius','rect_round'} if corner=='round' else {'bevel'} if corner=='bevel'
+                                           else {'rect_more'})}
+        if (key,method)==('line','point_to_line'):
+            return {'p2l','part_snap','length'} if self.p2l_mode.currentData()=='length' else {'p2l','end_offset'}
+        if (key,method)==('point','line_points'):
+            return {'count','point_edges','step',*({'within'} if self.step_distance.value()>0 else ())}
+        if (key,method)==('point','cross'):
+            return {'cross','shape_angle'}
+        if (key,method)==('divide','break'):
+            return {'break'}
+        if (key,method)==('divide','slice'):
+            return {'count','tick','part_snap','end_offset','point_edges','step','circle_start'}
+        if (key,method)==('transform','duplicate'):
+            return {'dup'}
+        if (key,method)==('trim','join'):
+            return {'join'}
+        if (key,method) in self.EXTRA_STEPS:
+            return set()
+        return None
+
+    def extra_steps(self):
+        return self.EXTRA_STEPS.get((self.active_tool,self.method),())
+
+    def extra_kind(self):
+        steps = self.extra_steps()
+        if not steps:
+            return None
+        return steps[min(len(self.pending)+len(self.circle_picks),len(steps)-1)]
+
+    def extra_hit(self,point,kind):
+        tolerance = 7/self.view.transform().m11()
+        if kind=='note':
+            notes = [(i,item) for i,item in enumerate(self.annotations) if isinstance(item,Note)]
+            index = nearest_annotation([item for _,item in notes],point,tolerance)
+            return None if index is None else notes[index][0]
+        kinds = {'line':(Line,),'round':(Circle,Arc,Curve),'cut':(Line,Arc,Circle)}.get(kind)
+        hidden = self.hidden_indices()|{index for index,_ in self.circle_picks}
+        candidates = ((distance_to_entity(entity,point),i) for i,entity in enumerate(self.entities)
+                      if i not in hidden and (kinds is None or isinstance(entity,kinds))
+                      and not (kind=='round' and isinstance(entity,Curve) and entity.kind!='ellipse'))
+        gap,index = min(candidates,default=(float('inf'),None))
+        return index if gap<=tolerance else None
+
+    def extra_result(self,picks,points):
+        """(entities, annotations or None) of the active LibreCAD extra tool for these inputs."""
+        method = self.method
+        entities,annotations = self.entities,None
+        picked = [] if method=='explode' else [self.entities[index] for index,_ in picks]
+        if method=='star':
+            entities = [*entities,*star(*points,self.sides.value(),symmetric=self.star_symmetric.isChecked(),
+                                        outer_radius=self.star_outer.value(),inner_radius=self.star_inner.value())]
+        elif method=='one_point':
+            entities = [*entities,*rectangle_at(points[0],self.rect_width.value(),self.rect_height.value(),
+                                                angle=self.shape_angle.value(),anchor=self.rect_anchor.currentData(),
+                                                corners=self.rect_corners.currentData(),radius=self.radius.value(),
+                                                bevel=(self.bevel_first.value(),self.bevel_second.value()),
+                                                inner=self.rect_inner.isChecked(),shift=self.rect_shift.isChecked(),
+                                                edges=self.rect_edges.currentData())]
+        elif method=='point_to_line':
+            fixed = self.p2l_mode.currentData()=='length'
+            entities = [*entities,point_to_line(points[0],picked[0],angle=self.p2l_angle.value(),
+                                                length=self.line_length.value() if fixed else None,
+                                                offset=self.end_offset.value(),snap=self.part_snap.currentData())]
+        elif method=='freehand':
+            entities = [*entities,*freehand([points[0],*self.freehand_trace,points[-1]],2/self.view.transform().m11())]
+        elif method=='parabola4':
+            candidates = parabolas_through(points[:4])
+            if len(points)==5:
+                curve = nearest_parabola(candidates,points[4])
+            elif len(candidates)==1:
+                curve = candidates[0][0]
+            else:
+                raise LookupError(candidates)
+            entities = [*entities,curve]
+        elif method=='parabola_focus':
+            entities = [*entities,parabola_focus(points[0],picked[0],points[1],points[2])]
+        elif method=='line_points':
+            marks = line_points(*points,self.bisector_count.value(),edges=self.point_edges.currentData(),
+                                fixed=self.step_distance.value() or None,within=self.fit_within.isChecked())
+            annotations = [*self.annotations,*(Mark(point) for point in marks)]
+        elif method=='cross':
+            segments = cross(picked[0],self.cross_mode.currentData(),self.cross_x.value(),self.cross_y.value(),
+                             self.shape_angle.value())
+            annotations = [*self.annotations,*(Segment(*segment) for segment in segments)]
+        elif method=='break':
+            index,pick = picks[0]
+            mode = self.break_mode.currentData()
+            entities = break_divide(entities,index,pick,remove=mode!='divide',remove_selected=mode=='gap')
+        elif method=='slice':
+            index,_pick = picks[0]
+            ticks,pieces = slice_divide(picked[0],self.bisector_count.value(),length=self.tick_length.value(),
+                                        angle=self.tick_angle.value(),relative=self.tick_relative.isChecked(),
+                                        snap=self.part_snap.currentData(),offset=self.end_offset.value(),
+                                        edges=self.point_edges.currentData(),fixed=self.step_distance.value() or None,
+                                        start_angle=self.circle_start.value(),divide=self.slice_split.isChecked())
+            if pieces is not None:
+                entities = [*entities[:index],*pieces,*entities[index+1:]]
+            if ticks:
+                annotations = [*self.annotations,*(Segment(*tick) for tick in ticks)]
+        elif method=='join':
+            (first,first_pick),(second,second_pick) = picks
+            entities = line_join(entities,first,first_pick,second,second_pick,first_edge=self.join_first.currentData(),
+                                 second_edge=self.join_second.currentData())
+        elif method=='duplicate':
+            entities,_made = duplicated(entities,[picks[0][0]],self.dup_dx.value(),self.dup_dy.value())
+        elif method=='explode':
+            index = picks[0][0]
+            note = self.annotations[index]
+            font = QFont(self.font())
+            family = FONTS.get(note.font,FONTS['standard'])[3]
+            if family:
+                font.setFamily(family)
+            font.setPointSizeF(100.)
+            metrics = QFontMetricsF(font)
+            advance = lambda text:metrics.horizontalAdvance(text)/metrics.capHeight()*note.height if text else 0.
+            annotations = [*self.annotations[:index],*letters(note,advance),*self.annotations[index+1:]]
+        return entities,annotations
+
+    def accept_extra(self,point):
+        steps = self.extra_steps()
+        kind = self.extra_kind()
+        picks,points = list(self.circle_picks),list(self.pending)
+        if kind in self.EXTRA_PICKS:
+            hit = self.extra_hit(point,kind)
+            if hit is None:
+                raise ValueError(self.EXTRA_PICKS[kind])
+            picks.append((hit,point))
+        else:
+            if points and distance(points[-1],point)<=1e-7:
+                raise ValueError('Bir önceki noktadan farklı bir nokta seçin.')
+            points.append(point)
+        if len(picks)+len(points)==len(steps) or (self.method=='parabola4' and len(points)==4):
+            try:
+                entities,annotations = self.extra_result(picks,points)
+            except LookupError:
+                self.pending = points                      # two parabolas: the next click picks the axis
+                self.update_tools()
+                return
+            if self.method=='freehand':
+                self.freehand_trace = []
+            self.finish_construction(entities,annotations=annotations)
+            if self.method in ('break','slice','cross','duplicate'):
+                self.note.setText(self.note.text() or METHODS[self.active_tool][self.method].steps[0])
+            return
+        self.circle_picks,self.pending = picks,points
+        if self.method=='freehand':
+            self.freehand_trace = []
+        if self.method!='explode':
+            self.view.set_selection(tuple(self.entities[i] for i,_ in picks),())
+        self.update_tools()
+
+    def extra_preview(self,point):
+        kind = self.extra_kind()
+        picks,points = list(self.circle_picks),list(self.pending)
+        if kind in self.EXTRA_PICKS:
+            hit = self.extra_hit(point,kind)
+            if hit is None:
+                return (),(),None
+            if kind=='note':
+                return (),(),'Yazı harflere ayrılır'
+            picks.append((hit,point))
+        else:
+            if self.method=='freehand' and points and (not self.freehand_trace or
+                                                       distance(self.freehand_trace[-1],point)>=2/self.view.transform().m11()):
+                self.freehand_trace.append(point)
+            points.append(point)
+        steps = self.extra_steps()
+        if self.method=='parabola_focus' and len(points)==2:
+            return (),(),None
+        if len(picks)+len(points)<len(steps) and not (self.method=='parabola4' and len(points)==4):
+            if picks and kind not in self.EXTRA_PICKS:
+                return (),tuple(self.entities[i] for i,_ in picks),None
+            if picks:
+                return (),(self.entities[picks[-1][0]],),None
+            return (),(),None
+        try:
+            entities,annotations = self.extra_result(picks,points)
+        except LookupError as error:
+            curves = [candidate[0] for candidate in error.args[0]]
+            return tuple(curves),(),'İki parabol: ekseni seçin'
+        if annotations is not None:
+            self.annotation_draft = tuple(item for item in annotations if item not in self.annotations)
+        changed = [entity for i,entity in enumerate(entities) if i>=len(self.entities) or entity!=self.entities[i]]
+        if len(entities)<len(self.entities) and not changed:
+            return (),tuple(self.entities[i] for i,_ in picks),'Parça silinir'
+        return tuple(changed),(),self.geometry_measure(changed) if changed else None
+
     def edits_nodes(self):
         return self.active_tool=='divide' and self.method in ('node_delete','node_between')
 
@@ -2549,6 +3071,8 @@ class SketchPage(QWidget):
         if distance(self.pending[-1],point)<=1e-7:
             raise ValueError('Çizgi için farklı bir bitiş noktası seçin.')
         edge = self.chain_segment(point)
+        if self.snake_axis is not None:
+            self.snake_axis = 1-self.snake_axis
         if point==self.pending[0]:
             if self.line_steps<2:
                 raise ValueError('Kapalı kontur için en az üç kenar çizin.')
@@ -2642,7 +3166,7 @@ class SketchPage(QWidget):
         return (),guide,detail
 
     def picks_objects(self):
-        if self.edits_nodes():
+        if self.edits_nodes() or self.extra_steps():
             return False
         if self.active_tool=='offset' and self.method=='through' and self.first_target is not None:
             return False
@@ -2658,7 +3182,7 @@ class SketchPage(QWidget):
 
     def gathering(self):
         """Transform tools first collect entities (LibreCAD "Select to modify")."""
-        return self.active_tool=='transform' and self.method!='stretch' and not self.modify_ready
+        return self.active_tool=='transform' and self.method not in ('stretch','duplicate') and not self.modify_ready
 
     def target_count(self):
         single = (self.measures_length() or (self.active_tool=='divide' and self.method!='segments')
@@ -3006,6 +3530,10 @@ class SketchPage(QWidget):
         return True
 
     def escape(self):
+        if self.view_pick is not None:
+            self.view_pick = None
+            self.update_tools()
+            return
         if self.crossing_points is not None:
             self.crossing_points = None
             self.view.clear_edit_preview()

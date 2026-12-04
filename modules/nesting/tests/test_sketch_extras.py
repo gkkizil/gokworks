@@ -194,3 +194,19 @@ def test_helper_segments_are_written_but_never_cut(tmp_path):
     part, = read_dxf(path)
     assert part.polygon.area == pytest.approx(100*60-3.14159265*100, rel=1e-3)
     assert len(part.polygon.interiors) == 1
+
+
+def test_line_join_extends_trims_adds_segments_and_joins_collinear_lines():
+    from modules.nesting.sketch_extras import line_join
+    across = [Line((0., 0.), (10., 0.)), Line((20., -5.), (20., -1.))]
+    joined = line_join(across, 0, (5., 0.), 1, (20., -3.))               # both extended to (20, 0)
+    assert joined == [Line((0., 0.), (20., 0.)), Line((20., -5.), (20., 0.))]
+    crossing = [Line((0., 0.), (40., 0.)), Line((20., -10.), (20., 10.))]
+    kept = line_join(crossing, 0, (5., 0.), 1, (20., 8.))                 # the clicked sides stay
+    assert kept == [Line((0., 0.), (20., 0.)), Line((20., 0.), (20., 10.))]
+    added = line_join(across, 0, (5., 0.), 1, (20., -3.), first_edge='segment', second_edge='none')
+    assert added == [*across, Line((10., 0.), (20., 0.))]
+    collinear = line_join([Line((0., 0.), (10., 0.)), Line((15., 0.), (30., 0.))], 0, (5., 0.), 1, (20., 0.))
+    assert collinear == [Line((0., 0.), (30., 0.))]
+    with pytest.raises(ValueError, match='paralel'):
+        line_join([Line((0., 0.), (10., 0.)), Line((0., 5.), (10., 5.))], 0, (5., 0.), 1, (5., 5.))
