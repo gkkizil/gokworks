@@ -23,7 +23,8 @@ def test_each_navigation_module_owns_its_ui_and_tests(qtbot,tmp_path):
     window=MainWindow(tmp_path/'settings.json');qtbot.addWidget(window)
     for key,_,_ in MODULES:
         folder=ROOT/'modules'/key
-        assert Path(inspect.getfile(type(window.pages[key])))==folder/'ui.py'
+        ui_path = folder/'ui'/'page.py' if key == 'nesting' else folder/'ui.py'
+        assert Path(inspect.getfile(type(window.pages[key])))==ui_path
         assert list((folder/'tests').glob('test_*.py'))
         assert not (ROOT/key).exists(),f'Duplicate feature directory: {key}'
     window.close()

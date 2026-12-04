@@ -318,7 +318,7 @@ def nest(project, *, stop=None, progress=None, deadline=None, allow_disconnected
             for part in project.parts:
                 if ended(): break
                 group = (part.material,part.thickness)
-                if part.id in specs or group in other_groups or counts[part.id]>=part.quantity:
+                if compatible(part,sheet) or group in other_groups or counts[part.id]>=part.quantity:
                     continue
                 if any(stock[s.id]<s.stock and compatible(part,s)
                        and min(s.width,s.height)>2*pad
@@ -329,10 +329,12 @@ def nest(project, *, stop=None, progress=None, deadline=None, allow_disconnected
             expected_sheets += len(other_groups)
             now = time.monotonic()
             min_attempt_seconds = 1.+WORKER_STARTUP_SECONDS
-            # A stock-count estimate cannot justify a slice too short to
-            # receive a first snapshot. Stay within the caller's full budget.
-            first_snapshot_window = min_attempt_seconds + .75
-            sheet_deadline = min(deadline, now+max(first_snapshot_window,(deadline-now)/expected_sheets))
+            sheet_slice = (deadline-now)/expected_sheets
+            if not other_groups:
+                # Identical stock can reuse the strip. Independent stock
+                # groups each need time to launch and receive their own result.
+                sheet_slice = max(sheet_slice,min_attempt_seconds+.75)
+            sheet_deadline = min(deadline, now+sheet_slice)
             axes = [0,90] if height<=width else [90,0]
             if abs(width-height)<1e-7:
                 axes = axes[:1]
@@ -375,7 +377,7 @@ def nest(project, *, stop=None, progress=None, deadline=None, allow_disconnected
                 # on this sheet. Its feasible snapshot may arrive after startup.
                 attempt_deadline = (sheet_deadline if len(variants)==1 else
                                     min(sheet_deadline,now+max(1.,compute_seconds)+WORKER_STARTUP_SECONDS))
-                if not placements and best is None and not received_snapshot:
+                if not other_groups and not placements and best is None and not received_snapshot:
                     # Starting another process costs more than allowing the
                     # existing worker to publish its first feasible snapshot.
                     request['first_snapshot_deadline'] = deadline
