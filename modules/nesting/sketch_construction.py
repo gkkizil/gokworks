@@ -454,8 +454,11 @@ METHODS = {
         'break': Method('Kesişimlerden kır / boşluk', (
             'Çizgi, yay veya dairenin kesişimler arasındaki parçasını tıklayın.',
         )),
-        'slice': Method('Eşit dilimle (çentik)', (
-            'Çizgi, yay veya daire seçin; çentikler yardımcı katmana çizilir.',
+        'slice': Method('Çizgi veya yayı eşit dilimle (SLL)', (
+            'Çizgi veya yay seçin; çentikler yardımcı katmana çizilir.',
+        )),
+        'slice_circle': Method('Daireyi eşit dilimle (SLC)', (
+            'Daire seçin; çentikler başlangıç açısından eşit aralıkla yardımcı katmana çizilir.',
         )),
     },
 }

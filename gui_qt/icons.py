@@ -178,6 +178,11 @@ def _draft_method_icon(painter, name):
         for x in (4,17,30,44):
             painter.drawLine(x,22,x,38)
         return
+    if name=='divide_slice_circle':
+        painter.drawEllipse(10,10,28,28)
+        for x1,y1,x2,y2 in ((24,4,24,16),(24,32,24,44),(4,24,16,24),(32,24,44,24)):
+            painter.drawLine(x1,y1,x2,y2)
+        return
     if name=='transform_duplicate':
         painter.drawRect(6,16,22,22)
         painter.drawRect(18,6,22,22)

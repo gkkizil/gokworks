@@ -110,7 +110,6 @@ def by_mouse_and_by_typing(qtbot, window, command, inputs, setup=()):
         sketch = start(qtbot, window, list(setup))
         sketch.snap.setChecked(False)
         sketch.ortho.setChecked(False)
-        exact = [(kind, mouse_points(sketch, [value])[0] if kind == 'point' else value, value) for kind, value in inputs]
 
         def give(kind, value, original, mouse, sketch=sketch):
             if kind == 'pick':
@@ -120,6 +119,8 @@ def by_mouse_and_by_typing(qtbot, window, command, inputs, setup=()):
             else:
                 send_command(qtbot, sketch, f'{value[0]!r},{value[1]!r}')
         send_command(qtbot, sketch, command)
+        qtbot.wait(10)                                  # the tool's options may wrap and resize the canvas first
+        exact = [(kind, mouse_points(sketch, [value])[0] if kind == 'point' else value, value) for kind, value in inputs]
         if not typed:
             for item in exact[:-1]:
                 give(*item, mouse=True)
