@@ -11,6 +11,7 @@ from shapely.errors import GEOSException
 from shapely.geometry import box, shape, mapping
 
 from shared.order_quantity import OrderQuantity
+from .core.orientation import ROTATIONS
 
 
 def uid():
@@ -32,6 +33,11 @@ def integer(value, name, *, minimum=1, maximum=10000):
     if not n.is_integer() or n > maximum:
         raise ValueError(f'{name}: {minimum}–{maximum} arasında tam sayı girin.')
     return int(n)
+
+
+def _validate_grain_angle(value, title):
+    if value is not None and (type(value) not in (int, float) or not 0 <= value < 180):
+        raise ValueError(title + ': hadde ekseni 0° ile 180° arasında olmalı (180° hariç).')
 
 
 @dataclass
@@ -78,6 +84,10 @@ class Part:
     bend_count: int | None = None
     # An imported production count with no common project-wide order.
     quantity_is_total: bool = False
+    priority: int = 0
+    rotation_mode: str = 'project'
+    allow_mirror: bool = False
+    grain_angle: float | None = None
 
     @property
     def polygon(self):
@@ -119,6 +129,7 @@ class Sheet:
     pricing: str = 'kg'
     geometry: dict | None = None
     geometry_error: float = 0.
+    grain_angle: float | None = None
 
     @property
     def polygon(self):
@@ -228,6 +239,7 @@ class Placement:
     x: float
     y: float
     angle: float
+    mirrored: bool = False
 
 
 @dataclass
@@ -271,11 +283,17 @@ class Project:
                     part.pop(key)
             if not part['quantity_is_total']:
                 part.pop('quantity_is_total')
+            for key, default in (('priority', 0), ('rotation_mode', 'project'),
+                                 ('allow_mirror', False), ('grain_angle', None)):
+                if part[key] == default:
+                    part.pop(key)
         for sheet in data['sheets']:
             if sheet['geometry'] is None:
                 sheet.pop('geometry')
             if not sheet['geometry_error']:
                 sheet.pop('geometry_error')
+            if sheet['grain_angle'] is None:
+                sheet.pop('grain_angle')
         return data
 
     def fingerprint(self):
@@ -353,6 +371,11 @@ class Project:
             if type(p.quantity) is not int or type(p.grain_locked) is not bool:
                 raise ValueError('Parça adedi tam sayı, hadde kilidi doğru/yanlış olmalı.')
             integer(p.quantity, 'Parça adedi')
+            if type(p.priority) is not int or not 0 <= p.priority <= 9:
+                raise ValueError(p.code + ': yerleşim önceliği 0–9 arasında tam sayı olmalı.')
+            if not isinstance(p.rotation_mode, str) or p.rotation_mode not in ROTATIONS or type(p.allow_mirror) is not bool:
+                raise ValueError(p.code + ': parça dönüşü veya ayna izni geçersiz.')
+            _validate_grain_angle(p.grain_angle, p.code)
             if p.bend_count is not None and (type(p.bend_count) is not int or not 0 <= p.bend_count <= 10000):
                 raise ValueError(p.code + ': büküm sayısı 0–10000 arasında tam sayı olmalı.')
             if type(p.quantity_is_total) is not bool:
@@ -389,6 +412,7 @@ class Project:
         if sum(p.quantity for p in self.parts) > 10000:
             raise ValueError('Bir projede en fazla 10000 parça örneği desteklenir.')
         for s in self.sheets:
+            _validate_grain_angle(s.grain_angle, s.name)
             if type(s.stock) is not int:
                 raise ValueError('Sac stok adedi tam sayı olmalı.')
             for name in ('width', 'height'):
@@ -425,7 +449,8 @@ class Project:
             raise ValueError('Yerleşim hesaplama süresi en fazla 600 saniye olmalı.')
         if o.quality not in ('Hızlı', 'Dengeli', 'Yüksek'):
             raise ValueError('Yerleşim kalitesi Hızlı, Dengeli veya Yüksek olmalı.')
-        if o.angles is not None and (not o.angles or len(o.angles) > 360 or any(not math.isfinite(a) for a in o.angles)):
+        if o.angles is not None and (not o.angles or len(o.angles) > 360
+                                    or any(type(a) not in (int, float) or not math.isfinite(a) for a in o.angles)):
             raise ValueError('1–360 geçerli dönüş açısı tanımlayın.')
         integer(o.seed, 'Deneme sırası kodu', minimum=0, maximum=2**32-1)
         for key, value in asdict(self.operations).items():

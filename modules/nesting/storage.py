@@ -11,11 +11,14 @@ from modules.nesting.validation import validate_result
 from shared.order_quantity import OrderQuantity
 
 # Version 2 adds sets/spares, 3 adds explicit production totals from mixed lists,
-# and 4 adds piercing durations. Older features keep their original format.
-VERSIONS = (1, 2, 3, 4)
+# 4 adds piercing durations, 5 adds physical placement rules.
+VERSIONS = (1, 2, 3, 4, 5)
 
 
 def _project_version(project, imports):
+    if (any(p.priority or p.rotation_mode != 'project' or p.allow_mirror or p.grain_angle is not None
+            for p in project.parts) or any(s.grain_angle is not None for s in project.sheets)):
+        return 5
     if any('piercing_seconds' in row for row in project.operations.price_table):
         return 4
     if any(p.quantity_is_total for p in project.parts) or any(e.get('quantity_is_total') for e in imports):
@@ -31,6 +34,10 @@ def save_project(project, path, result=None, *, overwrite=False, stop=None, impo
     result_data = asdict(result) if result else None
     if result_data is not None and result.production_id is None:
         result_data.pop('production_id')
+    if result_data is not None:
+        for pose in result_data['placements']:
+            if not pose['mirrored']:
+                pose.pop('mirrored')
     imports = validate_imports(imports) if imports is not None else None
     payload = dict(format='GOKWORKS-NESTING', version=_project_version(project, imports or ()), unit='mm',
                    project=project.to_data(),
@@ -124,7 +131,7 @@ def load_project(path, *, with_imports=False):
                           OrderQuantity.from_data(raw.get('order')))
         imports = validate_imports(data.get('import_sources',[]))
         if data['version'] < _project_version(project, imports):
-            raise ValueError('Nesting proje sürümü bu adet, takım/yedek veya fiyat tablosu kayıtlarını desteklemiyor.')
+            raise ValueError('Nesting proje sürümü kaydedilen proje ayarlarını desteklemiyor.')
         project.validate(require_work=False)
         result = None
         if data.get('result'):

@@ -25,7 +25,8 @@ from shapely.geometry import Polygon
 from shapely.geometry.polygon import orient
 
 from .geometry import polygons
-from .layout_score import layout_score
+from .layout_score import layout_rank
+from .core.orientation import orient_geometry
 from .models import Placement, Project, Result
 from .rotations import allowed_angles
 from .sparrow_files import filesystem_call
@@ -125,7 +126,7 @@ def _request(project, parts, sheets, checkpoint=lambda:None, *, reflected_axis=N
     for sheet in sheets:
         checkpoint()
         outline = sheet.polygon.wkb if sheet.geometry is not None else None
-        by_shape[sheet.width,sheet.height,outline,sheet.geometry_error].append(sheet)
+        by_shape[sheet.width,sheet.height,outline,sheet.geometry_error,sheet.grain_angle].append(sheet)
     bins = []
     variable_stock = len(by_shape)>1 or any(sheet.geometry is not None for sheet in sheets)
     demand = sum(part.quantity for part in parts)
@@ -165,7 +166,11 @@ def _request(project, parts, sheets, checkpoint=lambda:None, *, reflected_axis=N
             shapes.append(spec)
         if not shapes:
             raise ValueError('Part tolerance could not be represented as a polygon.')
-        angles = allowed_angles(part,options)
+        angles = allowed_angles(part,options,sheets[0])
+        for sheet in sheets[1:]:
+            other = allowed_angles(part,options,sheet)
+            if other is not None:
+                angles = other if angles is None else [a for a in angles if any(abs((a-b+180)%360-180)<1e-6 for b in other)]
         if angles == []:
             raise ValueError('No rotation satisfies the grain lock.')
         if reflected_axis is not None and angles is not None:
@@ -183,12 +188,14 @@ def _request(project, parts, sheets, checkpoint=lambda:None, *, reflected_axis=N
             and single_sheet_area_shortage(options,parts,sheets[0])):
         payload['objective'] = 'knapsack'
         bins[0].pop('cost',None)
-        for item in items:
-            item['profit'] = 1
+        for part,item in zip(parts,items):
+            item['profit'] = 1 + demand * part.priority
     return payload, list(by_shape.values()), origins
 
 
 def _fixed_stock_request(project, demand, sheet, locked, checkpoint):
+    if any(row.mirrored for row in locked):
+        raise ValueError('Sabit aynalanmış kopya bu yardımcı aramaya aktarılamıyor.')
     request, stocks, origins = _request(project,demand,[sheet],checkpoint)
     references = {part.id:(index,origin)
                   for index,(part,origin) in enumerate(zip(demand,origins))}
@@ -222,9 +229,9 @@ def _shortest_occupied_strip(project,parts,rows,checkpoint):
         right = top = 0.
         for row in placements:
             checkpoint()
-            key = (row.part_id,row.angle)
+            key = (row.part_id,row.angle,row.mirrored)
             if key not in bounds:
-                bounds[key] = affinity.rotate(shapes[row.part_id],row.angle,origin=(0,0)).bounds
+                bounds[key] = orient_geometry(shapes[row.part_id],row.angle,row.mirrored).bounds
             _,_,xmax,ymax = bounds[key]
             right = max(right,row.x+xmax)
             top = max(top,row.y+ymax)
@@ -235,7 +242,7 @@ def _shortest_occupied_strip(project,parts,rows,checkpoint):
 
 def _keep_fixed_copies(parts, retained, locked, proposals):
     def key(row):
-        return row.part_id,round(row.x,6),round(row.y,6),round(row.angle,6)
+        return row.part_id,round(row.x,6),round(row.y,6),round(row.angle,6),row.mirrored
 
     by_pose = {key(row):row for row in locked}
     if len(by_pose)!=len(locked):
@@ -549,7 +556,7 @@ class _Portfolio:
             return candidate
         other = second.contender(incumbent,stop)
         if candidate is None or (other is not None and
-                layout_score(self.first.project,other)<layout_score(self.first.project,candidate)):
+                layout_rank(self.first.project,other)<layout_rank(self.first.project,candidate)):
             return other
         return candidate
 
@@ -585,12 +592,12 @@ class _GroupPortfolio:
         if not candidates or (stop is not None and stop.is_set()):
             return None
         project = candidates[0].project
-        winner, score = incumbent, layout_score(project,incumbent)
+        winner, score = incumbent, layout_rank(project,incumbent)
         for worker in candidates:
             proposal = worker.contender(winner,stop)
             if proposal is None:
                 continue
-            rank = layout_score(project,proposal)
+            rank = layout_rank(project,proposal)
             if rank<score:
                 winner,score = proposal,rank
         return winner if winner is not incumbent else None

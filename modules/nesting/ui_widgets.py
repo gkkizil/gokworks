@@ -271,7 +271,7 @@ class NestingCanvas(QGraphicsView):
             self.copy_items[part.id,p.instance] = item
             self.part_items.setdefault(part.id,[]).append(item); self.part_styles[part.id] = (pen,QBrush(fill))
             item.setToolTip(f'{part.code} #{p.instance}\n{area:,.2f} mm² · {part.thickness:g} mm\n'
-                            f'X={p.x:.3f}; Y={p.y:.3f}; {p.angle:g}°')
+                            f'X={p.x:.3f}; Y={p.y:.3f}; {p.angle:g}°' + (' · Aynalı' if p.mirrored else ''))
             try:
                 mark = placement_mark(project,part,p,cache=marks)
             except ValueError as error:

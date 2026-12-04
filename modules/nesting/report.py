@@ -31,7 +31,8 @@ def summary_rows(project, result, totals):
             *fallback_rows(totals),
             *([('Büküm sayısı bilinmeyen parçalar', ', '.join(totals['bend_unknown']) + ' · büküm bedeli eklenmedi.')]
               if totals.get('bend_unknown') else []),
-            ('Hadde yönü', '0°/180° ile sınırlı' if project.options.grain_locked else 'Parça bazlı / serbest'),
+            ('Hadde yönü', 'Sac eksenine hizalı' if project.options.grain_locked else 'Parça ayarına göre'),
+            ('Aynalı yerleşen', sum(row.mirrored for row in result.placements)),
             ('Kesim sırası', 'Önce iç içe küçük konturlar; DXF yanındaki KESIM-SIRASI.csv CAM içinde uygulanmalıdır.')]
 
 

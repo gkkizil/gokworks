@@ -304,6 +304,8 @@ def test_handoff_preserves_verified_native_work_and_only_shortens_automatic_full
         yield Completed()
 
     def strip(*args,**kw):
+        assert not kw['stop'].is_set()
+        kw['progress'](20,'Sparrow ilk planı doğrulandı')
         assert kw['stop'].is_set() is shortened
         assert not stop.is_set()
         return replace(empty,stopped=shortened,timestamp='2026-11-30T14:00:00+00:00')

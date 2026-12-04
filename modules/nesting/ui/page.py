@@ -22,11 +22,13 @@ from modules.nesting.materials import new_project, SIZES
 from modules.nesting.models import Marking, Material, Sheet, Options, Operations, uid, number, integer
 from modules.nesting.geometry import polygons
 from modules.nesting.accounting import mass, calculate
+from modules.nesting.core.orientation import ROTATIONS
+from modules.nesting.rotations import allowed_angles
 from shared.order_quantity import OrderQuantity
-from .manual_ui import ManualLayout
-from .sketch_ui import SketchPage
-from .workspace_models import PartTreeModel, PartTree, PartQuantityDelegate, SheetTreeModel, configure_sheet_tree
-from .design import apply_design, plate_tabs_style, PANEL_WIDTH, PROPERTIES_WIDTH, CONTROL_HEIGHT, SPACING
+from ..manual_ui import ManualLayout
+from ..sketch_ui import SketchPage
+from ..workspace_models import PartTreeModel, PartTree, PartQuantityDelegate, SheetTreeModel, configure_sheet_tree
+from ..design import apply_design, plate_tabs_style, PANEL_WIDTH, PROPERTIES_WIDTH, CONTROL_HEIGHT, SPACING
 
 IMPORT_LABELS = {'pending':'Sırada', 'running':'Okunuyor', 'success':'Hazır', 'error':'Okunamadı', 'cancelled':'Durduruldu', 'review':'Kontrol gerekli'}
 
@@ -47,6 +49,15 @@ def fmt(v, digits=3):
     return f'{v:,.{digits}f}'.replace(',', '_').replace('.', ',').replace('_', '.')
 
 
+def grain_angle(value):
+    if not value.strip():
+        return None
+    angle = number(value, 'Hadde ekseni')
+    if angle >= 180:
+        raise ValueError('Hadde ekseni 0° ile 180° arasında olmalı (180° hariç).')
+    return angle
+
+
 class NestingPage(BasePage):
     project_title = 'Nesting projesi'
     recovery_suffix = '.goknest.json'
@@ -54,8 +65,8 @@ class NestingPage(BasePage):
     def __init__(self, context):
         super().__init__(context, 'Nesting · Sac maliyeti',
                          'Parçaları ekleyin, sacı tanımlayın ve plakaları sırayla doldurun.')
-        from .stock_library import StockLibrary
-        from .sheet_ledger import SheetLedger
+        from ..stock_library import StockLibrary
+        from ..sheet_ledger import SheetLedger
         self.stock_library=StockLibrary(self.settings,ledger=lambda:SheetLedger.beside(self.settings));self.stock_load_error=''
         self.project = self.fresh_stock_project(); self.result = None; self.loading = False
         self.material_merge_undo = None
@@ -152,7 +163,7 @@ class NestingPage(BasePage):
             Column('t · mm','thickness',lambda v:fmt(v,2)),Column('Malzeme','material'),
             Column('Durum','status',lambda s:IMPORT_LABELS.get(s,s)),Column('Toplam','total')])
         self.part_proxy = FilterProxy(self); self.part_proxy.setSourceModel(self.part_model)
-        from .thumbnails import PartThumbnails
+        from ..thumbnails import PartThumbnails
         self.part_thumbnails=PartThumbnails()
         self.part_tree_model = PartTreeModel(self.part_proxy,self,quantity_editor=self.set_part_quantity,
             thumbnail_provider=lambda key:self.part_thumbnails.icon(key,self.context.appearance,self.devicePixelRatioF()))
@@ -313,7 +324,7 @@ class NestingPage(BasePage):
         self.work_tabs.currentChanged.connect(self.workspace_changed)
         self.finish_layout(); self.refresh()
         self.layout.setContentsMargins(8,8,8,6); self.layout.setSpacing(SPACING)
-        from .inspector import NestingInspector
+        from ..inspector import NestingInspector
         self.inspector = NestingInspector(self)
         self.controls.append(self.inspector)
         context.register_inspector('nesting',self.inspector,
@@ -669,7 +680,7 @@ class NestingPage(BasePage):
             if signature != self.project.placement_fingerprint(): return self.invalidate()
             snapshot = deepcopy(self.project); candidate = deepcopy(candidate); candidate.digest = snapshot.fingerprint()
             from datetime import datetime,timezone
-            from .remnants import cut_key
+            from ..remnants import cut_key
             candidate.production_id = cut_key(candidate)
             candidate.timestamp = datetime.now(timezone.utc).isoformat()
             self.project.validate()
@@ -689,7 +700,7 @@ class NestingPage(BasePage):
             control.setEnabled(complete)
         recorded = False
         if complete:
-            from .remnants import cut_key
+            from ..remnants import cut_key
             try: recorded = self.stock_library.has_cut(cut_key(self.result))
             except ValueError: pass  # The action can show the actionable library error.
         self.cut_stock_action.setEnabled(complete and not recorded)
@@ -839,7 +850,7 @@ class NestingPage(BasePage):
     def show_stock_movements(self):
         if not self.can_start():
             return
-        from .stock_movements_ui import StockMovementsDialog
+        from ..stock_movements_ui import StockMovementsDialog
 
         warning = self.refresh_stock_difference()
         try:
@@ -893,7 +904,7 @@ class NestingPage(BasePage):
             if not self.loading:
                 self.rotation_mode.setCurrentText('Özel açılar')
         angles_field.textChanged.connect(custom_rotation); step_field.textChanged.connect(custom_rotation)
-        f.check('grain_locked','Hadde yönünü koru · yalnız 0° / 180°',False)
+        f.check('grain_locked','Her parçanın hadde yönünü sacla hizala',False)
         seed = f.text('seed','Deneme sırası kodu',42)
         seed.setAccessibleName('Deneme sırası kodu')
         self.seed_hint = label('Varsayılan 42; değiştirmeniz gerekmez. Bu kod, farklı yerleşimlerin hangi sırayla deneneceğini belirler.', 'muted')
@@ -954,7 +965,7 @@ class NestingPage(BasePage):
 
     def edit_price_table(self, *args):
         if not self.can_start(): return
-        from .price_table_ui import PriceTableDialog
+        from ..price_table_ui import PriceTableDialog
         materials = [m.name for m in self.project.materials]
         thicknesses = sorted({p.thickness for p in self.project.parts} | {s.thickness for s in self.project.sheets})
         dialog = PriceTableDialog(self, self.project.operations.price_table, materials, thicknesses)
@@ -1076,6 +1087,8 @@ class NestingPage(BasePage):
             f.form.addRow(browse_button)
             f.combo('outline_unit','Birim · dosyada eksikse',units)
             f.text('thickness','Kalınlık · mm',item.thickness); self.material_field(f,item.material)
+            f.text('grain_angle','Sac hadde ekseni · °', '' if item.grain_angle is None else item.grain_angle
+                   ).setToolTip('En yönü 0°, boy yönü 90°. Boş bırakıldığında 0° kabul edilir.')
             f.text('stock','Stok adedi',item.stock); f.combo('pricing','Fiyat modeli',('TL/kg','TL/levha'),'TL/kg' if item.pricing == 'kg' else 'TL/levha')
             f.text('price_kg','TL/kg',item.price_kg); f.text('price_sheet','TL/levha',item.price_sheet)
             def change():
@@ -1102,6 +1115,7 @@ class NestingPage(BasePage):
                            width=item.width if remnant else number(f.value('width'),'En',positive=True),
                            height=item.height if remnant else number(f.value('height'),'Boy',positive=True),
                            geometry=item.geometry if remnant else None,geometry_error=item.geometry_error if remnant else 0.,
+                           grain_angle=grain_angle(f.value('grain_angle')),
                            thickness=number(f.value('thickness'),'Kalınlık',positive=True),
                            material=self.material_value(f),stock=integer(f.value('stock'),'Stok',minimum=0),
                            pricing='kg' if f.value('pricing') == 'TL/kg' else 'sheet',
@@ -1113,7 +1127,7 @@ class NestingPage(BasePage):
                 draft,path,unit = dialog.value
                 if path:
                     def operation(sink,stop):
-                        from .dxf_import import read_stock_dxf, check_cancel
+                        from ..dxf_import import read_stock_dxf, check_cancel
                         sheet = read_stock_dxf(path,draft,unit=unit,stop=stop)
                         check_cancel(stop)
                         sink.put(('nest_stock_outline',sheet))
@@ -1164,8 +1178,8 @@ class NestingPage(BasePage):
             self.adjust_result_visibility()
 
     def add_drawn_part(self, part):
-        from .manual_layout import layout
-        from .remnants import cut_key
+        from ..manual_layout import layout
+        from ..remnants import cut_key
 
         if self.jobs.busy:
             raise ValueError('Aktarmak için çalışan işlemin tamamlanmasını bekleyin.')
@@ -1253,7 +1267,15 @@ class NestingPage(BasePage):
             f.text('bend_count','Büküm sayısı · boşsa bilinmiyor','' if item.bend_count is None else item.bend_count)
             if not self.project.order.is_default:
                 f.form.addRow(label(f'Toplam: {item.quantity} adet ({self.project.order.describe()}).','muted'))
-            f.text('thickness','Kalınlık · mm',item.thickness); f.check('grain_locked','Bu parçada hadde yönünü koru',item.grain_locked)
+            f.text('thickness','Kalınlık · mm',item.thickness)
+            f.check('grain_locked','Açı boşsa haddeyi X yönünde kilitle',item.grain_locked)
+            f.text('grain_angle','Parça hadde ekseni · °', '' if item.grain_angle is None else item.grain_angle
+                   ).setToolTip('DXF X ekseninden ölçülür. Açı girildiğinde parça ve sac eksenleri hizalanır.')
+            f.combo('rotation_mode','Parçanın dönüşü',ROTATIONS.values(),ROTATIONS[item.rotation_mode])
+            f.check('allow_mirror','Aynalamaya izin ver',item.allow_mirror).setToolTip(
+                'Yönü ve kesim yüzü uygunsa açın. Parça konturu ile markalama izleri birlikte yansıtılır.')
+            f.text('priority','Yerleşim önceliği · 0–9',item.priority).setToolTip(
+                'Stok tüm parçaları karşılamazsa büyük sayı önce değerlendirilir. 0 normal önceliktir.')
             f.form.addRow(label(f'Net ağırlık {fmt(mass(item.area,item.thickness,self.project.material(item.material).density))} kg/adet\n'
                                 f'Net alan {fmt(item.area)} mm² · X {fmt(bounds[2]-bounds[0])} × Y {fmt(bounds[3]-bounds[1])} mm\n'
                                 f'Dış çevre {fmt(sum(p.exterior.length for p in polygons(item.polygon)))} mm\n'
@@ -1263,8 +1285,12 @@ class NestingPage(BasePage):
             code = f.value('code').strip()
             if not code: raise ValueError('Parça kodu boş olamaz.')
             bends = f.value('bend_count').strip()
+            turn = next(key for key,title in ROTATIONS.items() if title == f.value('rotation_mode'))
             return self.project.ordered(replace(item,code=code,description=f.value('description'),
                            bend_count=integer(bends,'Büküm sayısı',minimum=0) if bends else None,
+                           priority=integer(f.value('priority'),'Yerleşim önceliği',minimum=0,maximum=9),
+                           allow_mirror=f.value('allow_mirror'),rotation_mode=turn,
+                           grain_angle=grain_angle(f.value('grain_angle')),
                            material=self.material_value(f),thickness=number(f.value('thickness'),'Kalınlık',positive=True),grain_locked=f.value('grain_locked')),
                            f.value('quantity'))
         dialog = Editor(self,'Parça özellikleri',build,parse)
@@ -1390,7 +1416,7 @@ class NestingPage(BasePage):
         if not self.can_start():return
         self.folder_import_pending=None;self.folder_import_cancelled=False
         def operation(sink,stop):
-            from .folder_import import discover_sources
+            from ..folder_import import discover_sources
             try:
                 files,paired=discover_sources(folder,recursive=recursive,prefer_dxf=prefer_dxf,stop=stop)
                 if not stop.is_set():sink.put(('nest_folder_sources',(files,paired)))
@@ -1416,8 +1442,8 @@ class NestingPage(BasePage):
 
     def configure_import(self, files, *, defaults=None, retry_id=None, detail=''):
         if not self.can_start(): return
-        from .import_plan import normalize_options
-        from .import_ui import ImportDialog
+        from ..import_plan import normalize_options
+        from ..import_ui import ImportDialog
         defaults = normalize_options({'material':self.project.materials[0].id,**(defaults or {})})
         entry = next((e for e in self.imports if e['id']==retry_id),None)
         def build(f, values):
@@ -1444,7 +1470,7 @@ class NestingPage(BasePage):
         listed = {}
         prepared = None
         if entry is None:
-            from .transfer_import import prepare_listed_import
+            from ..transfer_import import prepare_listed_import
             from gui_qt.material_map import load as material_map
             prepared = prepare_listed_import(files, self.project, material_map(self.settings))
             listed, notes = prepared.values, prepared.warnings
@@ -1470,7 +1496,7 @@ class NestingPage(BasePage):
 
     def import_files(self, files, *, retry_id=None, per_file=None, transfer_order=None, **options):
         if not self.can_start(): return
-        from .import_plan import normalize_options
+        from ..import_plan import normalize_options
         files = list(files)
         if not files: return
         if retry_id and len(files)!=1:
@@ -1540,7 +1566,7 @@ class NestingPage(BasePage):
                                   for s in self.project.sheets)})
 
     def merge_alias_materials(self):
-        from .materials import alias_groups, merge_aliases
+        from ..materials import alias_groups, merge_aliases
 
         groups = alias_groups(self.project)
         if not groups:
@@ -1631,10 +1657,21 @@ class NestingPage(BasePage):
         if result.unplaced:
             if self.manual.active:
                 return self.set_status(f'{len(result.unplaced)} kopya yerleştirilmeyi bekliyor.')
-            codes = sorted({self.project.part(key).code for key in result.unplaced})
+            missing = [self.project.part(key) for key in set(result.unplaced)]
+            codes = sorted({part.code for part in missing})
             reason = ('İşlem durduruldu; yeniden yerleşim başlatabilirsiniz.' if result.stopped else
                       'Otomatik hesaplama sınırına ulaşıldı; bulunan en iyi doğrulanmış sonuç gösteriliyor. Sacı/stoku ve yerleşim koşullarını kontrol edin.' if result.timed_out else
                       'Sac ölçüsü/stoku, dönüş açıları ve yerleşim paylarını kontrol edin.')
+            conflicts = []
+            for part in missing:
+                matches = [sheet for sheet in self.project.sheets if sheet.stock > 0
+                           and sheet.material == part.material and abs(sheet.thickness-part.thickness) <= 1e-7]
+                if matches and all(allowed_angles(part,self.project.options,sheet) == []
+                                   and allowed_angles(part,self.project.options,sheet,mirrored=True) == []
+                                   for sheet in matches):
+                    conflicts.append(part.code)
+            if conflicts:
+                reason += ' Dönüş ve hadde ayarları uygun bir yön bırakmıyor (' + ', '.join(sorted(conflicts)) + ').'
             self.set_status(f'{len(result.unplaced)} parça yerleşmedi: '+', '.join(codes)+'. '+reason+' Üretim çıktısı kapalı.',True)
         elif self.manual.active:
             self.set_status(f'Elle yerleşim doğrulandı · {totals["part_count"]} parça · {totals["sheet_count"]} levha')
@@ -1794,7 +1831,7 @@ class NestingPage(BasePage):
         if not self.can_start() or self.result is None: return
         if self.result.unplaced:
             return self.set_status('Kesimi stoğa işlemek için tüm parçalar yerleşmeli.',True)
-        from .remnants import cut_key, recover_stock
+        from ..remnants import cut_key, recover_stock
         try:
             if self.stock_library.has_cut(cut_key(self.result),refresh=True):
                 self.update_buttons()
@@ -1817,7 +1854,7 @@ class NestingPage(BasePage):
             dialog.deleteLater()
         project,result = deepcopy(self.project),deepcopy(self.result)
         def operation(sink,stop):
-            from .dxf_import import check_cancel
+            from ..dxf_import import check_cancel
             plan = recover_stock(project,result,stop=stop,**settings)
             check_cancel(stop)
             sink.put(('nest_cut_stock',(plan,stop)))
@@ -1831,8 +1868,8 @@ class NestingPage(BasePage):
             QTimer.singleShot(0,lambda:self.review_cut_stock(pending[0]))
 
     def review_cut_stock(self,plan):
-        from .remnants import cut_key
-        from .remnant_dialog import RemnantDialog
+        from ..remnants import cut_key
+        from ..remnant_dialog import RemnantDialog
         if (self.result is None or self.busy or self.jobs.busy
                 or plan.key!=cut_key(self.result) or plan.digest!=self.project.fingerprint()):
             return self.set_status('Yerleşim değişti. Kesim kaydını yeniden hazırlayın.',True)

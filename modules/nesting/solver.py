@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 import time
 
 from . import ENGINE_VERSION
-from .layout_score import layout_score
+from .layout_score import layout_rank, layout_score
 from .models import Result, uid
 from .search_budget import for_project, reaches_stock_floor, stock_floor
 from .validation import validate_result
@@ -19,7 +19,9 @@ class _EarlyNative:
         self.project, self.finite, self.floor, self.stop = project,finite,floor,stop
         missing = [p.id for p in project.parts for _ in range(p.quantity)]
         self.best = Result(project.fingerprint(),[],missing,ENGINE,'',0.,0,'')
-        self.score = (len(missing),0,0.,0.)
+        self.rank = layout_rank(project, self.best)
+        self.score = self.rank[1:]
+        self.sparrow_has_plan = False
         self.seen = set()
         self.completed = []
         self.next_poll = 0.
@@ -37,29 +39,31 @@ class _EarlyNative:
             self.completed.append(worker)
             candidate = worker.contender(self.best,self.stop)
             if candidate is not None:
-                score = layout_score(self.project,candidate)
-                if score<self.score:
-                    self.best,self.score = candidate,score
+                rank = layout_rank(self.project,candidate)
+                if rank<self.rank:
+                    self.best,self.rank,self.score = candidate,rank,rank[1:]
 
     def is_set(self):
         if self.stop is not None and self.stop.is_set():
             return True
+        if not self.sparrow_has_plan:
+            return False
         self.poll()
         return reaches_stock_floor(self.score,self.floor)
 
     def improve(self,incumbent):
         self.poll(force=True)
-        winner,score = incumbent,layout_score(self.project,incumbent)
+        winner,score = incumbent,layout_rank(self.project,incumbent)
         # Apply each completed stock group to the incoming plan before comparing
         # the native-only winner. It can use more stock in an already good group.
         if incumbent.placements:
             for worker in self.completed:
                 candidate = worker.contender(winner,self.stop)
                 if candidate is not None:
-                    rank = layout_score(self.project,candidate)
+                    rank = layout_rank(self.project,candidate)
                     if rank<score:
                         winner,score = candidate,rank
-        if self.score<score:
+        if self.rank<score:
             return replace(incumbent,placements=self.best.placements,unplaced=self.best.unplaced)
         return winner
 
@@ -96,7 +100,8 @@ def nest(project, *, stop=None, progress=None):
         # Reserve contour refinement time even when strip optimization is difficult.
         cap = {'Hızlı':3.,'Dengeli':12.,'Yüksek':30.}[project.options.quality]
         now = time.monotonic() if fallback is not None else started
-        first_deadline = now+min(cap,.7*max(0.,budget.deadline-now))
+        remaining = max(0.,budget.deadline-now)
+        first_deadline = now+min(cap,max(.7*remaining,min(2.8,remaining-.15)))
         native_won = False
         with packing_solver.search(project,budget.deadline,stop) as finite:
             floor = None
@@ -109,13 +114,20 @@ def nest(project, *, stop=None, progress=None):
                 except InterruptedError:
                     pass
             early = _EarlyNative(project,finite,floor,stop) if finite is not None else None
+            report_sparrow = report('Sparrow ana yerleşim',8 if fallback is not None else 0,
+                                     32 if fallback is not None else 40)
+
+            def first_plan(percent, text):
+                if early is not None:
+                    early.sparrow_has_plan = True
+                report_sparrow(percent,text)
+
             seed = sparrow.nest(project,stop=early if early is not None and floor is not None else stop,
-                                progress=report('İlk yerleşim',8 if fallback is not None else 0,
-                                                32 if fallback is not None else 40),
+                                progress=first_plan,
                                 deadline=first_deadline,allow_disconnected=True)
             validate_result(project,seed,complete=False)
             iterations += seed.iterations
-            initial = (fallback if fallback is not None and layout_score(project,fallback)<layout_score(project,seed)
+            initial = (fallback if fallback is not None and layout_rank(project,fallback)<layout_rank(project,seed)
                        else seed)
             if stop is not None and stop.is_set():
                 final = initial
@@ -154,11 +166,11 @@ def nest(project, *, stop=None, progress=None):
                                     progress=report('Kontur ve levha iyileştirme',48,51))
                 validate_result(project,final,complete=False)
                 iterations += final.iterations
-                if layout_score(project,final) > layout_score(project,incumbent): final = incumbent
+                if layout_rank(project,final) > layout_rank(project,incumbent): final = incumbent
             if finite is not None:
                 iterations += 1
                 candidate = finite.contender(final,stop)
-                if candidate is not None and layout_score(project,candidate) < layout_score(project,final):
+                if candidate is not None and layout_rank(project,candidate) < layout_rank(project,final):
                     final = candidate
                     native_won = True
                     if progress: progress(99,'Sonlu stok yerleşimi doğrulandı')
