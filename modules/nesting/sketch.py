@@ -47,7 +47,7 @@ CURVE_SEGMENTS = 96
 
 @dataclass(frozen=True)
 class Curve:
-    """Ellipse, elliptical arc or spline (LibreCAD ``ea``/``ei``/``spl``/``stp``).
+    """Ellipse, elliptical arc or spline (LibreCAD ``ea``/``ae``/``ei``/``spl``/``sp``).
 
     ``definition`` holds points that any similarity transform maps exactly:
     ellipse ``(center, major end, minor end)`` with ``params`` (t0, t1), where

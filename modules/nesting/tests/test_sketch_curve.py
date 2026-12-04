@@ -149,7 +149,7 @@ def drawn_curves(sketch):
 
 def test_ellipse_by_mouse_and_command_line_match(window, qtbot):
     typed = start(qtbot, window, frame())
-    for text in ('el', '0,0', '50,0', '0,20'):
+    for text in ('ea', '0,0', '50,0', '0,20'):
         send_command(qtbot, typed, text)
     [a] = drawn_curves(typed)                                     # the same page is reused below
     clicked = start(qtbot, window, frame())
@@ -165,7 +165,7 @@ def test_ellipse_by_mouse_and_command_line_match(window, qtbot):
 
 def test_elliptic_arc_and_box_from_the_command_line(window, qtbot):
     sketch = start(qtbot, window, frame())
-    for text in ('ea', '0,0', '50,0', '0,20', '60,0', '0,30'):
+    for text in ('ae', '0,0', '50,0', '0,20', '60,0', '0,30'):
         send_command(qtbot, sketch, text)
     [arc] = drawn_curves(sketch)
     assert arc.start == approx((50, 0)) and arc.end == approx((0, 20))
@@ -178,7 +178,7 @@ def test_elliptic_arc_and_box_from_the_command_line(window, qtbot):
 def test_spline_collects_points_until_enter_and_supports_escape_and_undo(window, qtbot):
     sketch = start(qtbot, window, frame())
     before = len(sketch.entities)
-    for text in ('stp', '0,0', '20,15'):
+    for text in ('sp', '0,0', '20,15'):
         send_command(qtbot, sketch, text)
     qtbot.keyClick(sketch.view.viewport(), Qt.Key_Escape)
     assert not sketch.pending and len(sketch.entities) == before
