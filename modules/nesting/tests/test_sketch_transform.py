@@ -158,3 +158,14 @@ def test_tangent_line_between_two_circles_follows_the_picks():
         tangent_between(left, (0., 10.), Circle((0., 0.), 4.), (0., 4.))
     with pytest.raises(ValueError, match='ortak teğet'):
         tangent_between(left, (0., 10.), Circle((1., 0.), 4.), (1., 4.))
+
+
+def test_move_rotate_copies_follow_librecad():
+    from modules.nesting.sketch_transform import move_rotate_copy
+    edge = [Line((0., 0.), (10., 0.))]
+    result, made = move_rotate_copy(edge, [0], (0., 0.), (20., 0.), 90., number=2, keep=True)
+    assert made == [1, 2]
+    assert [*result[1].start, *result[1].end] == approx([20, 0, 20, 10])
+    assert [*result[2].start, *result[2].end] == approx([40, 0, 30, 0])     # 2·Δ and 2·90° about (40, 0)
+    with pytest.raises(ValueError, match='Taşıma veya döndürme'):
+        move_rotate_copy(edge, [0], (0., 0.), (0., 0.), 0.)

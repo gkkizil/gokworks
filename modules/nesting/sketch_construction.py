@@ -166,6 +166,10 @@ METHODS = {
             'Açıyı yazın (ör. 90 veya A 22,5) ya da referans noktasını belirtin.',
             'Hedef yönü belirtin.',
         )),
+        'move_rotate': Method('Taşı ve döndür', (
+            'Taban noktasını belirtin; açıyı alana veya A 30 diye yazın.',
+            'Hedef noktayı belirtin veya @X,Y girin; öğeler hedefte açı kadar döner.',
+        )),
         'scale': Method('Ölçekle', (
             'Ölçek merkezini belirtin.',
             'Çarpanı yazın (ör. 2 veya F 1,5) ya da referans noktasını belirtin.',

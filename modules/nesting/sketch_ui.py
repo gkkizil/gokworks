@@ -22,7 +22,8 @@ from .sketch_construction import METHODS, bisector_line, circle_with_radius, lin
 from .sketch_annotation import Note, RadialDimension, layout, linear_dimension, nearest_annotation
 from .sketch_info import entity_length, line_angle, point_distance, polygon_area
 from .sketch_modify import extend, length, lengthen, reversed_entity, trim, trim_two
-from .sketch_transform import (bevel, distance_to_support, divide, mirror_copy, move_copy, offset, rotate_copy,
+from .sketch_transform import (bevel, distance_to_support, divide, mirror_copy, move_copy, move_rotate_copy, offset,
+                               rotate_copy,
                                scale_copy, stretch)
 from .sketch_rulers import CoordinateRuler, RULER_HEIGHT, RULER_WIDTH, draw_coordinates, measurement, ruler_spacing
 from .sketch_selection import SketchSelection
@@ -392,6 +393,7 @@ class SketchPage(QWidget):
         'le':('extend','amount'),'lengthen':('extend','amount'),'modlengthen':('extend','amount'),
         'boy':('extend','amount'),'boyt':('extend','total'),
         'mv':('transform','move'),'move':('transform','move'),'taşı':('transform','move'),'tasi':('transform','move'),
+        'mr':('transform','move_rotate'),'moverotate':('transform','move_rotate'),
         'ro':('transform','rotate'),'rotate':('transform','rotate'),'döndür':('transform','rotate'),
         'sz':('transform','scale'),'scale':('transform','scale'),'ölçekle':('transform','scale'),
         'mi':('transform','mirror'),'mirror':('transform','mirror'),'aynala':('transform','mirror'),
@@ -416,7 +418,7 @@ class SketchPage(QWidget):
 
     HELP = ('Komutlar: L çizgi · C daire · 2P/3P/TTR daire yöntemleri · A yay · REC dikdörtgen · F radyüs · '
             'TM kırp · T2 iki öğeyi kırp · EX uzat · LE boy değiştir (eksi kısaltır) · BOYT toplam uzunluk · '
-            'ALINE açılı, LH/LV yatay/dikey, BI açıortay, LT teğet, LC iki daireye teğet, OR dik çizgi · PP/PV/P2 çokgen (sayı: kenar) · DA/DH/DV/DR/DD ölçü · TX yazı · ID/DIST mesafe · II uzunluk · IA açı · AA alan · MV taşı · RO döndür · SZ ölçekle · MI aynala · SS gerdir · MO ötele · CH pah · DI böl · '
+            'ALINE açılı, LH/LV yatay/dikey, BI açıortay, LT teğet, LC iki daireye teğet, OR dik çizgi · PP/PV/P2 çokgen (sayı: kenar) · DA/DH/DV/DR/DD ölçü · TX yazı · ID/DIST mesafe · II uzunluk · IA açı · AA alan · MV taşı · MR taşı ve döndür · RO döndür · SZ ölçekle · MI aynala · SS gerdir · MO ötele · CH pah · DI böl · '
             'N sayı kopya · ER sil · MD yön çevir (seçime) · SA tümünü seç · IS seçimi ters çevir · '
             'SEÇ seçim · C (çizgide) konturu kapat · U geri al · YİNELE · ESC iptal. '
             'Nokta: X,Y · @X,Y göreli · @mesafe<açı. Daire/radyüs: R değer, D değer (çap). '
@@ -866,7 +868,7 @@ class SketchPage(QWidget):
         if key=='offset':
             return {'offset','copies'} if method=='side' else {'copies'}
         if key=='transform':
-            return {'stretch':set(),'mirror':{'keep'}}.get(method,{'copies','keep'})
+            return {'stretch':set(),'mirror':{'keep'},'move_rotate':{'angle','copies','keep'}}.get(method,{'copies','keep'})
         return set()
 
     @property
@@ -1098,13 +1100,20 @@ class SketchPage(QWidget):
                     return False
             self.finish_construction(self.transform_value(value)[0])
             return True
+        if key=='transform' and method=='move_rotate':
+            option,_,argument = original.strip().partition(' ')
+            if option.casefold() in ('a','açı','angle'):
+                self.line_angle.setValue(parse(argument,'Açı'))
+                self.update_tools()
+                return True
         if any(char in original for char in ';<>@#') or ', ' in original:
             return False
         try:
             values = [parse(part) for part in original.split()]
         except ValueError:
             return False
-        if key=='line' and method=='angle' and len(values)==1 and not self.pending and ',' not in original:
+        if (key,method) in (('line','angle'),('transform','move_rotate')) and len(values)==1 and ',' not in original \
+                and (key=='transform' or not self.pending):
             self.line_angle.setValue(values[0])
         elif key=='line' and method=='bisector' and len(values)==1 and ',' not in original:
             if values[0]<=0:
@@ -1418,7 +1427,7 @@ class SketchPage(QWidget):
             detail = f'{measurement((angle+180)%360-180,1)}°'
         elif method=='scale':
             detail = f'× {measurement(distance(points[0],point)/distance(points[0],points[1]),4)}'
-        elif method in ('move','stretch'):
+        elif method in ('move','stretch','move_rotate'):
             detail = f'Δ {measurement(point[0]-points[-2][0])} ; {measurement(point[1]-points[-2][1])} mm'
         return shown,tuple(guide),detail
 
@@ -1699,6 +1708,8 @@ class SketchPage(QWidget):
         if method=='move':
             base,target = points
             return move_copy(self.entities,self.modify_indices,(target[0]-base[0],target[1]-base[1]),**options)
+        if method=='move_rotate':
+            return move_rotate_copy(self.entities,self.modify_indices,*points,self.line_angle.value(),**options)
         center,reference,target = points
         if method=='rotate':
             angle = degrees(atan2(target[1]-center[1],target[0]-center[0])-atan2(reference[1]-center[1],

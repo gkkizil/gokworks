@@ -65,7 +65,7 @@ Geometri türleri: Ç = çizgi, Y = yay, D = daire.
 | Rotate (`ro`) | Dönüştür › Döndür (`RO`) | Tamam | Ç, Y, D | Açı yazılır (`90`, `A 22,5`) ya da referans ve hedefle verilir. Kopya, orijinali koru. | aynı |
 | Scale (`sz`) | Dönüştür › Ölçekle (`SZ`) | Kısmi | Ç, Y, D | Yalnız eş oranlı (X/Y ayrı ölçek yok). Çarpan `2` ya da `F 1,5`. | aynı |
 | Mirror (`mi`) | Dönüştür › Aynala (`MI`) | Tamam | Ç, Y, D | Orijinali koru. Yayın yönü çevrilir. | aynı |
-| Move and Rotate (`mr`) | — | Yok | | | |
+| Move and Rotate (`mr`) | Dönüştür › Taşı ve döndür (`MR`) | Tamam | D | Açı alanı veya `A 30`; kopya k, k·Δ taşınıp taşınmış taban çevresinde k·açı döner (LibreCAD gibi). | `test_sketch_transform`, `test_sketch_modify_ui` |
 | Rotate Two (`r2`) | — | Yok | | | |
 | Revert direction (`md`, `rev`) | Seçime `MD` | Tamam | Ç, Y | Yalnız komut satırından. | `test_sketch_modify`, `test_sketch_modify_ui` |
 | Delete (`er`, `del`) | Seçiliyi sil, Delete, `ER` | Tamam | Hepsi | | `test_sketch_modify_ui` |

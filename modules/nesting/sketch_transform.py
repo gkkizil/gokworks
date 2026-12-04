@@ -130,6 +130,15 @@ def rotate_copy(entities, indices, center, angle, **options):
     return copies(entities, indices, lambda entity, k: rotated(entity, center, angle*k), **options)
 
 
+def move_rotate_copy(entities, indices, base, target, angle, **options):
+    """LibreCAD ``mr``: copy k moves by k·(target-base) and turns k·angle about the moved base point."""
+    dx, dy = target[0]-base[0], target[1]-base[1]
+    if hypot(dx, dy) <= EPS and abs(angle % 360) <= 1e-9:
+        raise ValueError('Taşıma veya döndürme olmalı; farklı bir hedef ya da sıfırdan farklı açı girin.')
+    return copies(entities, indices, lambda entity, k: rotated(moved(entity, dx*k, dy*k),
+                                                               (base[0]+dx*k, base[1]+dy*k), angle*k), **options)
+
+
 def scale_copy(entities, indices, center, factor, **options):
     if not factor > 0 or abs(factor-1) <= 1e-12:
         raise ValueError('Ölçek çarpanı sıfırdan büyük ve 1’den farklı olmalı.')

@@ -238,3 +238,17 @@ def test_fillet_trim_box_keeps_the_lines_when_off(window, qtbot):
     click(qtbot, sketch, (30., 0.))
     click(qtbot, sketch, (0., 20.))
     assert sketch.entities[0].start == approx((5., 0.)) and sketch.entities[1].start == approx((0., 5.))
+
+
+def test_move_rotate_moves_then_turns_about_the_target(window, qtbot):
+    sketch = start(qtbot, window, SQUARE)
+    sketch.selection.select(range(4))
+    send_command(qtbot, sketch, 'MR')
+    assert sketch.line_angle.isVisibleTo(sketch) and sketch.copies.isVisibleTo(sketch)
+    send_command(qtbot, sketch, 'A 90')
+    assert sketch.line_angle.value() == 90.
+    send_command(qtbot, sketch, '0,0')
+    send_command(qtbot, sketch, '100,0')
+    assert len(sketch.entities) == 4
+    assert [*sketch.entities[0].start, *sketch.entities[0].end] == approx([100, 0, 100, 40])
+    assert [*sketch.entities[1].end] == approx([60, 40])

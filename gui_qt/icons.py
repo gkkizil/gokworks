@@ -77,6 +77,11 @@ def _transform_icon(painter, method, markers):
         painter.drawRect(22,8,18,18)
         painter.drawLine(10,38,24,24)
         painter.drawPolyline([QPointF(17,24),QPointF(24,24),QPointF(24,31)])
+    elif method=='move_rotate':
+        _dashed(painter,6,40,6,24); _dashed(painter,6,40,22,40)
+        painter.drawPolygon([QPointF(30,6),QPointF(42,18),QPointF(30,30),QPointF(18,18)])
+        painter.drawLine(12,34,22,24)
+        painter.drawPolyline([QPointF(15,24),QPointF(22,24),QPointF(22,31)])
     elif method=='rotate':
         painter.drawLine(10,38,40,38)
         painter.drawLine(10,38,31,17)
