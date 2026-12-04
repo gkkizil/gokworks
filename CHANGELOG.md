@@ -89,6 +89,12 @@ Kaynak: `7793f30` sonrası `main`.
 - Blok ekleri bloğa bağlı: Blok düzenle (`BE`) bütün ekleri yeniden çizer, Patlat (`XP`) eki ayırır.
 - Çizim LibreCAD 2.2.1.6 ile karşılaştırıldı: blok dizisi açıyla dönmez, noktayla ölçekte hedef merkez–referans
   doğrusuna izdüşürülür, aynı köşe yeniden yuvarlatılınca eski yay silinir, gizlenen güncel katmanın yerine Kesim güncel olur.
+- Çizim komut adları LibreCAD 2.2.1.6 listesiyle düzeltildi: `DA` açı ölçüsü, `DS` hizalı ölçü, `II` nokta–öğe mesafesi,
+  `OR` çizgiye dik daireye teğet (yeni; dik çizgi `LO`), `SI` kesişim yakalama, `LA` açılı çizgi (`LA <katman>` katman),
+  `RE`/`RECT`, `PA`/`LL`, `CI`, `AR` ve uzun `mod…` adları; `SE/SM/SC/NP/SO` yakalama, `RR/RN` Ortho, `K`, `ZA`, `UN`, `R/RD`.
+  `A`/`ARC` GOKWORKS'teki gibi 3 noktalı yay kalır. Uzun adlarla değişen eski kısayollar: toplam uzunluk `LEN`,
+  kesişen seçimi `KESİŞENSEÇ`, blok silme `BLOKSİL`.
+- Köşesi yuvarlatılmış konturda tarama (`HA`) bölgeyi bulamıyordu; düzeltildi.
 - Hidrolik ünitede faz basıncı, pompa/yağ dengesi ve sayısal taşma düzeltmeleri.
 - Kullanıcı sayıları için tek kural (`shared/numbers.py`; ağırlık aracı kullanıyor).
 - Dosya yazımı tek ortak atomik yazıcıda toplandı; ekrandaki "SOLIDWORKS"

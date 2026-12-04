@@ -70,6 +70,19 @@ def test_holed_part_edited_with_trim_and_extend_survives_a_dxf_round_trip(window
     transferred = drawn_part(entities, 'Delikli', 'S235JR', 2., 1)
     assert transferred.polygon.area == approx(polygon.area) and len(transferred.polygon.interiors) == 1
 
+    # Dimensions, text, leader, construction line, point and hatch are saved but never cut.
+    from modules.nesting.sketch_annotation import Guide, Mark, Note, hatch_at, leader, linear_dimension
+    notes = [linear_dimension((0., 0.), (100., 0.), (50., -12.)), Note((5., 65.), 'S235 2 mm'),
+             leader(((50., 40.), (70., 50.)), 'Ø20'), Guide((0., 30.), 0.), Mark((50., 30.)),
+             hatch_at(entities, (20., 10.))]
+    annotated = save_sketch_dxf(entities, tmp_path / 'Açıklamalı.dxf', annotations=notes)
+    kinds = {(e.dxftype(), e.dxf.layer) for e in ezdxf.readfile(annotated).modelspace()}
+    assert {('DIMENSION', 'GOKWORKS-OLCU'), ('LEADER', 'GOKWORKS-OLCU'), ('TEXT', 'GOKWORKS-YAZI'),
+            ('XLINE', 'GOKWORKS-YARDIMCI'), ('POINT', 'GOKWORKS-NOKTA'), ('HATCH', 'GOKWORKS-TARAMA')} <= kinds
+    same, = read_dxf(annotated, material='S235JR', thickness=2., quantity=1)
+    assert same.polygon.area == approx(polygon.area) and len(same.polygon.interiors) == 1
+    assert same.polygon.bounds == approx(polygon.bounds, abs=1e-6)
+
 
 def test_open_contour_is_refused_on_transfer_until_extended(window, qtbot):
     sketch = start(qtbot, window, (Line((0., 0.), (50., 0.)), Line((50., 0.), (50., 30.)),

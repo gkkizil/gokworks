@@ -80,13 +80,13 @@ def test_point_to_entity_distance_by_mouse_and_command_line(window, qtbot):
     assert sketch.entities == list(plate) and len(sketch.past) == history
 
 
-def test_ii_with_a_selection_reports_the_total_length(window, qtbot):
+def test_len_with_a_selection_reports_the_total_length(window, qtbot):
     from math import pi
     from modules.nesting.sketch_info import total_length
     assert total_length([Line((0, 0), (30, 40)), Circle((0, 0), 1)]) == f'Toplam uzunluk {50+2*pi:.3f} mm · 2 öğe'.replace('.', ',')
     plate = (Line((0., 0.), (40., 0.)), Line((40., 0.), (40., 30.)), Circle((20., 15.), 5.))
     sketch = start(qtbot, window, plate)
     send_command(qtbot, sketch, 'SA')
-    send_command(qtbot, sketch, 'II')
+    send_command(qtbot, sketch, 'LEN')
     assert sketch.note.text() == f'Toplam uzunluk {70+10*pi:.3f} mm · 3 öğe'.replace('.', ',')
     assert sketch.active_tool == 'select' and len(sketch.selection.indices) == 3

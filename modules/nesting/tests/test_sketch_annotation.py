@@ -131,7 +131,7 @@ def test_angular_dimension_measures_the_sector_of_the_location(window, qtbot, tm
     assert dimension.dxf.layer == DIMENSION_LAYER and dimension.get_measurement() == approx(45.)
 
     sketch = start(qtbot, window, (base, slope))
-    send_command(qtbot, sketch, 'DG')
+    send_command(qtbot, sketch, 'DA')
     assert sketch.method == 'angular'
     click(qtbot, sketch, (40., 0.))
     click(qtbot, sketch, (20., 20.))

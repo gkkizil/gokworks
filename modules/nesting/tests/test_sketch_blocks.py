@@ -113,7 +113,7 @@ def test_block_rename_remove_and_scaled_insert(window, qtbot, monkeypatch):
     sketch.block_angle.setValue(90.)
     send_command(qtbot, sketch, '70,30')
     assert sketch.entities[-1] == Circle(approx((70, 30)), approx(10))
-    send_command(qtbot, sketch, 'BD')
+    send_command(qtbot, sketch, 'BLOKSİL')
     assert not sketch.blocks and sketch.entities[-1] == Circle(approx((70, 30)), approx(10))
     path = save_sketch_dxf(sketch.entities, sketch.nesting.settings.path.parent/'blok.dxf', blocks=tuple(sketch.blocks.values()))
     assert 'Delik büyük' not in ezdxf.readfile(path).blocks

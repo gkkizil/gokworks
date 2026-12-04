@@ -22,7 +22,7 @@ from shared.numbers import parse
 from .sketch import Arc, Circle, Curve, Line, distance, distance_to_entity, drawn_part, fillet, save_sketch_dxf
 from .sketch_blocks import Insertion, exploded, regenerate_inserts, ACI_COLORS, LAYERS, LINETYPES, LINEWEIGHTS, Pen, with_pen, checked_layer_name, color_named, color_title, inherit_pens, renamed_pens, insert_block, layer_named, layer_of, locked_change, make_block, remove_block, rename_block
 from .sketch_polyline import delete_between, delete_node, join, offset_chain, trim_segments
-from .sketch_construction import METHODS, bisector_lines, circle_with_radius, line_construction, orthogonal_line, relative_line, tangent_arc, tangent_between, tangent_from_point,\
+from .sketch_construction import METHODS, orthogonal_tangent, bisector_lines, circle_with_radius, line_construction, orthogonal_line, relative_line, tangent_arc, tangent_between, tangent_from_point,\
      circle_by_arc, construction, coordinate, ellipse_inscribed, fillet_pair, tangent_circle_through, position, scalar, tangent_circle
 from .sketch_annotation import ALIGNMENTS, FONTS, GUIDE_LAYER, AngularDimension, Guide, Hatch, Leader, Mark, Note, RadialDimension, angular_dimension, guide_segment, guide_through, hatch_at, layout, leader, leader_points_left, linear_dimension, nearest_annotation
 from .sketch_properties import properties, with_properties
@@ -458,7 +458,7 @@ class SketchPage(QWidget):
         'l':('line','chain'),'li':('line','chain'),'line':('line','chain'),'çizgi':('line','chain'),
         'aline':('line','angle'),'lh':('line','horizontal'),'lv':('line','vertical'),'bi':('line','bisector'),
         'pl':('line','polyline'),'polyline':('line','polyline'),'çokluçizgi':('line','polyline'),
-        'lt':('line','tangent_point'),'lc':('line','tangent_circles'),'or':('line','orthogonal'),'lr':('line','relative'),'xl':('line','construction'),'xline':('line','construction'),'yardımcı':('line','construction'),'lo':('line','orthogonal'),
+        'lt':('line','tangent_point'),'lc':('line','tangent_circles'),'or':('line','orth_tangent'),'linetancper':('line','orth_tangent'),'lr':('line','relative'),'xl':('line','construction'),'xline':('line','construction'),'yardımcı':('line','construction'),'lo':('line','orthogonal'),
         'c':('circle','center_point'),'circle':('circle','center_point'),'daire':('circle','center_point'),
         '2p':('circle','diameter_points'),'3p':('circle','through_points'),'ttr':('circle','tangent'),
         'pp':('polygon','center_corner'),'pv':('polygon','center_side'),'p2':('polygon','two_corners'),
@@ -469,6 +469,31 @@ class SketchPage(QWidget):
         'rec':('rectangle','corners'),'rectang':('rectangle','corners'),'dikdörtgen':('rectangle','corners'),
         'f':('fillet','two_lines'),'fi':('fillet','two_lines'),'fillet':('fillet','two_lines'),'radyüs':('fillet','two_lines'),
         'select':('select',None),'seç':('select',None),
+        # Long and alternative LibreCAD 2.2.1.6 names (rs_commands.cpp); the short GOKWORKS ones stay.
+        'line2p':('line','chain'),'lineang':('line','angle'),'linehor':('line','horizontal'),'linever':('line','vertical'),
+        'linerec':('rectangle','corners'),'re':('rectangle','corners'),'rect':('rectangle','corners'),
+        'rect2':('rectangle','corners'),'re2':('rectangle','corners'),'rect3':('rectangle','rotated'),'re3':('rectangle','rotated'),
+        'linepar':('offset','side'),'lineoff':('offset','side'),'pa':('offset','side'),'ll':('offset','side'),
+        'lineparthro':('offset','through'),'lp':('offset','through'),'ptp':('offset','through'),
+        'linebisect':('line','bisector'),'bisect':('line','bisector'),'linetancp':('line','tangent_point'),'tanpc':('line','tangent_point'),
+        'linetan2c':('line','tangent_circles'),'lineperp':('line','orthogonal'),'ortho':('line','orthogonal'),
+        'linerelang':('line','relative'),'angleline':('line','angle'),
+        'polygoncencor':('polygon','center_corner'),'polycp':('polygon','center_corner'),'pcp':('polygon','center_corner'),
+        'polygoncentan':('polygon','center_side'),'polyct':('polygon','center_side'),
+        'polygon2v':('polygon','two_corners'),'poly2':('polygon','two_corners'),
+        'ci':('circle','center_point'),'circle2p':('circle','diameter_points'),'c2p':('circle','diameter_points'),
+        'circle3p':('circle','through_points'),'c3p':('circle','through_points'),'circlecr':('circle','fixed_radius'),'ccr':('circle','fixed_radius'),
+        'ar':('arc','center_ccw'),'arc3p':('arc','through_points'),'arctan':('arc','tangential'),
+        'ds':('dimension','aligned'),'dimaligned':('dimension','aligned'),'dl':('dimension','horizontal'),'dimlinear':('dimension','horizontal'),
+        'dimhorizontal':('dimension','horizontal'),'dimvertical':('dimension','vertical'),'dimradius':('dimension','radius'),
+        'dimradial':('dimension','radius'),'dimdiameter':('dimension','diameter'),'dimdiametric':('dimension','diameter'),
+        'dan':('dimension','angular'),'dimleader':('text','leader'),'mtext':('text','place'),'mtxt':('text','place'),'txt':('text','place'),
+        'modmove':('transform','move'),'modrotate':('transform','rotate'),'modscale':('transform','scale'),'modmirror':('transform','mirror'),
+        'modmovrot':('transform','move_rotate'),'mod2rot':('transform','rotate_two'),'modoffset':('offset','side'),
+        'modbevel':('fillet','bevel'),'bev':('fillet','bevel'),'modfillet':('fillet','two_lines'),'moddivide':('divide','point'),
+        'modstretch':('transform','stretch'),'linejoin':('trim','both'),'lj':('trim','both'),
+        'infodistance':('info','distance'),'dpp':('info','distance'),'infodistep':('info','point_entity'),'dep':('info','point_entity'),
+        'infoangle':('info','angle'),'infoarea':('info','area'),
         # LibreCAD 2.2.1 aliases next to the GOKWORKS/AutoCAD ones.
         'tm':('trim','single'),'trim':('trim','single'),'modtrim':('trim','single'),'kırp':('trim','single'),'kirp':('trim','single'),
         't2':('trim','both'),'tm2':('trim','both'),'modtrim2':('trim','both'),'kırp2':('trim','both'),'kirp2':('trim','both'),
@@ -483,9 +508,9 @@ class SketchPage(QWidget):
         'ss':('transform','stretch'),'stretch':('transform','stretch'),'gerdir':('transform','stretch'),
         'mo':('offset','side'),'moff':('offset','side'),'offset':('offset','side'),'ötele':('offset','side'),
         'ch':('fillet','bevel'),'bevel':('fillet','bevel'),'chamfer':('fillet','bevel'),'pah':('fillet','bevel'),
-        'da':('dimension','aligned'),'dh':('dimension','horizontal'),'dv':('dimension','vertical'),
-        'dg':('dimension','angular'),'dimangular':('dimension','angular'),'açıölçü':('dimension','angular'),
-        'dr':('dimension','radius'),'dd':('dimension','diameter'),'dim':('dimension','aligned'),
+        'da':('dimension','angular'),'dh':('dimension','horizontal'),'dv':('dimension','vertical'),
+        'dimangular':('dimension','angular'),'açıölçü':('dimension','angular'),
+        'dr':('dimension','radius'),'dd':('dimension','diameter'),'dim':('dimension','aligned'),'olcu':('dimension','aligned'),
         'ölçü':('dimension','aligned'),
         'ha':('text','hatch'),'hatch':('text','hatch'),'tara':('text','hatch'),'tarama':('text','hatch'),
         'ld':('text','leader'),'leader':('text','leader'),'kılavuz':('text','leader'),'tx':('text','place'),'mt':('text','place'),'text':('text','place'),
@@ -494,7 +519,7 @@ class SketchPage(QWidget):
         'len':('info','length'),'uzunluk':('info','length'),'ang':('info','angle'),'açıölç':('info','angle'),
         'area':('info','area'),'alan':('info','area'),
         'ip':('info','point_entity'),'dpe':('info','point_entity'),'öğemesafe':('info','point_entity'),
-        'id':('info','distance'),'ii':('info','length'),'ia':('info','angle'),'aa':('info','area'),
+        'id':('info','distance'),'ii':('info','point_entity'),'ia':('info','angle'),'aa':('info','area'),
         'ea':('curve','ellipse_axes'),'ellipsec2p':('curve','ellipse_axes'),'el':('curve','ellipse_axes'),'elips':('curve','ellipse_axes'),
         'ae':('curve','ellipse_arc'),'arcellc2ax':('curve','ellipse_arc'),'eliptikyay':('curve','ellipse_arc'),
         'ef':('curve','ellipse_foci'),'ellipse3p':('curve','ellipse_foci'),
@@ -525,8 +550,10 @@ class SketchPage(QWidget):
     SELECTION_COMMANDS = {'er':'delete','del':'delete','erase':'delete','sil':'delete',
                           'md':'revert','rev':'revert','revert':'revert','yönçevir':'revert',
                           'jo':'join','join':'join','pj':'join','plinejoin':'join','birleştir':'join',
-                          'sa':'all','tümü':'all','is':'invert','tersseç':'invert',
-                          'tn':'none','ds':'none','seçimikaldır':'none','si':'crossing','kesişenseç':'crossing',
+                          'sa':'all','selectall':'all','tümü':'all','is':'invert','invertselect':'invert','tersseç':'invert',
+                          'tn':'none','deselectall':'none','seçimikaldır':'none','kesişenseç':'crossing','selectintersected':'crossing',
+                          'modrevert':'revert','modproperties':'properties','prop':'properties',
+                          'modattr':'attributes','attr':'attributes','modexplode':'explode','moddelete':'delete',
                           'mp':'properties','properties':'properties','özellik':'properties','ozellik':'properties',
                           'ma':'attributes','attributes':'attributes','nitelik':'attributes',
                           'xp':'explode','explode':'explode','patlat':'explode'}
@@ -538,9 +565,9 @@ class SketchPage(QWidget):
 
     HELP = ('Komutlar: L çizgi · PL çoklu çizgi (Yay kutusu) · C daire · 2P/3P/TTR daire yöntemleri · A yay · AT teğet yay · PO nokta · REC dikdörtgen · F radyüs · '
             'TM kırp · T2 iki öğeyi kırp · EX uzat · LE boy değiştir (eksi kısaltır) · BOYT toplam uzunluk · '
-            'EA elips · AE eliptik yay · EI dört çizgiye teğet elips · EB kutuya elips · EF/E3/E4 elips · SPL/SP spline · ALINE açılı, LH/LV yatay/dikey, BI açıortay, LT teğet, LC iki daireye teğet, OR dik çizgi, LR çizgiye göre açılı, XL yardımcı çizgi · PP/PV/P2 çokgen (sayı: kenar) · DA/DH/DV/DR/DD/DG ölçü · TX yazı · LD kılavuz · ID/DIST mesafe · IP nokta-öğe mesafesi · II uzunluk (seçimde toplam) · IA açı · AA alan · MV taşı · MR taşı ve döndür · R2 iki merkezli döndür · RO döndür · SZ ölçekle · MI aynala · SS gerdir · MO ötele · CH pah · DI böl · '
-            'N sayı kopya · ER sil · MD yön çevir (seçime) · SA tümünü seç · TN seçimi kaldır · SI çizginin kestiklerini seç · MP özellikler · IS seçimi ters çevir · '
-            'BC/IB blok oluştur/ekle · BR yeniden adlandır · BD bloğu sil · LA katman göster/gizle · LK katman kilidi · SEÇ seçim · C (çizgide) konturu kapat · U geri al · YİNELE · ESC iptal. '
+            'EA elips · AE eliptik yay · EI dört çizgiye teğet elips · EB kutuya elips · EF/E3/E4 elips · SPL/SP spline · ALINE açılı, LH/LV yatay/dikey, BI açıortay, LT teğet, LC iki daireye teğet, LO dik çizgi, OR çizgiye dik daireye teğet, LR çizgiye göre açılı, XL yardımcı çizgi · PP/PV/P2 çokgen (sayı: kenar) · DS/DH/DV/DR/DD hizalı/yatay/dikey/yarıçap/çap ölçü, DA açı ölçüsü · TX yazı · LD kılavuz · ID/DIST mesafe · IP/II nokta-öğe mesafesi · LEN uzunluk (seçimde toplam) · IA açı · AA alan · MV taşı · MR taşı ve döndür · R2 iki merkezli döndür · RO döndür · SZ ölçekle · MI aynala · SS gerdir · MO ötele · CH pah · DI böl · '
+            'N sayı kopya · ER sil · MD yön çevir (seçime) · SA tümünü seç · TN seçimi kaldır · KESİŞENSEÇ çizginin kestiklerini seç · MP özellikler · IS seçimi ters çevir · '
+            'BC/IB blok oluştur/ekle · BR yeniden adlandır · BLOKSİL bloğu sil · LA <katman> göster/gizle (yalnız LA: açılı çizgi) · KATMAN liste · LK katman kilidi · SEÇ seçim · C (çizgide) konturu kapat · U geri al · R/RD yinele · ESC iptal · K bütün komutları bitir · ZA sığdır · SE/SM/SC/SI/NP yakalama türü, SO serbest · RR/RN Ortho aç/kapat. '
             'Nokta: X,Y · @X,Y göreli · @mesafe<açı · RZ X,Y göreli sıfır, RZL kilitle. Daire/radyüs: R değer, D değer (çap). '
             'Tuşlar: F3 nesne yakalama · F8 Ortho · F12 dinamik giriş · Ctrl+Z / Ctrl+Y.')
 
@@ -1334,6 +1361,7 @@ class SketchPage(QWidget):
         self.command_input.setFocus()
 
     def run_command(self,text,original):
+        text = text.replace('̇','')           # "İ".casefold() leaves a combining dot: BLOKSİL → bloksil
         turkish = original.replace('I','ı').replace('İ','i').lower()
         if text not in self.COMMANDS and text not in self.SELECTION_COMMANDS and (
                 turkish in self.COMMANDS or turkish in self.SELECTION_COMMANDS):
@@ -1344,7 +1372,7 @@ class SketchPage(QWidget):
         if text in self.SELECTION_COMMANDS:
             self.selection_command(self.SELECTION_COMMANDS[text])
             return True
-        if text in ('ii','len','uzunluk') and self.active_tool=='select' and self.selection.indices:
+        if text in ('len','uzunluk') and self.active_tool=='select' and self.selection.indices:
             # LibreCAD: total length of the selected entities; the selection stays.
             self.note.setText(total_length([self.entities[i] for i in sorted(self.selection.indices)]))
             return True
@@ -1354,12 +1382,12 @@ class SketchPage(QWidget):
             self.close_contour()
             return True
         option,_,argument = text.partition(' ')
-        if option in ('la','layer','katman'):
+        if option in ('layer','katman') or (option=='la' and argument.strip()):
             if not argument.strip():
                 self.note.setText('Katmanlar: '+' · '.join(f'{title}{" (gizli)" if name in self.hidden_layers else ""}'
                                                          f'{" (güncel)" if name==self.current_pen.layer else ""}'
                                                          for name,title in self.layer_titles())
-                                  +' · Gizle/göster: LA <katman> · Yeni: LAN <ad>[;renk] · Güncel: LAC <ad>')
+                                  +' · Gizle/göster: LA <katman> · Yeni: LAN <ad>[;renk] · Güncel: LAC <ad> · Kilit: LK <katman>')
                 return True
             name = self.layer_called(argument)
             if name=='0':
@@ -1411,7 +1439,7 @@ class SketchPage(QWidget):
         if option in ('br','blockrename','blokadı'):
             self.rename_current_block(original.strip().partition(' ')[2])
             return True
-        if option in ('bd','blockremove','bloksil'):
+        if option in ('blockremove','bloksil'):
             self.drop_block()
             return True
         if option in ('rz','sıfır'):
@@ -1425,6 +1453,8 @@ class SketchPage(QWidget):
             self.set_relative_zero(self.last_point,not self.relative_locked)
             self.note.setText('Göreli sıfır kilitlendi.' if self.relative_locked else 'Göreli sıfır her noktayı izler.')
             return True
+        if self.librecad_setting(text):
+            return True
         if text in ('?','yardım','help'):
             self.note.setText(self.HELP)
             return True
@@ -1435,10 +1465,10 @@ class SketchPage(QWidget):
             else:
                 self.activate_tool(key)
             return True
-        if text in ('u','undo','geri al'):
+        if text in ('u','un','undo','geri al'):
             self.undo()
             return True
-        if text in ('redo','yinele'):
+        if text in ('redo','rd','yinele') or (text=='r' and self.active_tool not in ('circle','fillet')):
             self.redo()
             return True
         if text in ('esc','iptal'):
@@ -2029,6 +2059,45 @@ class SketchPage(QWidget):
         self.selection.sync(selected)
         self.update_tools()
 
+    SNAP_COMMANDS = {'se':'endpoint','snapend':'endpoint','sm':'midpoint','snapmiddle':'midpoint',
+                     'sc':'center','snapcenter':'center','si':'intersection','snapintersection':'intersection',
+                     'np':'nearest','sn':'nearest','snaponentity':'nearest'}
+
+    def librecad_setting(self,text):
+        """LibreCAD snap / restriction / view commands typed on the command line."""
+        if text in self.SNAP_COMMANDS:
+            mode = self.SNAP_COMMANDS[text]
+            action = self.snap_actions[mode]
+            action.setChecked(not action.isChecked())
+            if action.isChecked():
+                self.snap.setChecked(True)
+            self.note.setText(f'Yakalama · {action.text()} {"açık" if action.isChecked() else "kapalı"}.')
+            return True
+        if text in ('so','os','snapfree'):
+            self.snap.setChecked(False)
+            self.note.setText('Serbest: nesne yakalama kapalı (F3 açar).')
+            return True
+        if text in ('rr','restrictorthogonal','rn','restrictnothing'):
+            self.ortho.setChecked(text in ('rr','restrictorthogonal'))
+            self.note.setText('Ortho açık: yatay/dikey kısıt.' if self.ortho.isChecked() else 'Kısıt yok.')
+            return True
+        if text in ('k','ki','kill'):
+            self.escape_command()
+            self.tool_buttons['select'].click()
+            return True
+        if text in ('za','zoomauto'):
+            self.view.fit()
+            return True
+        if text in ('dg','dimregen'):
+            self.note.setText('Ölçüler öğeleriyle birlikte her zaman güncel; yeniden oluşturmaya gerek yok.')
+            return True
+        if text=='setrelativezero':
+            return self.run_command('rz','rz')
+        if text=='la':
+            self.choose_method('line','angle')
+            return True
+        return False
+
     def aligned_pens(self):
         """The pens of the entities (entities set without pens get the default layer-0 pen)."""
         pens = list(self.pens[:len(self.entities)])
@@ -2581,7 +2650,7 @@ class SketchPage(QWidget):
             return self.first_target is None
         if self.active_tool=='line':
             return {'orthogonal':self.first_target is None,'relative':self.first_target is None,'bisector':True,
-                    'tangent_point':bool(self.pending),'tangent_circles':True}.get(self.method,False)
+                    'tangent_point':bool(self.pending),'tangent_circles':True,'orth_tangent':True}.get(self.method,False)
         return (self.method in ('two_lines','tangent','bevel') or self.active_tool in self.TARGET_TOOLS
                 or self.gathering())
 
@@ -2605,7 +2674,8 @@ class SketchPage(QWidget):
                     or (self.active_tool,self.method)==('fillet','two_lines')
                     or self.gathering())
         radial = ((self.active_tool=='dimension' and self.method!='angular')
-                  or self.method in ('tangent_point','tangent_circles'))
+                  or self.method in ('tangent_point','tangent_circles')
+                  or (self.method=='orth_tangent' and self.first_target is not None))
         # Ellipses and splines are only selected, used as a trim/extend boundary or measured.
         curves = (self.gathering() or self.method in ('length','point_entity')
                   or (self.keeps_limit() and self.first_target is None))
@@ -2645,6 +2715,8 @@ class SketchPage(QWidget):
             return trim_segments(self.entities,self.first_target[0],hit)
         if key=='divide':
             return divide(self.entities,hit,point)
+        if method=='orth_tangent':
+            return [*self.entities,orthogonal_tangent(self.entities[self.first_target[0]],self.entities[hit],point)]
         if method=='tangent_circles':
             first,first_pick = self.first_target
             return [*self.entities,tangent_between(self.entities[first],first_pick,self.entities[hit],point)]
