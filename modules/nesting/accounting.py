@@ -81,6 +81,28 @@ def preview_areas(project):
     return measure
 
 
+def estimate_toolpath(project, sheet, plan, rapid_speed):
+    """Price the emitted torch-on and rapid moves of one physical sheet."""
+    ops = project.operations
+    material = project.material(sheet.material)
+    row = ops.price_row((material.id,material.name),sheet.thickness)
+    cut_rate = row['cut_price_m'] if row else ops.cut_price_m
+    pierce_rate = row['piercing_price'] if row else ops.piercing_price
+    cut_speed = row['speed_m_min'] if row else None
+    dwell = price_pierce_seconds(row,None) if row else None
+    cut = plan.cut_mm
+    rapid = plan.rapid_mm
+    pierces = len(plan.passes)
+    cut_seconds = 60*cut/(1000*cut_speed) if cut_speed else None
+    rapid_seconds = 60*rapid/(1000*rapid_speed) if rapid_speed else (0. if not rapid else None)
+    pierce_seconds = pierces*dwell if dwell is not None else None
+    seconds = (cut_seconds,rapid_seconds,pierce_seconds)
+    return dict(cut_mm=cut,rapid_mm=rapid,pierces=pierces,cut_speed=cut_speed,rapid_speed=rapid_speed,
+                dwell=dwell,cut_seconds=cut_seconds,rapid_seconds=rapid_seconds,pierce_seconds=pierce_seconds,
+                total_seconds=sum(seconds) if None not in seconds else None,
+                cut_cost=money(cut/1000*cut_rate),pierce_cost=money(pierces*pierce_rate))
+
+
 def calculate(project, result, *, complete=True, stop=None):
     validate_result(project, result, complete=complete, stop=stop)
     groups = defaultdict(list)

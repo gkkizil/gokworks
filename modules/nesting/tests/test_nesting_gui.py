@@ -93,6 +93,31 @@ def test_live_nesting_preview_shows_metrics_and_becomes_result_only_after_cancel
     assert 'Arama durduruldu' in page.status_text
 
 
+def test_toolpath_menu_exports_verified_dxf_and_estimates_in_a_job(window,qtbot,tmp_path,monkeypatch):
+    page = load_parts(window,qtbot,tmp_path)
+    assert not page.cam_button.isEnabled()
+    page.form.set_value('quality','Hızlı')
+    page.start_nest()
+    qtbot.waitUntil(lambda:not window.jobs.busy,timeout=10000)
+    assert page.cam_button.isEnabled()
+
+    def accept(dialog):
+        dialog.form.set_value('rapid_speed',12)
+        dialog.submit()
+        return dialog.result()
+
+    monkeypatch.setattr(Editor,'exec',accept)
+    monkeypatch.setattr(QFileDialog,'getExistingDirectory',lambda *args:str(tmp_path))
+    page.cam_button.trigger()
+    assert window.jobs.busy
+    qtbot.waitUntil(lambda:not window.jobs.busy,timeout=8000)
+    target, = tmp_path.glob('GOKWORKS-Takim-Yolu-*')
+    assert (target/'KESIM-HESABI.csv').is_file() and (target/'KESIM-YOLU.csv').is_file()
+    doc = ezdxf.readfile(target/'Takim-Yolu-001.dxf')
+    assert doc.modelspace().query('*[layer=="CUT_OUTER"]')
+    assert 'telafili DXF' in page.status_text
+
+
 @pytest.mark.parametrize('answer', [QMessageBox.Yes, QMessageBox.No])
 def test_alias_prompt_merges_material_stock_and_prices_and_can_be_undone(window, qtbot, monkeypatch, answer):
     page = window.pages['nesting']

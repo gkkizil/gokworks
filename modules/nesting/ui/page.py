@@ -307,6 +307,7 @@ class NestingPage(BasePage):
         self.dxf_button = export_menu.addAction('Plakaları DXF olarak kaydet…',self.export_dxf)
         export_menu.addAction('Etiketli plaka DXF’i…', lambda: self.export_dxf(labels=True))
         export_menu.addAction('Kesim önerili plaka DXF’i…', self.export_cut_advice)
+        self.cam_button = export_menu.addAction('Kerf telafili takım yolu DXF’i…', self.export_toolpath)
         self.excel_button = export_menu.addAction('Excel raporu…',lambda:self.export_report('excel'))
         self.pdf_button = export_menu.addAction('PDF raporu…',lambda:self.export_report('pdf'))
         labels_menu = export_menu.addMenu('Parça etiketleri PDF')
@@ -318,7 +319,7 @@ class NestingPage(BasePage):
         self.results_toggle.setToolTip('Plaka ve parça sonuç tablolarını göster / gizle'); footer.addWidget(self.results_toggle)
         strip.addWidget(self.result_actions); layout.addWidget(self.results_strip)
         self.build_result_tables(layout)
-        self.result_controls = [self.verify_button,self.detail_button,self.cut_stock_action,self.dxf_button,
+        self.result_controls = [self.verify_button,self.detail_button,self.cut_stock_action,self.dxf_button,self.cam_button,
                                 self.excel_button,self.pdf_button]
         self.controls.extend(self.result_controls)
         self.bind_commands()
@@ -407,7 +408,7 @@ class NestingPage(BasePage):
         self.results_action.toggled.connect(self.results_toggle.setChecked)
         self.results_toggle.toggled.connect(self.results_action.setChecked)
         report.addAction(self.detail_button); report.addSeparator()
-        for item in (self.dxf_button,self.excel_button,self.pdf_button): report.addAction(item)
+        for item in (self.dxf_button,self.cam_button,self.excel_button,self.pdf_button): report.addAction(item)
         placement.addSeparator(); placement.addAction(self.cut_stock_action)
 
     def build_result_tables(self, layout):
@@ -716,7 +717,7 @@ class NestingPage(BasePage):
         ready = not self.busy and self.result is not None
         complete = ready and not self.result.unplaced
         for control in (self.detail_button,self.details_button,self.results_toggle): control.setEnabled(ready)
-        for control in (self.verify_button,self.export_button,self.dxf_button,self.excel_button,self.pdf_button):
+        for control in (self.verify_button,self.export_button,self.dxf_button,self.cam_button,self.excel_button,self.pdf_button):
             control.setEnabled(complete)
         recorded = False
         if complete:
@@ -1877,6 +1878,63 @@ class NestingPage(BasePage):
             report = ' · Etiket durumları ETIKETLER.csv dosyasında.' if labels else ''
             sink.put(('nest_message', f'{len(paths)} levha DXF olarak kaydedildi: {target}{report}'))
         self.jobs.start(self,operation)
+
+    def export_toolpath(self):
+        if not self.can_export():
+            return
+        from ..core.toolpath import CutSettings
+        from ..cut_advice import MAX_TABS
+
+        if self.project.options.kerf<=0:
+            return self.set_status('Telafili çıktı için yerleşim ayarlarında pozitif kerf girip yeniden yerleştirin.',True)
+        modes = {'Kapalı':'off','Çizgi':'line','Yay':'arc'}
+
+        def build(form):
+            form.form.addRow(label(f'Yerleşimde kullanılan kerf · {fmt(self.project.options.kerf)} mm','muted'))
+            form.combo('lead_in','Giriş',modes)
+            form.combo('lead_out','Çıkış',modes)
+            form.text('lead_size','Çizgi boyu / yay yarıçapı · mm',2)
+            form.text('tabs','Dış kontur başına mikro bağlantı',0)
+            form.text('tab_width','Kalan bağlantı genişliği · mm',1)
+            form.check('common_line','Uygun ortak hatları tek geçişte kes')
+            shift = form.text('common_shift','Ortak hat taraf başına kayma sınırı · mm',.01)
+            shift.setToolTip('0 girilirse yalnız tam çakışan telafili yollar birleştirilir.')
+            form.text('heat_distance','Yakın kesimleri ayırma mesafesi · mm',35)
+            field = form.text('rapid_speed','Boş hareket hızı · m/dk','')
+            field.setToolTip('Hız girilmezse boş hareket mesafesi hesaplanır, süre alanı boş kalır.')
+
+        def parse(form):
+            speed = form.value('rapid_speed').strip()
+            return CutSettings(lead_in=modes[form.value('lead_in')],lead_out=modes[form.value('lead_out')],
+                               lead_size=number(form.value('lead_size'),'Giriş/çıkış boyu',positive=True),
+                               tabs=integer(form.value('tabs'),'Mikro bağlantı adedi',minimum=0,maximum=MAX_TABS),
+                               tab_width=number(form.value('tab_width'),'Bağlantı genişliği',positive=True),
+                               common_line=form.value('common_line'),
+                               common_shift=number(form.value('common_shift'),'Ortak hat kayma sınırı'),
+                               heat_distance=number(form.value('heat_distance'),'Ayırma mesafesi'),
+                               rapid_speed=number(speed,'Boş hareket hızı',positive=True) if speed else None)
+
+        dialog = Editor(self,'Kerf telafili takım yolu',build,parse)
+        try:
+            if dialog.exec()!=QDialog.Accepted:
+                return
+            settings = dialog.value
+        finally:
+            dialog.deleteLater()
+        folder = QFileDialog.getExistingDirectory(self,'Takım yolu çıktısının kaydedileceği ana klasör')
+        if not folder:
+            return
+        target = Path(folder)/('GOKWORKS-Takim-Yolu-'+uid()[:8])
+        project,result = deepcopy(self.project),deepcopy(self.result)
+
+        def operation(sink,stop):
+            from ..cam_export import export_cam
+            paths = export_cam(project,result,target,settings,stop=stop,
+                               progress=lambda done,total,info:sink.put(('nest_progress',(done,total,info))))
+            sink.put(('nest_message',f'{len(paths)} levhanın telafili DXF’i ve kesim hesabı kaydedildi: {target}'))
+
+        self.jobs.start(self,operation)
+        self.set_status('Takım yolu hazırlanıyor…')
 
     def prepare_cut_stock(self):
         if not self.can_start() or self.result is None: return
