@@ -256,6 +256,11 @@ def hatch_segments(item):
     return segments
 
 
+def leader_points_left(item):
+    """True when the last leg of a leader runs to the left: its text is right-aligned to the end."""
+    return item.points[-1][0] < item.points[-2][0]
+
+
 def layout(item):
     """(segments, text position, text angle, text) to draw a dimension or a note."""
     if isinstance(item, Note):
@@ -270,7 +275,7 @@ def layout(item):
         span = distance(points[0], points[1])
         segments = list(zip(points, points[1:]))+_ticks(points[0], (tx-nx)/span, (ty-ny)/span, 1)
         bx, by = points[-1]
-        side = 1 if bx >= points[-2][0] else -1
+        side = -1 if leader_points_left(item) else 1
         return segments, (bx+side*GAP, by+GAP/2), 0., item.text
     if isinstance(item, Mark):
         x, y = item.position
@@ -359,7 +364,11 @@ def write_annotations(space, annotations):
             space.add_leader(item.points, override={'dimasz': ARROW}, dxfattribs={'layer': DIMENSION_LAYER})
             _segments, anchor, _angle, _text = layout(item)
             text = space.add_text(item.text, height=item.height, dxfattribs={'layer': TEXT_LAYER})
-            text.set_placement(anchor)
+            if leader_points_left(item):                # LibreCAD: text ends at a leader that turns left
+                from ezdxf.enums import TextEntityAlignment
+                text.set_placement(anchor, align=TextEntityAlignment.BOTTOM_RIGHT)
+            else:
+                text.set_placement(anchor)
             continue
         if isinstance(item, Mark):
             space.add_point(item.position, dxfattribs={'layer': POINT_LAYER})

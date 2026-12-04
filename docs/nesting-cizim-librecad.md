@@ -28,7 +28,7 @@ Testler `modules/nesting/tests/` altındadır. Qt'siz geometri testleri
 
 | Gereksinim | Durum | Not / test |
 | --- | --- | --- |
-| Araç grupları: Çizim, Düzenleme, Ölçülendirme, Seçim, Yakalama | Tamam | Şerit iki sıra. `test_manual_layout` |
+| Araç grupları: Çizim, Düzenleme, Ölçülendirme, Seçim, Yakalama | Tamam | Şerit iki sıra. Dar (yalnız simge) şeritte grup başlığı düğmelerin genişliğine sığmazsa kısa ada (Ölçü, Düzen…) iner, sığmazsa yalnız ipucunda kalır; böylece şerit genişliği yazı tipine bağlı taşmaz. `test_manual_layout` (Windows fontlarıyla ve yedek fontla) |
 | Alt yöntemler aracın açılır menüsünde | Tamam | Düğme seçili yöntemin simgesini gösterir. `test_sketch_drafting`, `test_sketch_trim_ui` |
 | Yalnız etkin adımın seçenekleri | Tamam | Alt satırda yalnız etkin araca ait alanlar görünür (radyüs, mesafe, öteleme, pah 1/2, kopya, orijinali koru, Konturu kapat). `test_sketch_modify_ui` |
 | Komut satırı, canlı X/Y, Ortho/Yakalama durumu | Tamam | Hepsi çizim sırasında görünür. F3/F8/F12 kısayolları çalışır. |
@@ -108,7 +108,7 @@ Geometri türleri: Ç = çizgi, Y = yay, D = daire.
 | Dimensions aligned (`da`), horizontal (`dh`), vertical (`dv`), radius (`dr`), diameter (`dd`) | Ölçü (`DA`, `DH`, `DV`, `DR`, `DD`) | Tamam | Yazı yüksekliği seçilir, ondalık virgül. Ölçüler geometriye bağlı değil, geometri değişince güncellenmez. `test_sketch_annotation` |
 | Point (`po`) | Nokta (`PO`) | Tamam | DXF POINT, `GOKWORKS-NOKTA` katmanında; kesime girmez, Yazı › Sil ile silinir. Nokta stili (PDMODE) yok. `test_sketch_annotation` |
 | Angular dimension (`dg`) | Ölçü › Açı (`DG`) | Tamam | İki çizgi, sonra yay yeri; yayın bulunduğu bölgedeki açı. DXF açısal DIMENSION. `test_sketch_annotation` |
-| Leader (`ld`) | Yazı › Kılavuz (`LD`) | Kısmi | Ok ucu, kırık çizgi, Enter ile bitir; yazı son noktada. DXF LEADER + TEXT, kesime girmez. Sola dönük kılavuzda yazı hizalaması yok. `test_sketch_annotation` |
+| Leader (`ld`) | Yazı › Kılavuz (`LD`) | Tamam | Ok ucu, kırık çizgi, Enter ile bitir; yazı son noktada. Son kol sola dönükse yazı sağa hizalı biter (ekranda ve DXF TEXT'te). DXF LEADER + TEXT, kesime girmez. `test_sketch_annotation` |
 | Hatch (`ha`) | Yazı › Tarama (`HA`) | Tamam | Tıklanan kapalı bölge (delikler boş kalır); açı ve aralık alanı. DXF HATCH (ANSI31), `GOKWORKS-TARAMA` katmanında; Nesting okuyucusu atlar, aktarılan alan değişmez. Yazı › Sil ile silinir. Katı dolgu ve diğer desenler yok. `test_sketch_hatch` |
 
 ## Seçim, yakalama, bilgi

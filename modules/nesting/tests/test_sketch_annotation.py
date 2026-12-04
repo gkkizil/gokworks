@@ -227,3 +227,19 @@ def test_text_angle_field_rotates_the_note_and_dxf_text(window, qtbot, tmp_path)
     save_sketch_dxf(sketch.entities, path, annotations=sketch.annotations)
     [text] = ezdxf.readfile(path).modelspace().query('TEXT')
     assert text.dxf.rotation == 30.
+
+
+def test_left_turning_leader_ends_its_text_at_the_leader(tmp_path):
+    from modules.nesting.sketch import save_sketch_dxf
+    from modules.nesting.sketch_annotation import Leader
+    from modules.nesting.sketch_ui import annotation_paths
+    left = Leader(((60., 30.), (45., 45.), (30., 45.)), 'Pah 2x45')
+    right = Leader(((60., 30.), (75., 45.), (90., 45.)), 'Pah 2x45')
+    _lines, text = annotation_paths([left])
+    box = text.boundingRect()
+    assert box.right() <= 30. and box.right() > 25.                    # text runs left, ends by the leader
+    _lines, text = annotation_paths([right])
+    assert text.boundingRect().left() >= 90.
+    path = save_sketch_dxf(list(PLATE), tmp_path/'sol.dxf', annotations=[left])
+    [entity] = ezdxf.readfile(path).modelspace().query('TEXT')
+    assert entity.dxf.halign == 2 and entity.dxf.align_point[0] < 30.     # right-aligned at the end

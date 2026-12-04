@@ -21,7 +21,7 @@ from .sketch_blocks import LAYERS, insert_block, layer_named, layer_of, make_blo
 from .sketch_polyline import delete_between, delete_node, join, offset_chain, trim_segments
 from .sketch_construction import METHODS, bisector_lines, circle_with_radius, line_construction, orthogonal_line, relative_line, tangent_arc, tangent_between, tangent_from_point,\
      circle_by_arc, construction, coordinate, fillet_pair, tangent_circle_through, position, scalar, tangent_circle
-from .sketch_annotation import GUIDE_LAYER, AngularDimension, Guide, Hatch, Leader, Mark, Note, RadialDimension, angular_dimension, guide_segment, guide_through, hatch_at, layout, leader, linear_dimension, nearest_annotation
+from .sketch_annotation import GUIDE_LAYER, AngularDimension, Guide, Hatch, Leader, Mark, Note, RadialDimension, angular_dimension, guide_segment, guide_through, hatch_at, layout, leader, leader_points_left, linear_dimension, nearest_annotation
 from .sketch_properties import properties, with_properties
 from .sketch_info import entity_distance, entity_length, line_angle, point_distance, polygon_area, total_length
 from .sketch_modify import extend, length, lengthen, reversed_entity, trim, trim_two
@@ -80,7 +80,8 @@ def annotation_paths(annotations):
         transform.translate(anchor[0],-anchor[1])
         transform.rotate(-angle)
         transform.scale(item.height/cap,item.height/cap)
-        transform.translate(-width/2 if centred else 0.,0.)
+        right = isinstance(item,Leader) and leader_points_left(item)     # text ends at a leader turning left
+        transform.translate(-width/2 if centred else -width if right else 0.,0.)
         text.addPath(transform.map(glyphs))
     return lines, text
 
@@ -783,6 +784,7 @@ class SketchPage(QWidget):
         self.ribbon_text_width = toolbar.minimumSize().width()
         for control in self.ribbon_buttons:
             control.setToolButtonStyle(Qt.ToolButtonIconOnly)
+        self.fit_titles(False)
         for box in ribbon.findChildren(QGroupBox):
             box.layout().invalidate()       # hidden widgets do not invalidate their parents' layouts
             box.updateGeometry()
@@ -800,8 +802,12 @@ class SketchPage(QWidget):
         toolbar = QHBoxLayout()
         toolbar.setSpacing(5)
 
-        def section(title):
+        self.ribbon_titles = []
+
+        def section(title,short=None):
             box = QGroupBox(title,self)
+            box.setToolTip(title)
+            self.ribbon_titles.append((box,title,short))    # icon-only ribbon: titles must not widen groups
             grid = QGridLayout(box)
             grid.setContentsMargins(5,6,5,4)
             grid.setSpacing(2)
@@ -809,10 +815,10 @@ class SketchPage(QWidget):
             return grid
 
         drawing = section('Çizim')
-        editing = section('Düzenleme')
-        dimensioning = section('Ölçülendirme')
-        choosing = section('Seçim')
-        snapping = section('Yakalama')
+        editing = section('Düzenleme','Düzen')
+        dimensioning = section('Ölçülendirme','Ölçü')
+        choosing = section('Seçim','Seç')
+        snapping = section('Yakalama','Yakala')
         self.tool_buttons = {}
         self.method_actions = {}
         modes = self.tool_group = QButtonGroup(self)
@@ -1394,6 +1400,18 @@ class SketchPage(QWidget):
         for control in self.ribbon_buttons:
             if control.toolButtonStyle()!=style:
                 control.setToolButtonStyle(style)
+        self.fit_titles(wide)
+
+    def fit_titles(self,wide):
+        """Full group titles beside named buttons; with icons only, the longest title the buttons' width holds."""
+        for box,title,short in self.ribbon_titles:
+            text = title
+            if not wide:
+                room = box.layout().minimumSize().width()-12     # the title's own frame indent
+                text = next((option for option in (title,short) if option
+                             and box.fontMetrics().horizontalAdvance(option)<=room),'')
+            if box.title()!=text:
+                box.setTitle(text)
 
     def showEvent(self,event):
         super().showEvent(event)
