@@ -6,6 +6,7 @@ from copy import deepcopy
 from dataclasses import asdict, replace
 from pathlib import Path
 from sqlite3 import Error as SqliteError
+import time
 
 from PySide6.QtCore import Qt, QTimer, QEvent, QItemSelectionModel, QSignalBlocker, QSize
 from PySide6.QtWidgets import (QWidget, QHBoxLayout, QVBoxLayout, QBoxLayout, QTabBar, QSplitter,
@@ -21,7 +22,7 @@ from modules.nesting.ui_widgets import Editor, Values, NestingCanvas, NestingTab
 from modules.nesting.materials import new_project, SIZES
 from modules.nesting.models import Marking, Material, Sheet, Options, Operations, uid, number, integer
 from modules.nesting.geometry import polygons
-from modules.nesting.accounting import mass, calculate
+from modules.nesting.accounting import mass, calculate, preview_areas
 from modules.nesting.core.orientation import ROTATIONS
 from modules.nesting.rotations import allowed_angles
 from shared.order_quantity import OrderQuantity
@@ -47,6 +48,10 @@ def eyebrow(text):
 def fmt(v, digits=3):
     if v is None: return '—'
     return f'{v:,.{digits}f}'.replace(',', '_').replace('.', ',').replace('_', '.')
+
+
+def format_waste_area(area):
+    return f'{fmt(area,1)} mm²' if area < 10_000 else f'{fmt(area/1_000_000,3)} m²'
 
 
 def grain_angle(value):
@@ -77,6 +82,7 @@ class NestingPage(BasePage):
         # The page's own rules before its widgets exist: set afterwards, Qt restyles them all again.
         apply_design(self,self.context.appearance)
         self.preview_target = None; self._refreshing = False; self._syncing_sheet = False
+        self.search_job = None; self.search_preview = None
         self.imports = []; self.sheet_totals = []; self.totals = None; self.preferred_sheet = None
         self.price_candidate = None
         self.pending_cut = None
@@ -438,8 +444,9 @@ class NestingPage(BasePage):
         # the available pixels for contours; all report commands stay in RAPOR.
         # Without a placement the strip has nothing to report and the drawing
         # keeps its height.
-        for widget in (self.summary,self.cost_summary,self.result_actions): widget.setVisible(not compact)
-        self.results_strip.setVisible(self.result is not None and not compact)
+        self.summary.setVisible(not compact)
+        for widget in (self.cost_summary,self.result_actions): widget.setVisible(self.result is not None and not compact)
+        self.results_strip.setVisible((self.result is not None or self.search_preview is not None) and not compact)
         self.current_note.setVisible(not (compact and self.preview_scroll.height()<365))
 
     def select_result_sheet(self,index,*args):
@@ -621,9 +628,19 @@ class NestingPage(BasePage):
         return self.sheet_tabs.tabData(self.sheet_tabs.currentIndex()) if self.sheet_tabs.currentIndex() >= 0 else None
 
     def clear_sheet_tabs(self):
-        self.sheet_tabs.blockSignals(True)
-        while self.sheet_tabs.count(): self.sheet_tabs.removeTab(self.sheet_tabs.count()-1)
-        self.sheet_tabs.blockSignals(False)
+        with QSignalBlocker(self.sheet_tabs):
+            while self.sheet_tabs.count(): self.sheet_tabs.removeTab(self.sheet_tabs.count()-1)
+
+    def populate_sheet_tabs(self, keys, preferred):
+        with QSignalBlocker(self.sheet_tabs):
+            self.clear_sheet_tabs()
+            for index,key in enumerate(keys,1):
+                sheet = self.project.sheet(key[0])
+                material = self.project.material(sheet.material).name
+                tab = self.sheet_tabs.addTab(f'{index}. plaka')
+                self.sheet_tabs.setTabData(tab,key)
+                self.sheet_tabs.setTabToolTip(tab,f'{sheet.name} · {sheet.width:g} × {sheet.height:g} mm · {material} · t={sheet.thickness:g} mm')
+            if preferred in keys: self.sheet_tabs.setCurrentIndex(keys.index(preferred))
 
     def material_field(self,form,current):
         choices = {f'{m.name} · {m.density:g} kg/m³':m.id for m in self.project.materials}
@@ -642,6 +659,7 @@ class NestingPage(BasePage):
             self.price_candidate = None; self.price_timer.stop()
         had_result = self.result is not None
         self.result = None; self.sheet_totals = []; self.totals = None
+        self.search_job = None; self.search_preview = None
         if hasattr(self,'result_sheet_model'):
             self.result_sheet_model.replace([]); self.result_part_model.replace([])
             self.result_tabs.hide()
@@ -715,7 +733,7 @@ class NestingPage(BasePage):
                 and self.project is self.material_merge_undo[0])
             self.results_action.setEnabled(ready)
         self.stop_button.setVisible(self.busy)
-        self.sheet_tabs.setEnabled(bool(self.sheet_totals) or self.manual.active)
+        self.sheet_tabs.setEnabled(bool(self.sheet_totals) or self.search_preview is not None or self.manual.active)
         self.import_report_button.setVisible(bool(self.imports))
         self.update_part_actions()
 
@@ -727,11 +745,15 @@ class NestingPage(BasePage):
                 else 'Tamamlandı' if self.result else 'Hazır')
         if not busy:
             self.progress_timer.stop(); self.pending_progress = None
+            if self.search_preview is not None:
+                self.invalidate()
+            self.search_job = None
 
     def flush_progress(self):
         value,self.pending_progress = self.pending_progress,None
         if value is not None and self.jobs.owner is self:
-            self.progressChanged.emit(value[0],value[1]); self.set_status(value[2])
+            self.progressChanged.emit(value[0],value[1])
+            if self.jobs.stop is None or not self.jobs.stop.is_set(): self.set_status(value[2])
 
     def fresh_stock_project(self):
         self.stock_load_error=''
@@ -1622,14 +1644,41 @@ class NestingPage(BasePage):
             error += '. Sac ekle ile uygun kalınlıkta sac tanımlayın veya stok adedini artırın.'
             self.set_status(error,True); return self.show_settings(error=error)
         self.invalidate(); self.preferred_sheet = None; snapshot = deepcopy(self.project)
+        job = object()
+        self.search_job = job
         def operation(sink,stop):
             from modules.nesting.solver import nest
-            result = nest(snapshot,stop=stop,progress=lambda percent,text:sink.put(('nest_progress',(percent,100,text))))
+            measure = preview_areas(snapshot)
+            next_preview = 0.
+
+            def preview(plan):
+                nonlocal next_preview
+                now = time.monotonic()
+                if now < next_preview:
+                    return
+                next_preview = now+.35
+                sink.put(('nest_preview',(job,plan,*measure(plan))))
+
+            result = nest(snapshot,stop=stop,on_best=preview,
+                          progress=lambda percent,text:sink.put(('nest_progress',(percent,100,text))))
             totals = calculate(snapshot,result,complete=False)
             sink.put(('nest_result',(result,totals)))
         self.jobs.start(self,operation); self.set_status('Parçalar plakalara yerleştiriliyor…')
 
+    def show_search_preview(self, job, plan, keys, efficiency, waste):
+        if job is not self.search_job or not self.busy or self.result is not None:
+            return
+        self.search_preview = plan
+        if keys != [self.sheet_tabs.tabData(i) for i in range(self.sheet_tabs.count())]:
+            self.populate_sheet_tabs(keys,self.selected_sheet_key())
+        text = (f'{len(plan.placements)}/{len(plan.placements)+len(plan.unplaced)} parça · '
+                f'{len(keys)} levha · Verim %{fmt(efficiency,1)} · Fire {format_waste_area(waste)}')
+        self.summary.setText(text); self.summary.setToolTip(text)
+        self.render_sheet(); self.update_buttons(); self.adjust_result_visibility()
+
     def show_result(self,result,totals=None):
+        preferred = self.preferred_sheet or (self.selected_sheet_key() if self.search_preview is not None else None)
+        self.search_job = None; self.search_preview = None
         self.result = result
         if result is None: return self.invalidate()
         self.preview_target = None
@@ -1642,14 +1691,8 @@ class NestingPage(BasePage):
             requested=part.quantity,material=self.project.material(part.material).name,
             total_weight=0,sheets='Yerleşmedi',status='error')) for part in self.project.parts])
         self.result_tabs.setVisible(self.results_action.isChecked())
-        self.clear_sheet_tabs(); self.sheet_tabs.blockSignals(True)
-        for index,s in enumerate(totals['sheets'],1):
-            tab = self.sheet_tabs.addTab(f'{index}. plaka')
-            self.sheet_tabs.setTabData(tab,(s['id'],s['number']))
-            self.sheet_tabs.setTabToolTip(tab,f"{s['name']} · {s['width']:g} × {s['height']:g} mm · {s['material']} · t={s['thickness']:g} mm")
-        selected = next((i for i in range(self.sheet_tabs.count()) if self.sheet_tabs.tabData(i) == self.preferred_sheet),-1)
-        if selected >= 0: self.sheet_tabs.setCurrentIndex(selected)
-        self.sheet_tabs.blockSignals(False); self.preferred_sheet = None
+        self.populate_sheet_tabs([(s['id'],s['number']) for s in totals['sheets']],preferred)
+        self.preferred_sheet = None
         self.update_result_text()
         self.refresh_sheet_tree(); self.render_sheet(); self.update_buttons(); self.update_technical_status()
         self.adjust_result_visibility()
@@ -1675,20 +1718,23 @@ class NestingPage(BasePage):
             self.set_status(f'{len(result.unplaced)} parça yerleşmedi: '+', '.join(codes)+'. '+reason+' Üretim çıktısı kapalı.',True)
         elif self.manual.active:
             self.set_status(f'Elle yerleşim doğrulandı · {totals["part_count"]} parça · {totals["sheet_count"]} levha')
+        elif result.stopped:
+            self.set_status(f'Arama durduruldu · En iyi doğrulanmış plan · {totals["part_count"]} parça · {totals["sheet_count"]} levha')
         else: self.set_status(f'Yerleşim doğrulandı · {totals["part_count"]} parça · {totals["sheet_count"]} levha · {result.elapsed:.1f} sn')
 
     def update_result_text(self):
         if self.result is None or self.totals is None: return
         totals = self.totals; compact = self.preview_scroll.width() < 560
         unplaced = f" · {len(self.result.unplaced)} parça yerleşmedi" if self.result.unplaced else ''
-        waste = f"Fire {fmt(totals['waste_area']/1_000_000,3)} m² · {fmt(totals['waste_weight'])} kg"
+        area = format_waste_area(totals['waste_area'])
+        waste = f"Fire {area} · {fmt(totals['waste_weight'])} kg"
         full = (f"{totals['sheet_count']} levha · Verim %{fmt(totals['efficiency'],1)} · {waste} · "
                 f"{totals['part_count']} parça{unplaced}")
         self.summary.setToolTip(full+'\n'
             f"Brüt {fmt(totals['gross_weight'])} kg · Net {fmt(totals['net_weight'])} kg · Fire {fmt(totals['waste_weight'])} kg\n"
             f"Brüt {fmt(totals['gross_area']/1_000_000,3)} m² · Net {fmt(totals['net_area']/1_000_000,3)} m²")
         self.summary.setText((f"{totals['sheet_count']} levha · %{fmt(totals['efficiency'],1)} · "
-                              f"Fire {fmt(totals['waste_weight'])} kg · {totals['part_count']} parça{unplaced}") if compact else full)
+                              f"Fire {area} · {totals['part_count']} parça{unplaced}") if compact else full)
         unpriced = any(s['price'] == 0 for s in totals['sheets'])
         prefix = 'Kısmi hesap' if self.result.unplaced else 'Toplam'
         self.cost_summary.setText(f"{prefix} {fmt(totals['total'],2)} TL"
@@ -1705,7 +1751,10 @@ class NestingPage(BasePage):
             self.manual.render()
             return
         target = self.preview_target
-        if target and target[0]=='part' and any(p.id==target[1] for p in self.project.parts):
+        if self.search_preview is not None:
+            self.canvas.render(self.project,self.search_preview,self.selected_sheet_key(),keep_view=True)
+            self.current_note.setText(f'Arama sürüyor · En iyi doğrulanmış plan · {self.sheet_tabs.currentIndex()+1}/{self.sheet_tabs.count()} levha')
+        elif target and target[0]=='part' and any(p.id==target[1] for p in self.project.parts):
             part = self.project.part(target[1]); self.canvas.render_part(self.project,part)
             x0,y0,x1,y1 = part.polygon.bounds
             self.current_note.setText(f'Parça önizlemesi · {part.code} · {x1-x0:g} × {y1-y0:g} mm · Yerleşim sonucu değildir.')
@@ -1927,6 +1976,8 @@ class NestingPage(BasePage):
             elif kind == 'nest_progress':
                 self.pending_progress = value
                 if not self.progress_timer.isActive(): self.progress_timer.start()
+            elif kind == 'nest_preview':
+                self.show_search_preview(*value)
             elif kind == 'nest_file':
                 entry = next((e for e in self.imports if e['id'] == value['id']),None)
                 if entry is not None:

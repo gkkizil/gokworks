@@ -1,4 +1,5 @@
 """Compare verified finite-stock and strip-based plans under one job budget."""
+from copy import deepcopy
 from dataclasses import replace
 from datetime import datetime, timezone
 import time
@@ -73,11 +74,25 @@ class _EarlyNative:
         return self.improve(incumbent) if len(self.completed)!=previous else incumbent
 
 
-def nest(project, *, stop=None, progress=None):
+def nest(project, *, stop=None, progress=None, on_best=None):
+    """Return the best verified plan and optionally publish strictly improving copies."""
     project.validate()
     from . import sparrow, engine, constructive, packing_solver
     started = time.monotonic(); budget = for_project(project,started)
     seed = None; iterations = 0
+    preview, preview_rank = None, None
+
+    def publish(plan):
+        nonlocal preview, preview_rank
+        if not plan.placements:
+            return
+        rank = layout_rank(project,plan)
+        if preview_rank is None or rank<preview_rank:
+            preview, preview_rank = deepcopy(plan), rank
+            on_best(deepcopy(preview))
+
+    preview_callback = {'on_best': publish} if on_best is not None else {}
+    native_callback = {'on_candidate': publish} if on_best is not None else {}
 
     def report(phase, offset, span):
         def update(percent, text):
@@ -124,11 +139,15 @@ def nest(project, *, stop=None, progress=None):
 
             seed = sparrow.nest(project,stop=early if early is not None and floor is not None else stop,
                                 progress=first_plan,
-                                deadline=first_deadline,allow_disconnected=True)
+                                deadline=first_deadline,allow_disconnected=True,**native_callback)
             validate_result(project,seed,complete=False)
             iterations += seed.iterations
+            if preview_rank is not None and preview_rank<layout_rank(project,seed):
+                seed = replace(seed,placements=preview.placements,unplaced=preview.unplaced)
             initial = (fallback if fallback is not None and layout_rank(project,fallback)<layout_rank(project,seed)
                        else seed)
+            if on_best is not None:
+                publish(initial)
             if stop is not None and stop.is_set():
                 final = initial
             else:
@@ -151,6 +170,8 @@ def nest(project, *, stop=None, progress=None):
                     improved = early.improve(incumbent)
                     native_won = native_won or improved is not incumbent
                     incumbent = improved
+                if on_best is not None:
+                    publish(incumbent)
                 if floor is not None:
                     budget.arm_polish(layout_score(project,incumbent),floor,time.monotonic(),project.options.quality)
                     if budget.polish_until is not None and progress:
@@ -163,7 +184,7 @@ def nest(project, *, stop=None, progress=None):
 
                 final = engine.nest(project,stop=stop,initial=incumbent,budget=budget,
                                     native_update=accept_native_update if early is not None else None,
-                                    progress=report('Kontur ve levha iyileştirme',48,51))
+                                    progress=report('Kontur ve levha iyileştirme',48,51),**preview_callback)
                 validate_result(project,final,complete=False)
                 iterations += final.iterations
                 if layout_rank(project,final) > layout_rank(project,incumbent): final = incumbent
@@ -174,6 +195,8 @@ def nest(project, *, stop=None, progress=None):
                     final = candidate
                     native_won = True
                     if progress: progress(99,'Sonlu stok yerleşimi doğrulandı')
+        if preview_rank is not None and preview_rank<layout_rank(project,final):
+            final = replace(final,placements=preview.placements,unplaced=preview.unplaced)
         final.engine = ENGINE
         final.engine_version = (f'{sparrow.VERSION}; GOKWORKS NFP {ENGINE_VERSION}; '
                                 f'Sparrow denemeleri {seed.iterations}')
@@ -185,5 +208,7 @@ def nest(project, *, stop=None, progress=None):
     final.stopped = stop is not None and stop.is_set()
     if final.stopped: final.timed_out = False
     validate_result(project,final,complete=False)
+    if on_best is not None:
+        publish(final)
     if progress: progress(100,f'Kontrol tamamlandı · {len(final.placements)} yerleşti · {len(final.unplaced)} yerleşmedi')
     return final

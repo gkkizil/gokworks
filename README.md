@@ -355,12 +355,14 @@ dosyalara dokunulmaz.
 3. **Sac ve fiyatlar…** bölümünde levha ölçüsünü, malzemesini, stok adedini ve
    fiyatını tanımlayın. Parça ve sacın malzeme–kalınlığı eşleşmelidir.
 4. Kenar payını, parça aralığını, döndürmeyi ve kaliteyi ayarlayıp **Yerleştir**
-   düğmesine basın.
+   düğmesine basın. Arama sürerken en iyi doğrulanmış planı, levha sayısını,
+   verimi ve fire alanını izleyin. **Durdur** son geçerli planı korur.
 5. Plakaları inceleyin; **Dışa aktar** menüsünden DXF, Excel veya PDF alın.
    Projeyi **DOSYA → Kaydet…** ile saklayın.
 
 Ana yerleşim aramasını Sparrow yürütür. GOKWORKS özgün konturlarla sonucu
-doğrular ve iyileştirir. Uygun küçük parçalar deliklerin içine de yerleştirilir.
+doğrular. NFP iyileştirmesi sol-alt temasları ve delik içlerini değerlendirir.
+Kalan süre içinde benzetimli tavlama, parça sırası ve izinli açı adaylarını dener.
 Çerçeveli toplu çizimlerde
 parçalar ve adetler çizimden okunur. Nesting çıktısı doğrudan makine programı
 değildir; CAM hazırlığında kontrol edin.

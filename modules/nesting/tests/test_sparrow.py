@@ -256,6 +256,28 @@ def test_first_snapshot_can_arrive_after_the_soft_slice(monkeypatch):
     assert sparrow._run({'first_snapshot_deadline':started+3},started+.08,None) == []
 
 
+def test_native_snapshot_is_available_while_worker_is_still_running(monkeypatch):
+    original = subprocess.Popen
+    children = []
+    stop = Event()
+
+    def worker(command,**kwargs):
+        code = ('import pathlib,sys,time; '
+                'pathlib.Path(sys.argv[1]).with_name("result.json").write_text('
+                '\'{"ok": true, "placements": []}\', encoding="utf-8"); time.sleep(30)')
+        child = original([sys.executable,'-c',code,command[-1]],**kwargs)
+        children.append(child)
+        return child
+
+    def preview(rows):
+        assert rows == [] and children[0].poll() is None
+        stop.set()
+
+    monkeypatch.setattr(sparrow.subprocess,'Popen',worker)
+    assert sparrow._run({},time.monotonic()+8,stop,on_snapshot=preview) == []
+    assert stop.is_set() and children[0].poll() is not None
+
+
 @pytest.mark.parametrize('bad',[
     [dict(id='unknown',x=1,y=1,angle=0)],
     [dict(id='a',x=float('nan'),y=1,angle=0)],

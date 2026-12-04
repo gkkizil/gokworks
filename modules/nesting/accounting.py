@@ -67,6 +67,20 @@ def _price_groups(project, entries):
     return rows, shares
 
 
+def preview_areas(project):
+    """Measure independently verified plans against one fixed project snapshot."""
+    part_areas = {p.id:p.area for p in project.parts}
+    sheet_areas = {s.id:s.area for s in project.sheets}
+
+    def measure(plan):
+        keys = list(dict.fromkeys((p.sheet_id,p.sheet_number) for p in plan.placements))
+        gross = sum(sheet_areas[key[0]] for key in keys)
+        net = sum(part_areas[p.part_id] for p in plan.placements)
+        return keys,100*net/gross,gross-net
+
+    return measure
+
+
 def calculate(project, result, *, complete=True, stop=None):
     validate_result(project, result, complete=complete, stop=stop)
     groups = defaultdict(list)
