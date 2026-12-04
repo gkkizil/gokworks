@@ -17,6 +17,17 @@ def set_application_identity():
         ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID('GOKWORKS.Desktop')
 
 
+def _dashed(painter, x1, y1, x2, y2):
+    """A removed or added piece of a sketch icon."""
+    painter.save()
+    pen = painter.pen()
+    pen.setStyle(Qt.DashLine)
+    pen.setWidthF(pen.widthF()*.7)
+    painter.setPen(pen)
+    painter.drawLine(QPointF(x1,y1),QPointF(x2,y2))
+    painter.restore()
+
+
 def _draft_method_icon(painter, name):
     tool,_,method = name.partition('_')
 
@@ -72,6 +83,35 @@ def _draft_method_icon(painter, name):
         else:
             painter.drawPolygon([QPointF(5,27),QPointF(31,7),QPointF(43,22),QPointF(17,42)])
             markers((5,27),(31,7),(43,22))
+    elif tool=='trim':
+        if method=='single':
+            painter.drawLine(30,5,30,43)
+            painter.drawLine(6,24,30,24)
+            _dashed(painter,30,24,43,24)
+            markers((14,24))
+        else:
+            painter.drawPolyline([QPointF(8,12),QPointF(32,12),QPointF(32,40)])
+            _dashed(painter,32,12,43,12)
+            _dashed(painter,32,12,32,4)
+            markers((14,12),(32,33))
+    elif tool=='extend':
+        if method=='boundary':
+            painter.drawLine(40,5,40,43)
+            painter.drawLine(6,24,24,24)
+            _dashed(painter,24,24,38,24)
+            markers((20,24))
+        elif method=='amount':
+            painter.drawLine(6,28,26,28)
+            _dashed(painter,26,28,42,28)
+            painter.drawLine(26,14,42,14)
+            for x,dx in ((26,1),(42,-1)):
+                painter.drawPolyline([QPointF(x+5*dx,10),QPointF(x,14),QPointF(x+5*dx,18)])
+        else:
+            painter.drawLine(6,30,42,30)
+            painter.drawLine(6,10,42,10)
+            for x,dx in ((6,1),(42,-1)):
+                painter.drawPolyline([QPointF(x+5*dx,6),QPointF(x,10),QPointF(x+5*dx,14)])
+                painter.drawLine(x,16,x,26)
     else:
         path = QPainterPath(QPointF(9,7))
         path.lineTo(9,23)
@@ -230,6 +270,17 @@ def icon(name, color=ICON_NEUTRAL):
         path.lineTo(41,37)
         painter.drawPath(path)
         painter.drawLine(11,34,20,25)
+    elif name == 'sketch_trim':
+        painter.drawLine(30,5,30,43)
+        painter.drawLine(6,24,30,24)
+        _dashed(painter,30,24,43,24)
+        painter.drawLine(36,30,42,36)
+        painter.drawLine(42,30,36,36)
+    elif name == 'sketch_extend':
+        painter.drawLine(40,5,40,43)
+        painter.drawLine(6,24,22,24)
+        _dashed(painter,22,24,38,24)
+        painter.drawPolyline([QPointF(32,19),QPointF(38,24),QPointF(32,29)])
     elif name.startswith('sketch_method_'):
         _draft_method_icon(painter,name.removeprefix('sketch_method_'))
     elif name == 'sketch_close':

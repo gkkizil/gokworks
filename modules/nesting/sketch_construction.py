@@ -77,6 +77,29 @@ METHODS = {
             'Radyüsü ayarlayın ve ortak köşeyi seçin.',
         )),
     },
+    # LibreCAD 2.2.1 Trim / Trim Two / Lengthen; Extend to a boundary is a GOKWORKS addition.
+    'trim': {
+        'single': Method('Sınıra göre kırp', (
+            'Sınır öğesini seçin.',
+            'Kırpılacak öğenin kalacak tarafını tıklayın. Esc sınırı bırakır.',
+        )),
+        'both': Method('İki öğeyi birbirine kırp', (
+            'Birinci öğenin kalacak tarafını tıklayın.',
+            'İkinci öğenin kalacak tarafını tıklayın.',
+        )),
+    },
+    'extend': {
+        'boundary': Method('Sınıra kadar uzat', (
+            'Sınır öğesini seçin.',
+            'Uzatılacak öğeyi değişecek ucuna yakın tıklayın. Esc sınırı bırakır.',
+        )),
+        'amount': Method('Mesafe kadar uzat / kısalt', (
+            'Mesafeyi yazın (eksi kısaltır) ve öğeyi değişecek ucuna yakın tıklayın.',
+        )),
+        'total': Method('Toplam uzunluğa getir', (
+            'Toplam uzunluğu yazın ve öğeyi değişecek ucuna yakın tıklayın.',
+        )),
+    },
 }
 
 
