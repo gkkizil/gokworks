@@ -17,6 +17,7 @@ from gui_qt.icons import icon
 from gui_qt.theme import COLORS
 from shared.numbers import parse
 from .sketch import Arc, Circle, Curve, Line, distance, distance_to_entity, drawn_part, fillet, save_sketch_dxf
+from .sketch_polyline import delete_between, delete_node, offset_chain, trim_segments
 from .sketch_construction import METHODS, bisector_line, circle_with_radius, line_construction, orthogonal_line, relative_line, tangent_arc, tangent_between, tangent_from_point,\
      circle_by_arc, construction, coordinate, fillet_pair, tangent_circle_through, position, scalar, tangent_circle
 from .sketch_annotation import AngularDimension, Guide, Leader, Mark, Note, RadialDimension, angular_dimension, guide_segment, guide_through, layout, leader, linear_dimension, nearest_annotation
@@ -445,6 +446,12 @@ class SketchPage(QWidget):
         't3':('circle','tangent_three'),'ct3':('circle','tangent_three'),'tan3':('circle','tangent_three'),
         'circletan3':('circle','tangent_three'),'cba':('circle','by_arc'),'circlebyarc':('circle','by_arc'),
         'po':('point','single'),'point':('point','single'),'nokta':('point','single'),
+        'pi':('divide','point'),'plineadd':('divide','point'),
+        'pd':('divide','node_delete'),'plinedel':('divide','node_delete'),
+        'pr':('divide','node_between'),'plinedeltwn':('divide','node_between'),
+        'pt':('divide','segments'),'plinetrm':('divide','segments'),
+        'pe':('offset','chain'),'plinepar':('offset','chain'),
+        'pn':('line','polyline'),'plineapp':('line','polyline'),
         'di':('divide','point'),'div':('divide','point'),'cut':('divide','point'),'böl':('divide','point'),
     }
     SELECTION_COMMANDS = {'er':'delete','del':'delete','erase':'delete','sil':'delete',
@@ -947,7 +954,7 @@ class SketchPage(QWidget):
         if self.measures_length():
             return {'amount'}
         if key=='offset':
-            return {'offset','copies'} if method=='side' else {'copies'}
+            return {'offset','copies'} if method in ('side','chain') else {'copies'}
         if key=='transform':
             return {'stretch':set(),'mirror':{'keep'},'move_rotate':{'angle','copies','keep'},
                     'rotate_two':{'angle','angle2','copies','keep'}}.get(method,{'copies','keep'})
@@ -1421,6 +1428,16 @@ class SketchPage(QWidget):
             return self.info_preview(point)
         if self.circle_picking():
             return self.circle_pick_preview(point)
+        if self.edits_nodes():
+            try:
+                node = self.node_at(point)
+            except ValueError:
+                return (),(),None
+            points = [*self.pending,node]
+            if len(points)<len(METHODS[key][method].steps):
+                return (),(),None
+            result = self.node_edit(points)
+            return result[-1:],(),self.geometry_measure(result[-1:])
         if self.picks_objects():
             hit = self.target_at(point)
             if hit is None:
@@ -1675,6 +1692,13 @@ class SketchPage(QWidget):
                 self.finish_construction(self.entities,annotations=[*self.annotations,Mark(point)])
             elif self.circle_picking():
                 self.accept_circle_pick(point)
+            elif self.edits_nodes():
+                points = [*self.pending,self.node_at(point)]
+                if len(points)==len(METHODS[key][self.method].steps):
+                    self.finish_construction(self.node_edit(points))
+                else:
+                    self.pending = points
+                    self.update_tools()
             elif self.picks_objects():
                 self.accept_target(point)
             elif key=='offset':
@@ -1727,6 +1751,22 @@ class SketchPage(QWidget):
         if not self.relative_locked:
             self.set_relative_zero(point)
         return True
+
+    def edits_nodes(self):
+        return self.active_tool=='divide' and self.method in ('node_delete','node_between')
+
+    def node_at(self,point):
+        """The segment end nearest the click (LibreCAD picks polyline nodes, not free points)."""
+        nodes = [end for entity in self.entities if isinstance(entity,(Line,Arc)) for end in (entity.start,entity.end)]
+        node = min(nodes,key=lambda end:distance(end,point),default=None)
+        if node is None or distance(node,point)>7/self.view.transform().m11():
+            raise ValueError('Bir düğümü (parça ucunu) tıklayın.')
+        return node
+
+    def node_edit(self,points):
+        if self.method=='node_delete':
+            return delete_node(self.entities,points[0])
+        return delete_between(self.entities,*points)
 
     def circle_picking(self):
         return self.active_tool=='circle' and self.method in self.CIRCLE_PICKS
@@ -1888,6 +1928,8 @@ class SketchPage(QWidget):
         return (),guide,detail
 
     def picks_objects(self):
+        if self.edits_nodes():
+            return False
         if self.active_tool=='offset' and self.method=='through' and self.first_target is not None:
             return False
         if self.active_tool=='info':
@@ -1905,8 +1947,8 @@ class SketchPage(QWidget):
         return self.active_tool=='transform' and self.method!='stretch' and not self.modify_ready
 
     def target_count(self):
-        single = (self.measures_length() or self.active_tool=='divide' or self.method=='tangent_point'
-                  or (self.active_tool,self.method)==('offset','side'))
+        single = (self.measures_length() or (self.active_tool=='divide' and self.method!='segments')
+                  or self.method=='tangent_point' or (self.active_tool,self.method) in (('offset','side'),('offset','chain')))
         return 1 if single else 2
 
     def keeps_limit(self):
@@ -1954,6 +1996,8 @@ class SketchPage(QWidget):
         key,method = self.active_tool,self.method
         if key=='extend' and method in ('amount','total'):
             return lengthen(self.entities,hit,point,self.amount.value(),total=method=='total')
+        if key=='divide' and method=='segments':
+            return trim_segments(self.entities,self.first_target[0],hit)
         if key=='divide':
             return divide(self.entities,hit,point)
         if method=='tangent_circles':
@@ -1965,6 +2009,8 @@ class SketchPage(QWidget):
             number = self.copies.value()
             if method=='side':
                 return offset(self.entities,hit,self.offset_distance.value(),point,number=number)[0]
+            if method=='chain':
+                return offset_chain(self.entities,hit,self.offset_distance.value(),point,number=number)[0]
             index = self.first_target[0]
             gap = distance_to_support(self.entities[index],point)
             return offset(self.entities,index,gap,point,number=number)[0]

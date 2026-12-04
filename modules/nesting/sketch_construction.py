@@ -265,6 +265,9 @@ METHODS = {
             'Ötelenecek öğeyi seçin.',
             'Kopyanın geçeceği noktayı belirtin.',
         )),
+        'chain': Method('Konturu ötele (çoklu çizgi)', (
+            'Mesafeyi yazın ve zincirdeki bir parçayı ötelenecek tarafından tıklayın.',
+        )),
     },
     # LibreCAD 2.2.1 dimensions da / dh / dv / dr / dd and text tx / mt. They are not cut.
     'dimension': {
@@ -332,8 +335,20 @@ METHODS = {
         )),
     },
     'divide': {
-        'point': Method('Noktadan böl', (
+        'point': Method('Noktadan böl / düğüm ekle', (
             'Bölünecek çizgi veya yayı bölme noktasından tıklayın.',
+        )),
+        # LibreCAD polyline editing on chains of lines and arcs: pd, pr, pt.
+        'node_delete': Method('Düğüm sil', (
+            'Silinecek düğümü (iki parçanın birleştiği ucu) tıklayın.',
+        )),
+        'node_between': Method('İki düğüm arasını sil', (
+            'İlk düğümü tıklayın.',
+            'İkinci düğümü tıklayın; aradaki parçalar tek doğruya döner.',
+        )),
+        'segments': Method('Parçaları kırp', (
+            'Zincirdeki ilk çizgi parçasını seçin.',
+            'İkinci çizgi parçasını seçin; kesişimde birleşir, aradakiler silinir.',
         )),
     },
 }

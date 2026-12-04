@@ -305,6 +305,29 @@ def _draft_method_icon(painter, name):
         _info_icon(painter,method,markers)
     elif tool=='transform':
         _transform_icon(painter,method,markers)
+    elif tool=='offset' and method=='chain':
+        painter.drawPolyline([QPointF(6,40),QPointF(6,22),QPointF(24,22),QPointF(24,8),QPointF(42,8)])
+        _dashed(painter,14,40,14,30); _dashed(painter,14,30,32,30); _dashed(painter,32,30,32,16)
+        _dashed(painter,32,16,42,16)
+    elif tool=='divide':
+        if method=='node_delete':
+            _dashed(painter,6,36,24,10); _dashed(painter,24,10,42,36)
+            painter.drawLine(6,36,42,36)
+            painter.drawLine(20,6,28,14); painter.drawLine(28,6,20,14)
+            markers((6,36),(42,36))
+        elif method=='node_between':
+            painter.drawPolyline([QPointF(4,36),QPointF(12,36)])
+            _dashed(painter,12,36,20,12); _dashed(painter,20,12,30,30); _dashed(painter,30,30,36,36)
+            painter.drawLine(12,36,36,36); painter.drawLine(36,36,44,36)
+            markers((12,36),(36,36))
+        elif method=='segments':
+            painter.drawLine(6,40,24,8); painter.drawLine(24,8,42,40)
+            _dashed(painter,14,26,34,26)
+            markers((24,8))
+        else:
+            painter.drawLine(6,30,20,30); painter.drawLine(28,30,42,30)
+            markers((24,30))
+            painter.drawLine(24,10,24,22)
     elif tool=='offset':
         painter.drawLine(6,34,42,14)
         _dashed(painter,6,24,30,11)
