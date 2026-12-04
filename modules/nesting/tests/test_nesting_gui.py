@@ -11,7 +11,7 @@ from PySide6.QtWidgets import QFileDialog, QMessageBox
 from shapely.geometry import box
 
 from gui_qt.app import MainWindow,create_application
-from modules.nesting.models import Material, Part
+from modules.nesting.models import Material, Part, Placement, Result
 from modules.nesting.ui_widgets import Editor
 
 
@@ -65,6 +65,32 @@ def test_real_import_nest_invalidate_and_source_preserved(window,qtbot,tmp_path)
     assert page.result is None and not page.excel_button.isEnabled()
     assert not page.cost_summary.toolTip() and not page.cost_summary.accessibleDescription()
     assert 'yeniden' in page.status_text
+
+
+def test_live_nesting_preview_shows_metrics_and_becomes_result_only_after_cancel(window,qtbot,tmp_path,monkeypatch):
+    page = load_parts(window,qtbot,tmp_path)
+
+    def solve(snapshot, *, stop, progress, on_best):
+        part, sheet = snapshot.parts[0], snapshot.sheets[0]
+        rows = [Placement(part.id,i,sheet.id,1,20+80*i,20,0) for i in range(1,part.quantity+1)]
+        plan = Result(snapshot.fingerprint(),rows,[],'Sparrow','fixture',0.,1,'2026-12-04')
+        on_best(plan)
+        assert stop.wait(8)
+        return Result(snapshot.fingerprint(),rows,[],'Sparrow','fixture',1.,1,'2026-12-04',stopped=True)
+
+    monkeypatch.setattr('modules.nesting.solver.nest',solve)
+    page.start_nest()
+    qtbot.waitUntil(lambda:page.search_preview is not None,timeout=5000)
+    assert page.result is None and not page.export_button.isEnabled()
+    assert page.sheet_tabs.isEnabled() and page.canvas.mode == 'layout'
+    assert page.stop_button.isVisible() and page.stop_button.isEnabled()
+    assert 'En iyi doğrulanmış plan' in page.current_note.text()
+    assert '3/3 parça' in page.summary.text() and 'Verim' in page.summary.text() and 'Fire' in page.summary.text()
+    page.stop_button.click()
+    qtbot.waitUntil(lambda:not window.jobs.busy,timeout=5000)
+    assert page.result.stopped and page.search_preview is None and page.export_button.isEnabled()
+    assert not page.stop_button.isVisible()
+    assert 'Arama durduruldu' in page.status_text
 
 
 @pytest.mark.parametrize('answer', [QMessageBox.Yes, QMessageBox.No])

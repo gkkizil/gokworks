@@ -8,6 +8,7 @@ Holes remain in the source/output geometry; their space is conservatively reserv
 from collections import Counter
 from dataclasses import replace
 from datetime import datetime, timezone
+from functools import partial
 from importlib import metadata
 import json
 import math
@@ -40,12 +41,18 @@ def _available():
         raise ValueError(f'Sparrow bağlantısı spyrrow 0.10.0 gerektiriyor; kurulu sürüm: {version}.')
 
 
-def _run(request, deadline, stop):
+def _run(request, deadline, stop, *, on_snapshot=None):
     """Kill/reap only our child on cancel/timeout; retain its last feasible snapshot."""
     with workspace() as directory:
         path = Path(directory)/'request.json'
         output = path.with_name('result.json')
         first_snapshot_deadline = request.get('first_snapshot_deadline', deadline)
+
+        def read():
+            if output.stat().st_size > 10*1024*1024:
+                raise ValueError('Sparrow sonucu boyut sınırını aştı.')
+            return output.read_text(encoding='utf-8')
+
         path.write_text(json.dumps(request, allow_nan=False), encoding='utf-8')
         command = [sys.executable]
         if not getattr(sys, 'frozen', False):
@@ -55,6 +62,8 @@ def _run(request, deadline, stop):
         child = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                  stderr=subprocess.DEVNULL, creationflags=flags)
         interrupted = False
+        next_snapshot = 0.
+        last_snapshot = None
         try:
             while child.poll() is None:
                 now = time.monotonic()
@@ -63,16 +72,24 @@ def _run(request, deadline, stop):
                     interrupted = True
                     child.kill()
                     break
+                if on_snapshot and now >= next_snapshot:
+                    next_snapshot = now+.35
+                    try:
+                        stamp = output.stat().st_mtime_ns
+                        response = json.loads(filesystem_call(read)) if stamp!=last_snapshot else None
+                    except (OSError, ValueError):
+                        response = None  # The writer can replace the file while we read it.
+                    if isinstance(response,dict) and response.get('ok') is True:
+                        rows = response.get('placements')
+                        if isinstance(rows,list):
+                            last_snapshot = stamp
+                            on_snapshot(rows)
                 try: child.wait(timeout=.05)
                 except subprocess.TimeoutExpired: pass
         finally:
             if child.poll() is None: child.kill()
             child.wait()
         try:
-            def read():
-                if output.stat().st_size > 10*1024*1024:
-                    raise ValueError('Sparrow sonucu boyut sınırını aştı.')
-                return output.read_text(encoding='utf-8')
             response = json.loads(filesystem_call(read))
             if response['ok'] is not True:
                 raise ValueError('Sparrow: '+str(response.get('error','Hesaplama başarısız.')))
@@ -169,7 +186,7 @@ def _poses(rows, specs, scale, pad, base_clearance, sheet, sheet_number, counts,
     return accepted
 
 
-def nest(project, *, stop=None, progress=None, deadline=None, allow_disconnected=False):
+def nest(project, *, stop=None, progress=None, deadline=None, allow_disconnected=False, on_candidate=None):
     project.validate()
     rectangular_stock = sorted((s for s in project.sheets if s.geometry is None and s.stock>0),
                                key=lambda s:s.area)
@@ -270,6 +287,23 @@ def nest(project, *, stop=None, progress=None, deadline=None, allow_disconnected
         return Result(digest,placements[:],[p.id for p in project.parts for _ in range(p.quantity-counts[p.id])],
                       'Sparrow',VERSION,time.monotonic()-started,iterations,datetime.now(timezone.utc).isoformat(),
                       stopped=stop is not None and stop.is_set(),timed_out=time.monotonic()>=deadline)
+
+    def checked_plan(candidate):
+        trial = result()
+        trial.placements.extend(candidate)
+        trial_counts = Counter(p.part_id for p in trial.placements)
+        trial.unplaced = [p.id for p in project.parts for _ in range(p.quantity-trial_counts[p.id])]
+        validate_result(project,trial,complete=False)
+        return trial
+
+    def preview_snapshot(rows, project_poses):
+        try:
+            candidate = project_poses(rows)
+            plan = checked_plan(candidate) if candidate else None
+        except ValueError:
+            return
+        if plan is not None:
+            on_candidate(plan)
 
     while sum(counts.values()) < total:
         if ended(): break
@@ -381,21 +415,25 @@ def nest(project, *, stop=None, progress=None, deadline=None, allow_disconnected
                     # Starting another process costs more than allowing the
                     # existing worker to publish its first feasible snapshot.
                     request['first_snapshot_deadline'] = deadline
-                rows = _run(request,attempt_deadline,stop)
+                project_poses = partial(_poses,specs=attempt_specs,scale=scale,pad=pad,base_clearance=clearance,
+                                        sheet=sheet,sheet_number=stock[sheet.id]+1,counts=counts,axis=axis,
+                                        copies=reusable_copies)
+                if on_candidate:
+                    rows = _run(request,attempt_deadline,stop,on_snapshot=partial(preview_snapshot,project_poses=project_poses))
+                else:
+                    rows = _run(request,attempt_deadline,stop)
                 iterations += 1
                 if rows is None: continue
                 received_snapshot = True
-                candidate = _poses(rows,attempt_specs,scale,pad,clearance,sheet,stock[sheet.id]+1,counts,axis,
-                                   copies=reusable_copies)
+                candidate = project_poses(rows)
                 if not candidate: continue
                 # Both strip orientations are measured in the original mm
                 # coordinate system and independently checked before selection.
-                trial = result(); trial.placements += candidate
-                trial_counts = Counter(p.part_id for p in trial.placements)
-                trial.unplaced = [p.id for p in project.parts for _ in range(p.quantity-trial_counts[p.id])]
-                try: validate_result(project,trial,complete=False)
+                try: trial = checked_plan(candidate)
                 except ValueError as failure:
                     raise ValueError(f'Sparrow sonucu geometrik doğrulamayı geçemedi: {failure}') from failure
+                if on_candidate:
+                    on_candidate(trial)
                 active_sheet = sheet
                 high_counts = priority_counts((row.part_id for row in candidate), priorities) if priorities else ()
                 used = {}

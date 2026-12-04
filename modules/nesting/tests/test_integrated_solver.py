@@ -2,6 +2,7 @@
 from copy import deepcopy
 from contextlib import contextmanager
 from dataclasses import asdict, replace
+from random import Random
 from threading import Event
 import time
 
@@ -10,7 +11,8 @@ from shapely.geometry import box, MultiPolygon, Polygon
 
 from modules.nesting import constructive, engine, packing_solver, sparrow, solver
 from modules.nesting import ENGINE_VERSION
-from modules.nesting.layout_score import layout_score
+from modules.nesting.core import annealing
+from modules.nesting.layout_score import layout_rank, layout_score
 from modules.nesting.models import Part, Placement, Result
 from modules.nesting.search_budget import SearchBudget
 from modules.nesting.storage import save_project, load_project
@@ -41,6 +43,72 @@ def test_real_sparrow_seed_is_improved_in_place_using_holes_and_plate_evacuation
     assert (host_before.part_id,host_before.instance)==(host_after.part_id,host_after.instance)
     assert layout_score(p,result)<layout_score(p,seed)
     assert asdict(p)==source and asdict(seed)==before
+
+
+def test_published_plans_are_verified_and_improve_until_final_result():
+    p = project()
+    previews = []
+
+    def observe(plan):
+        assert validate_result(p,plan,complete=False)
+        score = layout_rank(p,plan)
+        assert not previews or score < previews[-1]
+        previews.append(score)
+
+    result = solver.nest(p,on_best=observe)
+    assert previews and previews[-1] == layout_rank(p,result)
+    assert validate_result(p,result) and previews[-1][2] == 1
+
+
+def test_cancellation_preserves_an_earlier_native_snapshot(monkeypatch):
+    p = project()
+    p.parts = p.parts[:1]
+    part, sheet = p.parts[0], p.sheets[0]
+    plan = Result(p.fingerprint(),[Placement(part.id,1,sheet.id,1,5,5,0)],[],
+                  'Sparrow','fixture',0.,1,'2026-12-04')
+    stop = Event()
+
+    @contextmanager
+    def no_finite(*args):
+        yield None
+
+    def strip(*args,**kw):
+        kw['on_candidate'](plan)
+        stop.set()
+        return replace(plan,placements=[],unplaced=[part.id],stopped=True)
+
+    monkeypatch.setattr(sparrow,'nest',strip)
+    monkeypatch.setattr(packing_solver,'search',no_finite)
+    previews = []
+    result = solver.nest(p,stop=stop,on_best=previews.append)
+    assert len(previews)==1 and not previews[0].stopped
+    assert result.stopped and validate_result(p,result)
+    assert result.placements == previews[0].placements
+
+
+def test_annealing_is_run_inside_the_existing_search_budget(monkeypatch):
+    p = project()
+    p.options.rotation = False
+    visits = []
+    propose = annealing.neighbour
+
+    def neighbour(*args):
+        visits.append(True)
+        return propose(*args)
+
+    monkeypatch.setattr(annealing,'neighbour',neighbour)
+    start = time.monotonic()
+    budget = SearchBudget(start,start+8,start+8,4)
+    result = engine.nest(p,budget=budget)
+    assert len(visits)==2 and result.iterations==4 and validate_result(p,result)
+
+
+def test_annealing_cools_uphill_moves_but_rejects_extra_plates():
+    current = ((),0,1,100.,80.)
+    uphill = ((),0,1,100.,81.)
+    assert annealing.accept(current,uphill,0,Random(0))
+    assert not annealing.accept(current,uphill,20,Random(0))
+    assert not annealing.accept(current,((),0,2,100.,80.),0,Random(0))
 
 
 def test_partial_seed_is_completed_without_opening_another_sheet():

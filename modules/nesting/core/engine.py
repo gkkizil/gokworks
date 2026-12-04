@@ -23,6 +23,7 @@ from modules.nesting.validation import validate_result
 from modules.nesting.search_budget import for_project, meaningful_improvement, uniform_stock_floor
 from modules.nesting.layout_score import layout_rank, plate_strip_area
 from modules.nesting.rotations import search_angles
+from modules.nesting.core import annealing
 from modules.nesting.core.orientation import orient_geometry
 from modules.nesting.stock_refinement import refine_stock
 
@@ -96,7 +97,7 @@ class IncumbentUpdated(Exception):
     """Restart refinement with a better verified layout."""
 
 
-def nest(project, *, stop=None, progress=None, initial=None, budget=None, native_update=None):
+def nest(project, *, stop=None, progress=None, initial=None, budget=None, native_update=None, on_best=None):
     project.validate()
     started = time.monotonic(); budget = budget if budget is not None else for_project(project,started)
     o = project.options; rng = random.Random(o.seed)
@@ -132,8 +133,7 @@ def nest(project, *, stop=None, progress=None, initial=None, budget=None, native
                 if rank<best[0]:
                     validate_result(project,proposal,complete=False)
                     restart = rank[:4]<best[0][:4]
-                    best = (rank,proposal)
-                    budget.note_polish_score(rank[1:],time.monotonic())
+                    save_best(rank,proposal)
                     if restart:
                         updated_seed = proposal
                         raise IncumbentUpdated()
@@ -145,6 +145,13 @@ def nest(project, *, stop=None, progress=None, initial=None, budget=None, native
         return rotated_cache[key]
 
     def bounds(part_id, angle, mirrored=False): return geometry(parts[part_id],angle,mirrored).bounds
+
+    def save_best(rank, plan):
+        nonlocal best
+        best = (rank,plan)
+        budget.note_polish_score(rank[1:],time.monotonic())
+        if on_best and plan.placements:
+            on_best(plan)
 
     if initial is not None:
         validate_result(project,initial,complete=False)
@@ -173,14 +180,25 @@ def nest(project, *, stop=None, progress=None, initial=None, budget=None, native
                           if distance else obstacle)
         return cache[key]
 
-    def candidate(part, sheet, previous, *, detailed, angle_limit=None, detail_slice=None,
-                  gaps=False, guard=checkpoint):
-        guard()
+    def orientations(part, sheet):
         angle_key = (part.id, sheet.grain_angle)
         if angle_key not in part_angles:
             part_angles[angle_key] = {mirrored: search_angles(part, o, sheet, mirrored=mirrored)
                                       for mirrored in ((False, True) if part.allow_mirror else (False,))}
-        angles = part_angles[angle_key]
+        return part_angles[angle_key]
+
+    def neighbour_angles(part):
+        stock = [sheet for sheet in project.sheets if sheet.stock and sheet.material == part.material
+                 and abs(sheet.thickness-part.thickness) <= 1e-7]
+        if not stock:
+            return []
+        angles = list(dict.fromkeys(a for values in orientations(part,rng.choice(stock)).values() for a in values))
+        return angles if len(angles)>1 else []
+
+    def candidate(part, sheet, previous, *, detailed, angle_limit=None, detail_slice=None,
+                  gaps=False, guard=checkpoint, preferred_angle=None):
+        guard()
+        angles = orientations(part,sheet)
         outline = remnants.get(sheet.id)
         margin = o.margin+part.geometry_error+o.kerf/2+sheet.geometry_error
         anchors = ()
@@ -223,6 +241,9 @@ def nest(project, *, stop=None, progress=None, initial=None, budget=None, native
                 raise RefinementYield()
         coarse = [(a, mirror) for mirror, values in angles.items()
                   for a in (_baseline_angles(values,angle_limit or 16) if not detailed or angle_limit else values)]
+        if preferred_angle is not None:
+            coarse.extend((preferred_angle,mirror) for mirror,values in angles.items()
+                          if preferred_angle in values and (preferred_angle,mirror) not in coarse)
         phases = [(False,coarse,False)]
         if detailed and (previous or outline is not None): phases.append((True,coarse,False))
         remaining_angles = [(a, mirror) for mirror, values in angles.items() for a in values if (a, mirror) not in coarse]
@@ -330,10 +351,9 @@ def nest(project, *, stop=None, progress=None, initial=None, budget=None, native
                     return (min(sheet.height*right_extent,sheet.width*top_extent),
                             (right_extent-min(used_left,x+x0))*(top_extent-min(used_bottom,y+y0)),
                             top_extent,right_extent)
-                # Outer strip size is identical for most origins inside a hole.
-                # Resolve these ties at the bottom-left contact so the first
-                # copy doesn't occupy the middle and strand the next copies.
-                key = (lambda xy:(compact_key(xy),xy[1],xy[0])) if usable_holes else compact_key
+                # Resolve equal strips by bottom-left contact in contour
+                # refinement and inside holes, leaving room for the next copy.
+                key = (lambda xy:(compact_key(xy),xy[1],xy[0])) if detailed or usable_holes else compact_key
                 ordered = sorted(points,key=key)
                 for want_hole in ((True,False) if usable_holes else (False,)):
                     found = False
@@ -356,7 +376,8 @@ def nest(project, *, stop=None, progress=None, initial=None, budget=None, native
                                and _violates_clearance(shape,translated,distance)
                                for _,shape,distance,old_bounds,_ in nearby):
                             continue
-                        score = (0 if inside else 1,*compact_key((x,y)),mirrored,angle)
+                        score = (0 if inside else 1, preferred_angle is not None and angle!=preferred_angle,
+                                 *compact_key((x,y)),mirrored,angle)
                         if winner is None or score<winner[0]:
                             winner = (score,x,y,angle,mirrored)
                         found = True
@@ -368,14 +389,12 @@ def nest(project, *, stop=None, progress=None, initial=None, budget=None, native
         return winner
 
     def remember(plates, pending):
-        nonlocal best
         draft = Result(digest,[p for _,_,rows in plates for p in rows],[p.id for p,_ in pending],
                        ENGINE,ENGINE_VERSION,0.,0,datetime.now(timezone.utc).isoformat())
         score = layout_rank(project,draft,bounds)
         if best is None or score<best[0]:
             validate_result(project,draft,complete=False)
-            best = (score,deepcopy(draft))
-            budget.note_polish_score(score[1:],time.monotonic())
+            save_best(score,deepcopy(draft))
             if progress:
                 progress(budget.percent(time.monotonic()),
                          f'Stok iyileştirildi · {len(plates)} plaka · {len(draft.placements)} parça')
@@ -449,8 +468,14 @@ def nest(project, *, stop=None, progress=None, initial=None, budget=None, native
             return normalized,counts
         return refine_stock(project,sheets,place,bounds,checkpoint,lambda plates: remember(plates,pending))
 
+    anneal_order, anneal_angles, anneal_rank = base_order, {}, None
+    order, angle_preferences = list(base_order), {}
+    retry_refinement = False
     for trial in range(budget.max_attempts):
         trial_started = time.monotonic()
+        # Give a deferred contour pass one retry at the expanded detail slice
+        # before a new neighbour switches the order or angles around it.
+        retry_refinement = bool(deferred) and not retry_refinement and trial>1
         fixed_cache.clear();deferred.clear()
         # Finish useful complete plans at coarse orientations before spending
         # the entire budget on hundreds of angles for one difficult contour.
@@ -460,16 +485,10 @@ def nest(project, *, stop=None, progress=None, initial=None, budget=None, native
         placements = []; remaining = []; sheets = []; counts = Counter()
         # Perforated/thin frames must precede small solid inserts: net material
         # area alone can otherwise put the intended insert on the sheet first.
-        order = list(base_order)
         if trial == 1:
             order.sort(key=lambda item:extents[item[0].id],reverse=True)
-        elif trial > 1:
-            # Elite-informed random order perturbation; reproducible seed.
-            if trial % 3:
-                for _ in range(max(1, len(order)//5)):
-                    a, b = rng.randrange(len(order)), rng.randrange(len(order)); order[a], order[b] = order[b], order[a]
-            else:
-                rng.shuffle(order)
+        elif trial > 1 and anneal_rank is not None and not retry_refinement:
+            order, angle_preferences = annealing.neighbour(anneal_order,anneal_angles,rng,neighbour_angles)
         order.sort(key=lambda item:item[0].priority,reverse=True)
         interrupted = False
         try:
@@ -494,7 +513,8 @@ def nest(project, *, stop=None, progress=None, initial=None, budget=None, native
                     choices.sort(key=lambda s:s.area, reverse=trial % 3 == 0)
                 opening = None
                 for sheet in choices:
-                    point = candidate(part, sheet, [], detailed=trial>0,angle_limit=angle_limit,detail_slice=detail_slice)
+                    point = candidate(part, sheet, [], detailed=trial>0,angle_limit=angle_limit,detail_slice=detail_slice,
+                                      preferred_angle=angle_preferences.get((part.id,instance)))
                     if point:
                         opening = (sheet, point); break
                 if opening is None:
@@ -516,7 +536,8 @@ def nest(project, *, stop=None, progress=None, initial=None, budget=None, native
                     if (part.id in blocked or sheet.material != part.material
                             or abs(sheet.thickness-part.thickness) > 1e-7):
                         index += 1; continue
-                    point = candidate(part, sheet, previous, detailed=trial>0,angle_limit=angle_limit,detail_slice=detail_slice)
+                    point = candidate(part, sheet, previous, detailed=trial>0,angle_limit=angle_limit,detail_slice=detail_slice,
+                                      preferred_angle=angle_preferences.get((part.id,instance)))
                     if point:
                         _, x, y, angle, mirrored = point
                         p = Placement(part.id, instance, sheet.id, number, x, y, angle, mirrored)
@@ -554,10 +575,11 @@ def nest(project, *, stop=None, progress=None, initial=None, budget=None, native
         improved = (best is None or score[0] < best[0][0]
                     or (score[0] == best[0][0] and meaningful_improvement(score[1:],best[0][1:])))
         if best is None or score < best[0]:
-            best = (score, result)
-            budget.note_polish_score(score[1:],time.monotonic())
+            save_best(score,result)
         if interrupted:
             break
+        if trial==1 or (trial>1 and (anneal_rank is None or annealing.accept(anneal_rank,score,trial-2,rng))):
+            anneal_order, anneal_angles, anneal_rank = order, angle_preferences, score
         if (initial is None and trial>0 and stock_floor is not None and best[0][1]==0
                 and best[0][2]==stock_floor[0] and abs(best[0][3]-stock_floor[1])<1e-6):
             break  # No fewer/smaller stocks can improve material waste in this case.
