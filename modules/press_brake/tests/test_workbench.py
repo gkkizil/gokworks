@@ -1,6 +1,7 @@
 import threading
 import pytest
 from PySide6.QtCore import QCoreApplication, QEvent
+from PySide6.QtPdf import QPdfDocument
 from gui_qt.app import MainWindow, create_application
 from gui_qt.workspace import WORKSPACES
 
@@ -78,6 +79,16 @@ def test_normal_entry_real_worker_playback_pdf_and_stale_result_invalidation(win
     p.flat_button.click(); assert p.viewer.mesh is p.flat_mesh
     path = tmp_path/'operator.pdf'; p.export_pdf(path); finish(window, qtbot)
     assert path.read_bytes().startswith(b'%PDF') and path.stat().st_size > 10000
+    document = QPdfDocument()
+    try:
+        assert document.load(str(path)) == QPdfDocument.Error.None_
+        assert document.pageCount() == 1
+        text = ''.join(document.getAllText(0).text().split())
+        for phrase in ('Hedef iç açı', '120°', 'Takım kurulumu', 'DEMO-NARROW', 'Kanal V24',
+                       'İzometrik görünüş', 'Uçtan görünüş', 'Kontrol kapsamı dışında'):
+            assert phrase.replace(' ', '') in text, phrase
+    finally:
+        document.close()
     p.punch.setCurrentIndex(p.punch.findData('demo-wide')); finish(window, qtbot)
     assert p.result is None and not p.pdf_button.isEnabled()
     p.calculate(); finish(window, qtbot, 150000)
@@ -104,6 +115,33 @@ def test_worker_cancellation_does_not_publish_completed_result(window, qtbot):
     assert p.start(operation); qtbot.waitUntil(started.is_set)
     window.jobs.cancel(); finish(window, qtbot)
     assert p.result is None and 'durduruldu' in p.status_text
+
+
+def test_pdf_keeps_step_context_and_checks_on_continuation_pages(qapp, tmp_path):
+    from modules.press_brake.demo import load_demo
+    from modules.press_brake.report import export_pdf
+    from modules.press_brake.service import Result, StepResult
+
+    plan = load_demo('U')
+    long_note = ' '.join(f'Kontrol kaydı {i:03} doğrulama bilgisi.' for i in range(150))
+    checked = Result(plan.revision, (), (
+        StepResult(0, 'unknown', None, 7, (long_note + ' Birinci adım son notu.',), (), 2),
+        StepResult(1, 'clear', None, 8, ('İkinci adım kontrol notu.',), (), 2),
+    ), None, None)
+    path = tmp_path/'long.pdf'
+    export_pdf(plan, checked, path)
+    document = QPdfDocument()
+    try:
+        assert document.load(str(path)) == QPdfDocument.Error.None_
+        pages = [''.join(document.getAllText(i).text().split()) for i in range(document.pageCount())]
+        assert len(pages) >= 3
+        assert 'Adım1/2' in pages[0] and 'Adım2/2' in pages[-1]
+        assert all('Adım1/2' in page and 'Devam' in page for page in pages[1:-1])
+        assert 'Kontrolkaydı149' in ''.join(pages[:-1])
+        assert 'Birinciadımsonnotu.' in pages[-2]
+        assert 'İkinciadımkontrolnotu.' in pages[-1]
+    finally:
+        document.close()
 
 
 def test_live_com_is_not_required_to_open_workbench(window):
