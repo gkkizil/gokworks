@@ -146,6 +146,23 @@ METHODS = {
             'Yayın başlangıç yönünü tıklayın.',
             'Yayın bitiş yönünü tıklayın (saat yönünün tersine).',
         )),
+        'ellipse_foci': Method('Elips (iki odak ve nokta)', (
+            'Birinci odağı belirtin.',
+            'İkinci odağı belirtin.',
+            'Elipsin üzerinden geçeceği noktayı belirtin.',
+        )),
+        'ellipse_center3': Method('Elips (merkez ve 3 nokta)', (
+            'Elipsin merkezini belirtin.',
+            'Elips üzerinde ilk noktayı belirtin.',
+            'Elips üzerinde ikinci noktayı belirtin.',
+            'Elips üzerinde üçüncü noktayı belirtin.',
+        )),
+        'ellipse_points4': Method('Elips (4 nokta, eksenler X/Y)', (
+            'Elips üzerinde ilk noktayı belirtin.',
+            'İkinci noktayı belirtin.',
+            'Üçüncü noktayı belirtin.',
+            'Dördüncü noktayı belirtin.',
+        )),
         'ellipse_box': Method('Kutuya oturan elips', (
             'Kutunun ilk köşesini belirtin.',
             'Karşı köşeyi tıklayın veya @en,boy girin.',
@@ -589,8 +606,59 @@ def polygon(method, points, sides):
     return [Line(a, b) for a, b in zip(corners, corners[1:])]
 
 
+def _solve(matrix, values):
+    """Gaussian elimination with partial pivoting; ValueError for a singular system."""
+    size = len(values)
+    rows = [list(row)+[value] for row, value in zip(matrix, values)]
+    for column in range(size):
+        pivot = max(range(column, size), key=lambda r: abs(rows[r][column]))
+        if abs(rows[pivot][column]) <= 1e-12:
+            raise ValueError('Bu noktalardan geçen bir elips yok; noktaları değiştirin.')
+        rows[column], rows[pivot] = rows[pivot], rows[column]
+        for r in range(size):
+            if r != column:
+                factor = rows[r][column]/rows[column][column]
+                rows[r] = [a-factor*b for a, b in zip(rows[r], rows[column])]
+    return [rows[r][size]/rows[r][r] for r in range(size)]
+
+
+def _ellipse_from_conic(center, a, b, c):
+    """Ellipse a·x² + b·xy + c·y² = 1 around ``center`` (LibreCAD e3 / e4)."""
+    turn = atan2(b, a-c)/2
+    first = a*cos(turn)**2+b*sin(turn)*cos(turn)+c*sin(turn)**2
+    second = a*sin(turn)**2-b*sin(turn)*cos(turn)+c*cos(turn)**2
+    if not (first > 1e-15 and second > 1e-15):
+        raise ValueError('Bu noktalardan geçen bir elips yok; noktaları değiştirin.')
+    major, minor = 1/sqrt(first), 1/sqrt(second)
+    x, y = center
+    return ellipse(center, (x+major*cos(turn), y+major*sin(turn)), (x-minor*sin(turn), y+minor*cos(turn)))
+
+
 def curve_construction(method, points):
     """Ellipse or spline from the clicked points (see METHODS['curve'])."""
+    if method=='ellipse_foci':
+        first, second, through = points
+        gap = distance(first, second)/2
+        reach = (distance(through, first)+distance(through, second))/2
+        if gap <= EPS or reach-gap <= EPS:
+            raise ValueError('Odaklar farklı olmalı ve nokta odakların arasındaki doğrunun dışında kalmalı.')
+        center = (first[0]+second[0])/2, (first[1]+second[1])/2
+        ux, uy = (second[0]-first[0])/(2*gap), (second[1]-first[1])/(2*gap)
+        minor = sqrt(reach*reach-gap*gap)
+        return ellipse(center, (center[0]+reach*ux, center[1]+reach*uy), (center[0]-minor*uy, center[1]+minor*ux))
+    if method=='ellipse_center3':
+        center, *on = points
+        rows = [((p[0]-center[0])**2, (p[0]-center[0])*(p[1]-center[1]), (p[1]-center[1])**2) for p in on]
+        return _ellipse_from_conic(center, *_solve(rows, [1., 1., 1.]))
+    if method=='ellipse_points4':
+        a, c, d, e = _solve([(x*x, y*y, x, y) for x, y in points], [1.]*4)
+        if not (a > 1e-15 and c > 1e-15):
+            raise ValueError('Bu noktalardan geçen, eksenleri X/Y olan bir elips yok.')
+        center = -d/(2*a), -e/(2*c)
+        level = 1+a*center[0]**2+c*center[1]**2
+        if level <= 1e-12:
+            raise ValueError('Bu noktalardan geçen, eksenleri X/Y olan bir elips yok.')
+        return _ellipse_from_conic(center, a/level, 0., c/level)
     if method.startswith('spline'):
         return spline_through(points, control=method=='spline_control')
     if method=='ellipse_box':

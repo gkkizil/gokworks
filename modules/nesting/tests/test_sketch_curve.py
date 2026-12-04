@@ -247,3 +247,28 @@ def test_scale_with_separate_factors_from_the_command_line(window, qtbot):
     assert line == Line((-20, -10), (20, -10))
     sketch.undo()
     assert sketch.entities[0] == Circle((0, 0), 10)
+
+
+def test_ellipse_from_foci_center_and_three_points_and_four_points():
+    from modules.nesting.sketch_construction import curve_construction
+    foci = curve_construction('ellipse_foci', [(-30, 0), (30, 0), (0, 40)])
+    assert foci.definition == (approx((0, 0)), approx((50, 0)), approx((0, 40)))
+    turned = rotated(ellipse((5, 5), (45, 5), (5, 25)), (5, 5), 30)
+    on = [turned.points[k] for k in (3, 30, 61)]
+    three = curve_construction('ellipse_center3', [(5, 5), *on])
+    for point in turned.points[::12]:
+        assert distance(nearest_on_entity(three, point), point) < .02
+    axis = ellipse((10, -5), (40, -5), (10, 15))
+    four = curve_construction('ellipse_points4', [axis.points[k] for k in (5, 30, 50, 80)])
+    center, major, minor = four.definition
+    assert center == approx((10, -5)) and distance(center, major) == approx(30) and distance(center, minor) == approx(20)
+    assert major[1] == approx(-5)                                   # axes parallel to X / Y
+    with pytest.raises(ValueError, match='elips yok'):
+        curve_construction('ellipse_center3', [(0, 0), (10, 0), (-10, 0), (0, 0.000001)])
+
+
+def test_ellipse_foci_from_the_command_line(window, qtbot):
+    sketch = start(qtbot, window, frame())
+    for text in ('ef', '-30,0', '30,0', '0,40'):
+        send_command(qtbot, sketch, text)
+    assert drawn_curves(sketch)[0].definition[1] == approx((50, 0))

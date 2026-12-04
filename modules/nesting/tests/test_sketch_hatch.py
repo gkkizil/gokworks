@@ -21,10 +21,10 @@ def test_hatch_fills_the_clicked_region_and_skips_the_holes():
     assert len(item.loops) == 3                               # outline and two holes
     segments = hatch_segments(item)
     assert segments
-    for start, end in segments:
-        middle = ((start[0]+end[0])/2, (start[1]+end[1])/2)
-        assert distance(middle, (30, 30)) >= 10-1e-6 or distance(start, end) < 1e-6
-        assert abs((end[1]-start[1])-(end[0]-start[0])) < 1e-6   # 45° lines
+    for first, last in segments:
+        middle = ((first[0]+last[0])/2, (first[1]+last[1])/2)
+        assert distance(middle, (30, 30)) >= 10-1e-6 or distance(first, last) < 1e-6
+        assert abs((last[1]-first[1])-(last[0]-first[0])) < 1e-6   # 45° lines
     inside = hatch_at(plate(), (30, 30), 0., 2.)
     assert len(inside.loops) == 1 and all(abs(a[1]-b[1]) < 1e-9 for a, b in hatch_segments(inside))
 

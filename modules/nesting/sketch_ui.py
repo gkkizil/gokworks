@@ -440,6 +440,9 @@ class SketchPage(QWidget):
         'id':('info','distance'),'ii':('info','length'),'ia':('info','angle'),'aa':('info','area'),
         'ea':('curve','ellipse_axes'),'ellipsec2p':('curve','ellipse_axes'),'el':('curve','ellipse_axes'),'elips':('curve','ellipse_axes'),
         'ae':('curve','ellipse_arc'),'arcellc2ax':('curve','ellipse_arc'),'eliptikyay':('curve','ellipse_arc'),
+        'ef':('curve','ellipse_foci'),'ellipse3p':('curve','ellipse_foci'),
+        'e3':('curve','ellipse_center3'),'ellipsec3p':('curve','ellipse_center3'),
+        'e4':('curve','ellipse_points4'),'ellipse4p':('curve','ellipse_points4'),
         'ei':('curve','ellipse_box'),'ie':('curve','ellipse_box'),'ellipseinscribed':('curve','ellipse_box'),'elipskutu':('curve','ellipse_box'),
         'spl':('curve','spline_control'),'sf':('curve','spline_control'),'spline':('curve','spline_control'),
         'sp':('curve','spline_points'),'stp':('curve','spline_points'),'spline2':('curve','spline_points'),'eğri':('curve','spline_points'),
@@ -1588,6 +1591,12 @@ class SketchPage(QWidget):
             corners = ((x1,y1),(x2,y1),(x2,y2),(x1,y2),(x1,y1))
             guide = tuple(Line(a,b) for a,b in zip(corners,corners[1:]) if distance(a,b)>1e-9)
             return self.build(points),guide,f'{measurement(abs(x2-x1))} × {measurement(abs(y2-y1))} mm'
+        if method in ('ellipse_foci','ellipse_center3','ellipse_points4'):
+            guide = tuple(Line(a,b) for a,b in zip(points,points[1:]) if distance(a,b)>1e-9)
+            if len(points)<needed:
+                return (),guide,None
+            entities = self.build(points)
+            return entities,guide,self.geometry_measure(entities)
         if len(points)<3:
             guide = (Line(points[0],points[1]),) if len(points)==2 else ()
             return (),guide,(f'L {measurement(distance(*points))} mm' if len(points)==2 else None)
@@ -2238,8 +2247,8 @@ class SketchPage(QWidget):
         for key,title,value in properties(self.entities[index]):
             control = QDoubleSpinBox()
             control.setDecimals(3)
-            control.setRange(-360. if key in ('angle','sweep') else -100000.,
-                             360. if key in ('angle','sweep') else 100000.)
+            angular = key in ('angle','sweep','turn','start','end')
+            control.setRange(-360. if angular else -100000.,360. if angular else 100000.)
             control.setValue(value)
             control.setAccessibleName(title)
             form.addRow(title,control)

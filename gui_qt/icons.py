@@ -197,6 +197,15 @@ def _draft_method_icon(painter, name):
             painter.drawArc(QRectF(4,12,40,24),0,200*16)
             _dashed(painter,24,24,44,24)
             markers((44,24),(5,28))
+        elif method=='ellipse_foci':
+            painter.drawEllipse(QRectF(4,12,40,24))
+            markers((14,24),(34,24),(24,12))
+        elif method=='ellipse_center3':
+            painter.drawEllipse(QRectF(4,12,40,24))
+            markers((24,24),(4,24),(24,36),(40,17))
+        elif method=='ellipse_points4':
+            painter.drawEllipse(QRectF(4,12,40,24))
+            markers((4,24),(44,24),(24,12),(24,36))
         elif method=='ellipse_box':
             _dashed(painter,4,12,44,12); _dashed(painter,44,12,44,36)
             _dashed(painter,44,36,4,36); _dashed(painter,4,36,4,12)
