@@ -1,4 +1,6 @@
 """Move/copy, rotate, scale, mirror, offset, bevel, divide and stretch without Qt (LibreCAD 2.2.1 options)."""
+from math import hypot
+
 import pytest
 
 from modules.nesting.sketch import Circle, Line, arc_through
@@ -137,3 +139,22 @@ def test_line_methods_angle_orthogonal_bisector_and_tangent():
     assert touch.start == (10, 0) and touch.end == approx((2.5, 5*sqrt(3)/2))
     with pytest.raises(ValueError, match='dışında'):
         tangent_from_point((1, 0), Circle((0, 0), 5), (0, 5))
+
+
+def test_tangent_line_between_two_circles_follows_the_picks():
+    from modules.nesting.sketch_construction import tangent_between
+    left, right = Circle((0., 0.), 10.), Circle((50., 0.), 10.)
+    top = tangent_between(left, (0., 12.), right, (50., 12.))
+    assert [*top.start, *top.end] == approx([0, 10, 50, 10])
+    bottom = tangent_between(left, (0., -12.), right, (50., -12.))
+    assert [*bottom.start, *bottom.end] == approx([0, -10, 50, -10])
+    crossing = tangent_between(left, (5., 9.), right, (45., -9.))       # inner tangent
+    assert crossing.start[1] > 0 > crossing.end[1]
+    assert abs(crossing.start[0]-25)+abs(crossing.end[0]-25) > 0 and crossing.start[0] < 25 < crossing.end[0]
+    small = tangent_between(Circle((0., 0.), 10.), (0., 11.), Circle((30., 0.), 5.), (30., 6.))
+    sx, sy = small.start
+    assert hypot(sx, sy) == approx(10.) and hypot(small.end[0]-30, small.end[1]) == approx(5.)
+    with pytest.raises(ValueError, match='Eş merkezli'):
+        tangent_between(left, (0., 10.), Circle((0., 0.), 4.), (0., 4.))
+    with pytest.raises(ValueError, match='ortak teğet'):
+        tangent_between(left, (0., 10.), Circle((1., 0.), 4.), (1., 4.))

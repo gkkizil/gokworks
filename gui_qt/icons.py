@@ -198,6 +198,9 @@ def _draft_method_icon(painter, name):
         elif method=='bisector':
             painter.drawLine(6,40,42,40); painter.drawLine(6,40,30,8)
             _dashed(painter,6,40,42,22)
+        elif method=='tangent_circles':
+            painter.drawEllipse(4,24,16,16); painter.drawEllipse(24,8,20,20)
+            painter.drawLine(QPointF(9,24.5),QPointF(31,8.5))
         else:
             painter.drawEllipse(22,16,22,22); painter.drawLine(4,8,33,16)
             markers((4,8))

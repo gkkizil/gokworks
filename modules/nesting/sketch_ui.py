@@ -17,7 +17,7 @@ from gui_qt.icons import icon
 from gui_qt.theme import COLORS
 from shared.numbers import parse
 from .sketch import Arc, Circle, Line, distance, distance_to_entity, drawn_part, fillet, save_sketch_dxf
-from .sketch_construction import METHODS, bisector_line, circle_with_radius, line_construction, orthogonal_line, tangent_from_point,\
+from .sketch_construction import METHODS, bisector_line, circle_with_radius, line_construction, orthogonal_line, tangent_between, tangent_from_point,\
      construction, coordinate, fillet_pair, position, scalar, tangent_circle
 from .sketch_annotation import Note, RadialDimension, layout, linear_dimension, nearest_annotation
 from .sketch_info import entity_length, line_angle, point_distance, polygon_area
@@ -374,7 +374,7 @@ class SketchPage(QWidget):
     COMMANDS = {
         'l':('line','chain'),'li':('line','chain'),'line':('line','chain'),'çizgi':('line','chain'),
         'aline':('line','angle'),'lh':('line','horizontal'),'lv':('line','vertical'),'bi':('line','bisector'),
-        'lt':('line','tangent_point'),'or':('line','orthogonal'),'lo':('line','orthogonal'),
+        'lt':('line','tangent_point'),'lc':('line','tangent_circles'),'or':('line','orthogonal'),'lo':('line','orthogonal'),
         'c':('circle','center_point'),'circle':('circle','center_point'),'daire':('circle','center_point'),
         '2p':('circle','diameter_points'),'3p':('circle','through_points'),'ttr':('circle','tangent'),
         'pp':('polygon','center_corner'),'pv':('polygon','center_side'),'p2':('polygon','two_corners'),
@@ -416,7 +416,7 @@ class SketchPage(QWidget):
 
     HELP = ('Komutlar: L çizgi · C daire · 2P/3P/TTR daire yöntemleri · A yay · REC dikdörtgen · F radyüs · '
             'TM kırp · T2 iki öğeyi kırp · EX uzat · LE boy değiştir (eksi kısaltır) · BOYT toplam uzunluk · '
-            'ALINE açılı, LH/LV yatay/dikey, BI açıortay, LT teğet, OR dik çizgi · PP/PV/P2 çokgen (sayı: kenar) · DA/DH/DV/DR/DD ölçü · TX yazı · ID/DIST mesafe · II uzunluk · IA açı · AA alan · MV taşı · RO döndür · SZ ölçekle · MI aynala · SS gerdir · MO ötele · CH pah · DI böl · '
+            'ALINE açılı, LH/LV yatay/dikey, BI açıortay, LT teğet, LC iki daireye teğet, OR dik çizgi · PP/PV/P2 çokgen (sayı: kenar) · DA/DH/DV/DR/DD ölçü · TX yazı · ID/DIST mesafe · II uzunluk · IA açı · AA alan · MV taşı · RO döndür · SZ ölçekle · MI aynala · SS gerdir · MO ötele · CH pah · DI böl · '
             'N sayı kopya · ER sil · MD yön çevir (seçime) · SA tümünü seç · IS seçimi ters çevir · '
             'SEÇ seçim · C (çizgide) konturu kapat · U geri al · YİNELE · ESC iptal. '
             'Nokta: X,Y · @X,Y göreli · @mesafe<açı. Daire/radyüs: R değer, D değer (çap). '
@@ -1600,7 +1600,7 @@ class SketchPage(QWidget):
             return self.method in self.INFO_TARGETS
         if self.active_tool=='line':
             return {'orthogonal':self.first_target is None,'bisector':True,
-                    'tangent_point':bool(self.pending)}.get(self.method,False)
+                    'tangent_point':bool(self.pending),'tangent_circles':True}.get(self.method,False)
         return (self.method in ('two_lines','tangent','bevel') or self.active_tool in self.TARGET_TOOLS
                 or self.gathering())
 
@@ -1621,7 +1621,7 @@ class SketchPage(QWidget):
         excluded = self.first_target[0] if self.first_target is not None else None
         any_kind = (self.method in ('tangent','length') or self.active_tool in self.TARGET_TOOLS
                     or self.gathering())
-        radial = self.active_tool=='dimension' or self.method=='tangent_point'
+        radial = self.active_tool=='dimension' or self.method in ('tangent_point','tangent_circles')
         candidates = ((distance_to_entity(entity,point),i) for i,entity in enumerate(self.entities)
                       if i!=excluded and (not isinstance(entity,Line) if radial else
                                           any_kind or isinstance(entity,Line)))
@@ -1655,6 +1655,9 @@ class SketchPage(QWidget):
             return lengthen(self.entities,hit,point,self.amount.value(),total=method=='total')
         if key=='divide':
             return divide(self.entities,hit,point)
+        if method=='tangent_circles':
+            first,first_pick = self.first_target
+            return [*self.entities,tangent_between(self.entities[first],first_pick,self.entities[hit],point)]
         if method=='tangent_point':
             return [*self.entities,tangent_from_point(self.pending[0],self.entities[hit],point)]
         if key=='offset':

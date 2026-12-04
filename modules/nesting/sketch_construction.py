@@ -44,6 +44,10 @@ METHODS = {
             'Teğetin başlayacağı noktayı belirtin.',
             'Yay veya daireyi teğetin değeceği taraftan tıklayın.',
         )),
+        'tangent_circles': Method('İki daireye teğet', (
+            'Birinci daire veya yayı teğetin değeceği yerden tıklayın.',
+            'İkinci daire veya yayı tıklayın; dış veya çapraz teğet tıklanan yerlere en yakın olandır.',
+        )),
     },
     'circle': {
         'center_point': Method('Merkez ve çevre', (
@@ -363,6 +367,32 @@ def tangent_from_point(point, curve, pick):
     if not on_curve(curve, touch):
         raise ValueError('Teğet noktası yayın dışında kalıyor; yayın diğer tarafını seçin.')
     return Line(point, touch)
+
+
+def tangent_between(first, first_pick, second, second_pick):
+    """Line tangent to two circles or arcs (LibreCAD ``lc``): of the outer and crossing
+    tangents, the one whose contact points are nearest the two picks."""
+    (ax, ay), (bx, by) = first.center, second.center
+    span = distance(first.center, second.center)
+    if span <= EPS:
+        raise ValueError('Eş merkezli dairelerin ortak teğeti yok.')
+    base = atan2(by-ay, bx-ax)
+    options = []
+    for sign in (1, -1):                          # 1: outer tangent, -1: crossing tangent
+        ratio = (first.radius-sign*second.radius)/span
+        if abs(ratio) > 1+EPS:
+            continue
+        spread = acos(max(-1., min(1., ratio)))
+        for turn in (spread, -spread):
+            nx, ny = cos(base+turn), sin(base+turn)
+            touch_a = ax+first.radius*nx, ay+first.radius*ny
+            touch_b = bx+sign*second.radius*nx, by+sign*second.radius*ny
+            if distance(touch_a, touch_b) > EPS and on_curve(first, touch_a) and on_curve(second, touch_b):
+                options.append((distance(touch_a, first_pick)+distance(touch_b, second_pick), touch_a, touch_b))
+    if not options:
+        raise ValueError('Bu iki öğeye ortak teğet bulunamadı (iç içe daireler veya yay dışında kalan teğet).')
+    _gap, start, end = min(options)
+    return Line(start, end)
 
 
 def line_construction(method, points, angle):

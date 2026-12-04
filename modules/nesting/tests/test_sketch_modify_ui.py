@@ -213,6 +213,11 @@ def test_line_methods_from_the_command_line(window, qtbot):
     tangent = sketch.entities[-1]
     assert tangent.start == (100., 30.) and tangent.end[0] > 100.
     assert ((tangent.end[0]-100.)**2 + tangent.end[1]**2) == approx(100.)    # touches the circle
+    sketch.commit([*sketch.entities, Circle((140., 0.), 10.)])
+    send_command(qtbot, sketch, 'LC')                                          # tangent to two circles
+    click(qtbot, sketch, (100., 10.))
+    click(qtbot, sketch, (140., 10.))
+    assert ends(sketch.entities[-1]) == [100, 10, 140, 10]
     send_command(qtbot, sketch, 'L')
     assert sketch.method == 'chain'
 

@@ -85,7 +85,8 @@ Geometri türleri: Ç = çizgi, Y = yay, D = daire.
 | Rectangle (`re`, `rect`) | Dikdörtgen (`REC`) › Karşılıklı köşeler, Döndürülmüş | Tamam | |
 | Parallel (`pa`, `ll`, `lineoff`) | Ötele | Tamam | |
 | Polygons (`pp`, `pv`, `p2`) | Çokgen › Merkez ve köşe, Merkez ve kenar ortası, İki komşu köşe | Tamam | Kenar sayısı alanı veya komut satırına sayı. `test_sketch_transform`, `test_sketch_modify_ui` |
-| Tangent circle–circle (`lc`), relative angle (`lr`), freehand | — | Yok | |
+| Tangent circle–circle (`lc`) | Çizgi › İki daireye teğet | Tamam | Dış ve çapraz teğetten tıklanan yerlere en yakını; yaylarda teğet noktası yay üzerinde olmalı. `test_sketch_transform`, `test_sketch_modify_ui` |
+| Relative angle (`lr`), freehand | — | Yok | |
 | Circle center, point (`c`, `ci`) | Daire (`C`) › Merkez ve çevre | Tamam | |
 | Circle 2 points (`c2`), 3 points (`c3`), center–radius (`cr`), tan-tan-radius (`tr`) | Daire › Çap üzerinden 2 nokta (`2P`), Çevreden 3 nokta (`3P`), Merkez ve sabit yarıçap, Teğet-teğet-yarıçap (`TTR`) | Tamam | `C2`, `C3`, `CR` LibreCAD adlarıyla da çalışır. |
 | Diğer daire yöntemleri (`cc`, `td`, `tc`, `t3`) | — | Yok | |
