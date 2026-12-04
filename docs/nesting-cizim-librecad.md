@@ -69,7 +69,7 @@ Geometri türleri: Ç = çizgi, Y = yay, D = daire.
 | Rotate Two (`r2`) | — | Yok | | | |
 | Revert direction (`md`, `rev`) | Seçime `MD` | Tamam | Ç, Y | Yalnız komut satırından. | `test_sketch_modify`, `test_sketch_modify_ui` |
 | Delete (`er`, `del`) | Seçiliyi sil, Delete, `ER` | Tamam | Hepsi | | `test_sketch_modify_ui` |
-| Properties (`mp`) | — | Yok | | Seç aracı uzunluk ve yarıçapı gösterir, düzenlemez. | |
+| Properties (`mp`) | Seç + `MP` › Özellikler penceresi | Kısmi | S | Tek öğe: çizgi uçları, daire merkez/yarıçap, yay merkez/yarıçap/açılar; geri alınabilir. Katman/renk yok. | `test_sketch_properties` |
 | Attributes (`ma`) | — | Yok | | Katman ve renk modeli yok. | |
 | Explode (`xp`), Explode text (`xt`) | — | Uygulanamaz | | Çoklu çizgi, blok ve yazı öğesi yok. | |
 

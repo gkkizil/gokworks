@@ -7,7 +7,7 @@ import re
 from PySide6.QtCore import QEvent, QLineF, QPoint, QPointF, QRect, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QActionGroup, QColor, QFont, QFontMetricsF, QKeySequence, QTransform, QPainter, QPainterPath, QPainterPathStroker, QPen, QShortcut
 from PySide6.QtWidgets import (
-    QButtonGroup, QCheckBox, QComboBox, QDialog, QDoubleSpinBox, QFileDialog, QFrame,
+    QButtonGroup, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QFileDialog, QFormLayout, QFrame,
     QGraphicsScene, QGraphicsView, QGridLayout, QGroupBox, QHBoxLayout, QLineEdit,
     QMenu, QSizePolicy, QSpinBox, QToolButton, QVBoxLayout, QWidget,
 )
@@ -20,6 +20,7 @@ from .sketch import Arc, Circle, Line, distance, distance_to_entity, drawn_part,
 from .sketch_construction import METHODS, bisector_line, circle_with_radius, line_construction, orthogonal_line, tangent_arc, tangent_between, tangent_from_point,\
      construction, coordinate, fillet_pair, position, scalar, tangent_circle
 from .sketch_annotation import Mark, Note, RadialDimension, layout, linear_dimension, nearest_annotation
+from .sketch_properties import properties, with_properties
 from .sketch_info import entity_length, line_angle, point_distance, polygon_area
 from .sketch_modify import extend, length, lengthen, reversed_entity, trim, trim_two
 from .sketch_transform import (bevel, distance_to_support, divide, mirror_copy, move_copy, move_rotate_copy, offset,
@@ -421,14 +422,15 @@ class SketchPage(QWidget):
     }
     SELECTION_COMMANDS = {'er':'delete','del':'delete','erase':'delete','sil':'delete',
                           'md':'revert','rev':'revert','revert':'revert','yönçevir':'revert',
-                          'sa':'all','tümü':'all','is':'invert','tersseç':'invert'}
+                          'sa':'all','tümü':'all','is':'invert','tersseç':'invert',
+                          'mp':'properties','properties':'properties','özellik':'properties','ozellik':'properties'}
     TARGET_TOOLS = ('trim','extend','offset','divide')
     INFO_TARGETS = ('length','angle')
 
     HELP = ('Komutlar: L çizgi · C daire · 2P/3P/TTR daire yöntemleri · A yay · AT teğet yay · PO nokta · REC dikdörtgen · F radyüs · '
             'TM kırp · T2 iki öğeyi kırp · EX uzat · LE boy değiştir (eksi kısaltır) · BOYT toplam uzunluk · '
             'ALINE açılı, LH/LV yatay/dikey, BI açıortay, LT teğet, LC iki daireye teğet, OR dik çizgi · PP/PV/P2 çokgen (sayı: kenar) · DA/DH/DV/DR/DD ölçü · TX yazı · ID/DIST mesafe · II uzunluk · IA açı · AA alan · MV taşı · MR taşı ve döndür · RO döndür · SZ ölçekle · MI aynala · SS gerdir · MO ötele · CH pah · DI böl · '
-            'N sayı kopya · ER sil · MD yön çevir (seçime) · SA tümünü seç · IS seçimi ters çevir · '
+            'N sayı kopya · ER sil · MD yön çevir (seçime) · SA tümünü seç · MP özellikler · IS seçimi ters çevir · '
             'SEÇ seçim · C (çizgide) konturu kapat · U geri al · YİNELE · ESC iptal. '
             'Nokta: X,Y · @X,Y göreli · @mesafe<açı · RZ X,Y göreli sıfır, RZL kilitle. Daire/radyüs: R değer, D değer (çap). '
             'Tuşlar: F3 nesne yakalama · F8 Ortho · F12 dinamik giriş · Ctrl+Z / Ctrl+Y.')
@@ -1823,10 +1825,48 @@ class SketchPage(QWidget):
         if name=='delete':
             self.selection.delete()
             return
+        if name=='properties':
+            if len(indices)!=1:
+                raise ValueError('Özellikler için tek bir öğe seçin.')
+            self.edit_properties(indices[0])
+            return
         entities = list(self.entities)
         for i in indices:
             entities[i] = reversed_entity(entities[i])
         self.commit(entities,indices)
+
+    def properties_dialog(self,index):
+        """LibreCAD Properties (mp): the numbers of one line, arc or circle."""
+        dialog = QDialog(self)
+        dialog.setWindowTitle('Özellikler')
+        form = QFormLayout(dialog)
+        dialog.fields = {}
+        for key,title,value in properties(self.entities[index]):
+            control = QDoubleSpinBox()
+            control.setDecimals(3)
+            control.setRange(-360. if key in ('angle','sweep') else -100000.,
+                             360. if key in ('angle','sweep') else 100000.)
+            control.setValue(value)
+            control.setAccessibleName(title)
+            form.addRow(title,control)
+            dialog.fields[key] = control
+        buttons = QDialogButtonBox(QDialogButtonBox.Ok|QDialogButtonBox.Cancel)
+        buttons.button(QDialogButtonBox.Ok).setText('Uygula')
+        buttons.button(QDialogButtonBox.Cancel).setText('Vazgeç')
+        buttons.accepted.connect(dialog.accept)
+        buttons.rejected.connect(dialog.reject)
+        form.addRow(buttons)
+        return dialog
+
+    def edit_properties(self,index):
+        dialog = self.properties_dialog(index)
+        if dialog.exec()!=QDialog.Accepted:
+            return False
+        values = {key:control.value() for key,control in dialog.fields.items()}
+        entities = list(self.entities)
+        entities[index] = with_properties(entities[index],values)
+        self.commit(entities,[index])
+        return True
 
     def finish_construction(self,entities,annotations=None):
         self.pending.clear()
