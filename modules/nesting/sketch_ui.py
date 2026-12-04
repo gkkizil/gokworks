@@ -21,7 +21,7 @@ from .sketch_blocks import LAYERS, insert_block, layer_named, layer_of, locked_c
 from .sketch_polyline import delete_between, delete_node, join, offset_chain, trim_segments
 from .sketch_construction import METHODS, bisector_lines, circle_with_radius, line_construction, orthogonal_line, relative_line, tangent_arc, tangent_between, tangent_from_point,\
      circle_by_arc, construction, coordinate, ellipse_inscribed, fillet_pair, tangent_circle_through, position, scalar, tangent_circle
-from .sketch_annotation import GUIDE_LAYER, AngularDimension, Guide, Hatch, Leader, Mark, Note, RadialDimension, angular_dimension, guide_segment, guide_through, hatch_at, layout, leader, leader_points_left, linear_dimension, nearest_annotation
+from .sketch_annotation import ALIGNMENTS, FONTS, GUIDE_LAYER, AngularDimension, Guide, Hatch, Leader, Mark, Note, RadialDimension, angular_dimension, guide_segment, guide_through, hatch_at, layout, leader, leader_points_left, linear_dimension, nearest_annotation
 from .sketch_properties import properties, with_properties
 from .sketch_info import entity_distance, entity_length, line_angle, point_distance, polygon_area, total_length
 from .sketch_modify import crossed_by, extend, length, lengthen, reversed_entity, trim, trim_two
@@ -63,17 +63,29 @@ def entity_path(entities):
 def annotation_paths(annotations):
     """(segments, filled text) paths of dimensions and notes in scene units (y flipped)."""
     lines, text = QPainterPath(), QPainterPath()
-    font = QFont()
-    font.setPixelSize(100)
-    cap = QFontMetricsF(font).capHeight() or 70.
+    fonts = {}
     for item in annotations:
+        family = FONTS.get(getattr(item,'font','standard'),FONTS['standard'])[3]
+        if family not in fonts:
+            font = QFont(family) if family else QFont()
+            font.setPixelSize(100)
+            fonts[family] = font,QFontMetricsF(font).capHeight() or 70.
+        font,cap = fonts[family]
         segments,anchor,angle,content = layout(item)
         for start,end in segments:
             lines.moveTo(start[0],-start[1])
             lines.lineTo(end[0],-end[1])
         glyphs = QPainterPath()
-        for row,line in enumerate(content.split('\n')):       # multi-line notes: rows 1,6 × height apart
-            glyphs.addText(0,row*cap*1.6,font,line)
+        rows = content.split('\n')
+        vertical,_,horizontal = getattr(item,'align','bottom_left').partition('_')
+        last = (len(rows)-1)*cap*1.6
+        shift = {'top':cap,'middle':(cap-last)/2}.get(vertical,-last) if isinstance(item,Note) else 0.
+        for row,line in enumerate(rows):                       # multi-line notes: rows 1,6 × height apart
+            run = QPainterPath()
+            run.addText(0,row*cap*1.6+shift,font,line)
+            if isinstance(item,Note) and horizontal!='left':      # LibreCAD alignment, row by row
+                run.translate(-run.boundingRect().width()*(.5 if horizontal=='center' else 1.),0.)
+            glyphs.addPath(run)
         width = glyphs.boundingRect().width()
         centred = not isinstance(item,(Note,Leader))
         transform = QTransform()
@@ -619,10 +631,17 @@ class SketchPage(QWidget):
         """Options of the active step on the left, live X/Y and Sığdır on the right."""
         status = QFrame()
         status.setObjectName('sketchStatus')
-        row = QHBoxLayout(status)
-        row.setContentsMargins(0,3,0,0)
+        rows = QVBoxLayout(status)
+        rows.setContentsMargins(0,3,0,0)
+        rows.setSpacing(3)
+        self.options_row = QHBoxLayout()           # used only when the options do not fit beside X/Y
+        self.options_row.setContentsMargins(0,0,0,0)
+        rows.addLayout(self.options_row)
+        row = self.status_row = QHBoxLayout()
         row.setSpacing(3)
-        row.addWidget(self.build_options())
+        rows.addLayout(row)
+        self.options_box = self.build_options()
+        row.addWidget(self.options_box)
         self.cursor_position = ElidedLabel()
         self.cursor_position.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
         row.addWidget(self.cursor_position,1)
@@ -662,7 +681,37 @@ class SketchPage(QWidget):
         self.fit_button = self.command('Sığdır','fit',self.view.fit)
         self.fit_button.setToolTip('Çizimi pencereye sığdırır.')
         row.addWidget(self.fit_button)
+        self.status_frame = status
+        self.fitting_status = False
+        status.installEventFilter(self)
         return status
+
+    def fit_status(self):
+        """Narrow window: Katmanlar/Bloklar/Sığdır show icons only; still too narrow, options get a row of their own."""
+        status = getattr(self,'status_frame',None)
+        if status is None or self.fitting_status or status.width()<=0:
+            return
+        self.fitting_status = True
+        try:
+            buttons = (self.layer_button,self.block_button,self.fit_button)
+            def needed():
+                return (self.options_box.sizeHint().width()+sum(b.sizeHint().width() for b in buttons)
+                        +self.cursor_position.minimumSizeHint().width()+4*self.status_row.spacing())
+            for style in (Qt.ToolButtonTextBesideIcon,Qt.ToolButtonIconOnly):
+                for button in buttons:
+                    if button.toolButtonStyle()!=style:
+                        button.setToolButtonStyle(style)
+                if needed()<=status.width():
+                    break
+            wrapped = needed()>status.width()
+            if wrapped!=(self.options_row.indexOf(self.options_box)>=0):
+                (self.status_row if wrapped else self.options_row).removeWidget(self.options_box)
+                if wrapped:
+                    self.options_row.addWidget(self.options_box)
+                else:
+                    self.status_row.insertWidget(0,self.options_box)
+        finally:
+            self.fitting_status = False
 
     def build_snap_controls(self):
         settings = self.nesting.settings
@@ -811,6 +860,8 @@ class SketchPage(QWidget):
     def eventFilter(self,watched,event):
         if watched is getattr(self,'ribbon',None) and event.type()==QEvent.Resize:
             self.fit_ribbon()
+        if watched is getattr(self,'status_frame',None) and event.type()==QEvent.Resize:
+            self.fit_status()
         return super().eventFilter(watched,event)
 
     def build_toolbar(self):
@@ -946,12 +997,23 @@ class SketchPage(QWidget):
         self.hatch_spacing = millimetres(.1,3.)
         self.hatch_spacing_label = field('Tarama aralığı (mm)',self.hatch_spacing)
         self.text_height = millimetres(.1,3.5)
-        self.text_height_label = field('Yazı yüksekliği (mm)',self.text_height)
+        self.text_height_label = field('Yükseklik (mm)',self.text_height)
         self.text_angle = QDoubleSpinBox()
         self.text_angle.setDecimals(2)
         self.text_angle.setRange(-360.,360.)
         self.text_angle.setKeyboardTracking(False)
-        self.text_angle_label = field('Yazı açısı (°)',self.text_angle)
+        self.text_angle_label = field('Açı (°)',self.text_angle)
+        self.text_font = QComboBox()
+        for key,(title,_style,file,_family) in FONTS.items():
+            self.text_font.addItem(title,key)
+            self.text_font.setItemData(self.text_font.count()-1,f'DXF yazı stili: {file}',Qt.ToolTipRole)
+        self.text_font_label = field('Yazı tipi',self.text_font)
+        self.text_align = QComboBox()
+        for key,(title,_single,_attachment) in ALIGNMENTS.items():
+            self.text_align.addItem(title,key)
+        self.text_align_label = field('Hiza',self.text_align)
+        self.text_align.currentIndexChanged.connect(self.update_preview)
+        self.text_font.currentIndexChanged.connect(self.update_preview)
         self.note_text = QLineEdit()
         self.note_text.setPlaceholderText('Yazı')
         self.note_text.setMaximumWidth(160)
@@ -974,6 +1036,19 @@ class SketchPage(QWidget):
         self.block_factor.setValue(1.)
         self.block_factor.setKeyboardTracking(False)
         self.block_factor_label = field('Ölçek',self.block_factor)
+        self.block_columns, self.block_rows = QSpinBox(), QSpinBox()
+        for control in (self.block_columns,self.block_rows):
+            control.setRange(1,100)
+        self.block_columns_label = field('Sütun',self.block_columns)
+        self.block_rows_label = field('Satır',self.block_rows)
+        self.block_column_gap = millimetres(.001,1.)
+        self.block_row_gap = millimetres(.001,1.)
+        self.block_column_gap_label = field('Sütun aralığı',self.block_column_gap)
+        self.block_row_gap_label = field('Satır aralığı',self.block_row_gap)
+        for control in (self.block_columns,self.block_rows):
+            control.setMaximumWidth(52)
+        for control in (self.block_column_gap,self.block_row_gap):
+            control.setMaximumWidth(80)
         self.block_name.currentTextChanged.connect(self.update_preview)
         self.bisector_count = QSpinBox()
         self.bisector_count.setRange(1,200)
@@ -1014,13 +1089,18 @@ class SketchPage(QWidget):
             'spacing':(self.hatch_spacing_label,self.hatch_spacing),
             'text':(self.note_text,),
             'text_angle':(self.text_angle_label,self.text_angle),
+            'font':(self.text_font_label,self.text_font),
+            'align':(self.text_align_label,self.text_align),
             'block':(self.block_name_label,self.block_name),
             'block_angle':(self.block_angle_label,self.block_angle),
             'block_factor':(self.block_factor_label,self.block_factor),
+            'block_array':(self.block_columns_label,self.block_columns,self.block_rows_label,self.block_rows,
+                           self.block_column_gap_label,self.block_column_gap,self.block_row_gap_label,self.block_row_gap),
         }
         box.setMinimumHeight(self.radius.sizeHint().height())
         for control in (self.radius,self.amount,self.offset_distance,self.bevel_first,self.bevel_second,
-                        self.copies,self.sides,self.bisector_count,self.block_angle,self.block_factor,self.text_height,self.text_angle,self.line_angle,self.second_angle,self.line_length):
+                        self.copies,self.sides,self.bisector_count,self.block_angle,self.block_factor,self.block_columns,self.block_rows,
+                        self.block_column_gap,self.block_row_gap,self.text_height,self.text_angle,self.line_angle,self.second_angle,self.line_length):
             control.valueChanged.connect(self.update_preview)
         self.keep_original.toggled.connect(self.update_preview)
         self.bevel_trim.toggled.connect(self.update_preview)
@@ -1036,11 +1116,11 @@ class SketchPage(QWidget):
         if key=='polygon':
             return {'sides'}
         if key=='block':
-            return {'block'} if method=='create' else {'block','block_angle','block_factor'}
+            return {'block'} if method=='create' else {'block','block_angle','block_factor','block_array'}
         if key=='dimension':
             return {'height'}
         if key=='text':
-            return {'place':{'text','height','text_angle'},'leader':{'text','height'},'hatch':{'angle','spacing'}}.get(method,set())
+            return {'place':{'text','height','text_angle','font','align'},'leader':{'text','height'},'hatch':{'angle','spacing'}}.get(method,set())
         if key=='circle' and method in ('center_point','center_diameter','fixed_radius','tangent','two_points_radius'):
             return {'radius'}
         if key=='fillet':
@@ -1225,6 +1305,23 @@ class SketchPage(QWidget):
             if name=='0':
                 raise ValueError('Kesim katmanı gizlenemez.')
             self.show_layer(name,name in self.hidden_layers)
+            return True
+        block_options = {'angle':self.block_angle,'açı':self.block_angle,'factor':self.block_factor,'ölçek':self.block_factor,
+                         'columns':self.block_columns,'sütun':self.block_columns,'rows':self.block_rows,'satır':self.block_rows,
+                         'columnspacing':self.block_column_gap,'sütunaralığı':self.block_column_gap,
+                         'rowspacing':self.block_row_gap,'satıraralığı':self.block_row_gap}
+        if (self.active_tool,self.method)==('block','insert') and option in block_options:
+            # LibreCAD insert keywords while placing: angle, factor, columns, rows, columnspacing, rowspacing.
+            control = block_options[option]
+            value = parse(argument,'Değer')
+            if isinstance(control,QSpinBox):
+                if value!=int(value) or not 1<=value<=100:
+                    raise ValueError('Sütun ve satır 1 ile 100 arasında tam sayı olmalı.')
+                value = int(value)
+            elif control is not self.block_angle and value<=0:
+                raise ValueError('Ölçek ve aralık sıfırdan büyük olmalı.')
+            control.setValue(value)
+            self.update_preview()
             return True
         if option in ('lk','layerlock','kilit'):
             if not argument.strip():
@@ -1482,6 +1579,8 @@ class SketchPage(QWidget):
         for name,widgets in self.option_widgets.items():
             for widget in widgets:
                 widget.setVisible(name in shown)
+        self.options_box.layout().invalidate()
+        self.fit_status()
         if measuring:
             title = 'Toplam uzunluk (mm)' if self.method=='total' else 'Mesafe (mm)'
             self.amount_label.setText(title)
@@ -1579,7 +1678,7 @@ class SketchPage(QWidget):
             block = self.blocks.get(self.block_name.currentText().strip())
             if method=='create' or block is None:
                 return (),(),None
-            return (insert_block(block,point,self.block_angle.value(),self.block_factor.value()),(),
+            return (self.placed_block(block,point),(),
                     f'{block.name} · {len(block.entities)} öğe')
         if self.circle_picking():
             return self.circle_pick_preview(point)
@@ -1702,7 +1801,8 @@ class SketchPage(QWidget):
             text = self.note_text.text().strip().replace('\\P','\n').replace('\\p','\n')
             if not text:
                 raise ValueError('Önce yazıyı alana veya komut satırına yazın.')
-            return Note(point,text,height,self.text_angle.value())
+            return Note(point,text,height,self.text_angle.value(),self.text_font.currentData(),
+                        self.text_align.currentData())
         if method in ('radius','diameter'):
             hit = self.target_at(point)
             if hit is None:
@@ -1939,8 +2039,12 @@ class SketchPage(QWidget):
             return
         if name not in self.blocks:
             raise ValueError('Önce bir blok oluşturun veya listeden seçin.')
-        self.finish_construction([*self.entities,*insert_block(self.blocks[name],point,self.block_angle.value(),
-                                                               self.block_factor.value())])
+        self.finish_construction([*self.entities,*self.placed_block(self.blocks[name],point)])
+
+    def placed_block(self,block,point):
+        return insert_block(block,point,self.block_angle.value(),self.block_factor.value(),
+                            columns=self.block_columns.value(),rows=self.block_rows.value(),
+                            spacing=(self.block_column_gap.value(),self.block_row_gap.value()))
 
     def set_blocks(self,blocks,current=None):
         self.blocks = blocks

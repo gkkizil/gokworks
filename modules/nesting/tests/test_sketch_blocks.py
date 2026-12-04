@@ -150,3 +150,31 @@ def test_locked_layers_keep_their_items_but_allow_new_ones(window, qtbot, tmp_pa
     send_command(qtbot, sketch, 'SA')
     sketch.selection.delete()
     assert sketch.entities == []
+
+
+def test_block_insert_array_like_librecad_options(window, qtbot):
+    block = Block('D', (Circle((0., 0.), 2.),))
+    grid = insert_block(block, (10., 10.), columns=3, rows=2, spacing=(20., 15.))
+    assert [c.center for c in grid] == [approx(p) for p in ((10, 10), (30, 10), (50, 10), (10, 25), (30, 25), (50, 25))]
+    turned = insert_block(block, (0., 0.), 90., columns=2, spacing=(10., 1.))
+    assert turned[1].center == approx((0, 10))                      # the grid turns with the block
+    with pytest.raises(ValueError, match='Sütun'):
+        insert_block(block, (0., 0.), columns=0)
+    sketch = start(qtbot, window, [*rectangle((0, 0), (100, 60)), Circle((20, 20), 5)])
+    sketch.selection.select({4})
+    send_command(qtbot, sketch, 'bc')
+    sketch.block_name.setEditText('Delik')
+    send_command(qtbot, sketch, '20,20')
+    send_command(qtbot, sketch, 'ib')
+    assert sketch.block_columns.isVisible() and sketch.block_row_gap.isVisible()
+    assert (sketch.block_columns.value(), sketch.block_rows.value(), sketch.block_column_gap.value()) == (1, 1, 1.)
+    for text in ('columns 3', 'rows 2', 'columnspacing 25', 'satıraralığı 20'):   # LibreCAD keywords, Turkish too
+        send_command(qtbot, sketch, text)
+    send_command(qtbot, sketch, '30,15')
+    assert len(sketch.entities) == 5+6
+    centers = sorted((round(c.center[0], 6), round(c.center[1], 6)) for c in sketch.entities[5:])
+    assert centers == sorted(((30, 15), (55, 15), (80, 15), (30, 35), (55, 35), (80, 35)))
+    sketch.undo()
+    assert len(sketch.entities) == 5
+    for control, value in ((sketch.block_columns, 1), (sketch.block_rows, 1), (sketch.block_column_gap, 1.), (sketch.block_row_gap, 1.)):
+        control.setValue(value)

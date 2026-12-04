@@ -13,6 +13,7 @@ visible and snappable but cannot be changed or erased (written locked).
 """
 
 from dataclasses import dataclass
+from math import cos, radians, sin
 
 from .sketch import EPS, Line, Point, translated
 from .sketch_annotation import (DIMENSION_LAYER, GUIDE_LAYER, HATCH_LAYER, POINT_LAYER, TEXT_LAYER,
@@ -86,17 +87,32 @@ def make_block(entities, indices, base, name):
     return Block(name, tuple(translated(entities[i], -base[0], -base[1]) for i in sorted(indices)))
 
 
-def insert_block(block, point: Point, angle=0., factor=1.):
-    """LibreCAD "Insert block" (exploded): the block's entities placed at ``point``."""
+MAX_ARRAY = 100
+
+
+def insert_block(block, point: Point, angle=0., factor=1., *, columns=1, rows=1, spacing=(1., 1.)):
+    """LibreCAD "Insert block" (exploded): the block's entities placed at ``point``.
+
+    ``columns`` × ``rows`` copies, ``spacing`` (column, row) apart, the grid turned with ``angle``
+    (LibreCAD insert array; defaults 1 × 1 and 1 mm like its options).
+    """
     if not factor > EPS:
         raise ValueError('Blok ölçeği sıfırdan büyük olmalı.')
+    if not all(isinstance(n, int) and 1 <= n <= MAX_ARRAY for n in (columns, rows)) or columns*rows > 1000:
+        raise ValueError(f'Sütun ve satır 1 ile {MAX_ARRAY} arasında, toplam en çok 1000 kopya olmalı.')
+    turn = radians(angle)
     placed = []
-    for entity in block.entities:
-        if abs(factor-1) > 1e-12:
-            entity = scaled(entity, (0., 0.), factor)
-        if abs(angle) > 1e-12:
-            entity = rotated(entity, (0., 0.), angle)
-        placed.append(translated(entity, point[0], point[1]))
+    for row in range(rows):
+        for column in range(columns):
+            dx, dy = column*spacing[0], row*spacing[1]
+            x = point[0]+dx*cos(turn)-dy*sin(turn)
+            y = point[1]+dx*sin(turn)+dy*cos(turn)
+            for entity in block.entities:
+                if abs(factor-1) > 1e-12:
+                    entity = scaled(entity, (0., 0.), factor)
+                if abs(angle) > 1e-12:
+                    entity = rotated(entity, (0., 0.), angle)
+                placed.append(translated(entity, x, y))
     return placed
 
 

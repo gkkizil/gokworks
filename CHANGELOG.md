@@ -81,6 +81,8 @@ Kaynak: `7793f30` sonrası `main`.
   yazı sağa hizalı.
 - Blok eklemede ayrı açı ve ölçek alanı; blok yeniden adlandırma (`BR`) ve kitaplıktan silme (`BD`).
 - Katman kilidi (`LK`, Katmanlar menüsü): kilitli katmandaki öğeler değişmez, DXF'te kilitli yazılır.
+- `EI` LibreCAD 2.2.1 yapısıyla (köşegen kesişimi ve kaçış noktalarından teğet noktaları); yazıda yazı tipi ve
+  9 konumlu hiza; blok eklemede sütun/satır dizisi; dar pencerede seçenek satırı düğmeleri kesmez.
 - Hidrolik ünitede faz basıncı, pompa/yağ dengesi ve sayısal taşma düzeltmeleri.
 - Kullanıcı sayıları için tek kural (`shared/numbers.py`; ağırlık aracı kullanıyor).
 - Dosya yazımı tek ortak atomik yazıcıda toplandı; ekrandaki "SOLIDWORKS"

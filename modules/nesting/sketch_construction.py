@@ -167,7 +167,7 @@ METHODS = {
             'Birinci çizgiyi seçin (dörtgenin bir kenarı).',
             'İkinci çizgiyi seçin.',
             'Üçüncü çizgiyi seçin.',
-            'Dördüncü çizgiyi seçin; dört kenara teğet en büyük elips çizilir.',
+            'Dördüncü çizgiyi seçin; dört kenara teğet elips çizilir (LibreCAD yapısı).',
         )),
         'ellipse_box': Method('Kutuya oturan elips', (
             'Kutunun ilk köşesini belirtin.',
@@ -970,93 +970,69 @@ def circle_by_arc(arc):
     return Circle(arc.center, arc.radius)
 
 
-def _inscribed_family(lines):
-    """Dual conics tangent to four lines with m33 = -1: (M(t) entries, parameter range) for the centre track."""
-    rows = []
-    for line in lines:
-        (x1, y1), (x2, y2) = line.start, line.end
-        size = distance(line.start, line.end)
-        if size <= EPS:
-            raise ValueError('Sıfır uzunlukta çizgi seçilemez.')
-        n1, n2 = (y2-y1)/size, (x1-x2)/size                  # unit normal; n·p + h = 0 on the line
-        h = -(n1*x1+n2*y1)
-        rows.append(([n1*n1, 2*n1*n2, n2*n2, 2*n1*h, 2*n2*h], h*h))
-    for free in (4, 3, 0, 2, 1):      # centre y (m23 = -cy) or x; a parallelogram fixes the centre: a shape term
-        fixed = [k for k in range(5) if k != free]
-        try:
-            base = _solve([[row[k] for k in fixed] for row, _ in rows], [value for _, value in rows])
-            step = _solve([[row[k] for k in fixed] for row, _ in rows],
-                          [value-row[free] for row, value in rows])
-        except ValueError:
+def _corner(first, second):
+    (x1, y1), (x2, y2) = first.start, first.end
+    (x3, y3), (x4, y4) = second.start, second.end
+    det = (x1-x2)*(y3-y4)-(y1-y2)*(x3-x4)
+    if abs(det) <= 1e-12*max(1., distance(first.start, first.end)*distance(second.start, second.end)):
+        return None
+    a, b = x1*y2-y1*x2, x3*y4-y3*x4
+    return ((a*(x3-x4)-(x1-x2)*b)/det, (a*(y3-y4)-(y1-y2)*b)/det)
+
+
+def _quadrilateral(lines):
+    """Corners of the convex quadrilateral the four lines bound, the lines taken in any order."""
+    from itertools import permutations
+    for order in permutations(lines[1:]):
+        ring = [lines[0], *order]
+        corners = [_corner(ring[k], ring[(k+1) % 4]) for k in range(4)]
+        if any(corner is None for corner in corners):
             continue
-        def entries(t, base=base, step=step, fixed=fixed, free=free):
-            values = [0.]*5
-            for k, a, b in zip(fixed, base, step):
-                values[k] = a+t*(b-a)
-            values[free] = t
-            return values
-        return entries, free
-    raise ValueError('Bu dört çizgiye teğet elips yok; bir dörtgenin dört kenarını seçin.')
+        turns = [(corners[(k+1) % 4][0]-corners[k][0])*(corners[(k+2) % 4][1]-corners[(k+1) % 4][1])
+                 - (corners[(k+1) % 4][1]-corners[k][1])*(corners[(k+2) % 4][0]-corners[(k+1) % 4][0])
+                 for k in range(4)]
+        if all(turn > EPS for turn in turns) or all(turn < -EPS for turn in turns):
+            return corners
+    raise ValueError('Dört çizgi dışbükey bir dörtgen oluşturmuyor; elips belirlenemiyor.')
+
+
+def _invert3(m):
+    (a, b, c), (d, e, f), (g, h, i) = m
+    det = a*(e*i-f*h)-b*(d*i-f*g)+c*(d*h-e*g)
+    if abs(det) <= 1e-18:
+        raise ValueError('Dört çizgi dışbükey bir dörtgen oluşturmuyor; elips belirlenemiyor.')
+    return [[(e*i-f*h)/det, (c*h-b*i)/det, (b*f-c*e)/det],
+            [(f*g-d*i)/det, (a*i-c*g)/det, (c*d-a*f)/det],
+            [(d*h-e*g)/det, (b*g-a*h)/det, (a*e-b*d)/det]]
 
 
 def ellipse_inscribed(lines):
-    """LibreCAD "Ellipse inscribed" (``ei``): an ellipse touching four lines inside their quadrilateral.
+    """LibreCAD "Ellipse inscribed" (``ei``, RS_Ellipse::createInscribeQuadrilateral in 2.2.1).
 
-    Four lines leave a one-parameter family of tangent ellipses (their centres lie on the
-    Newton line); the one with the largest area is drawn, touching every picked segment.
+    LibreCAD finds the tangent point on each side where the line through the diagonals'
+    intersection and the vanishing point of the other two sides meets it: the projective
+    image of a square's incircle. Here the same ellipse is the incircle of the unit square
+    mapped by the homography square → quadrilateral (any order of picking the lines).
     """
     if len(lines) != 4 or not all(isinstance(line, Line) for line in lines):
         raise ValueError('Dört çizgi seçin.')
-    entries, free = _inscribed_family(lines)
-    xs = [p[0] for line in lines for p in (line.start, line.end)]
-    ys = [p[1] for line in lines for p in (line.start, line.end)]
-    scale = max(max(xs)-min(xs), max(ys)-min(ys))
-    reach = (max(map(abs, xs+ys))+scale)**2
-    low, high = {4: (-max(ys), -min(ys)), 3: (-max(xs), -min(xs))}.get(free, (-reach, reach))
-
-    def shape(t):
-        m11, m12, m22, m13, m23 = entries(t)
-        cx, cy = -m13, -m23
-        p11, p12, p22 = m11+cx*cx, m12+cx*cy, m22+cy*cy
-        det = p11*p22-p12*p12
-        if not (p11 > 0 and det > 0):
-            return None
-        for line in lines:                                    # tangent point M·l must lie on the segment
-            (x1, y1), (x2, y2) = line.start, line.end
-            size = distance(line.start, line.end)
-            n1, n2 = (y2-y1)/size, (x1-x2)/size
-            h = -(n1*x1+n2*y1)
-            w = m13*n1+m23*n2-h
-            if abs(w) <= 1e-15:
-                return None
-            touch = ((m11*n1+m12*n2+m13*h)/w, (m12*n1+m22*n2+m23*h)/w)
-            along = ((touch[0]-x1)*(x2-x1)+(touch[1]-y1)*(y2-y1))/size**2
-            if not -1e-9 <= along <= 1+1e-9:
-                return None
-        return det, (cx, cy), (p11, p12, p22)
-
-    count = 4000
-    samples = [low+(high-low)*k/count for k in range(count+1)]
-    scored = [(shape(t)[0], k) for k, t in enumerate(samples) if shape(t) is not None]
-    if not scored or scale <= EPS:
+    corners = _quadrilateral(lines)
+    square = ((0., 0.), (1., 0.), (1., 1.), (0., 1.))
+    rows, values = [], []
+    for (u, v), (x, y) in zip(square, corners):           # x = (h0 u + h1 v + h2) / (h6 u + h7 v + 1)
+        rows.append([u, v, 1., 0., 0., 0., -u*x, -v*x]); values.append(x)
+        rows.append([0., 0., 0., u, v, 1., -u*y, -v*y]); values.append(y)
+    h = _solve(rows, values)
+    inverse = _invert3([[h[0], h[1], h[2]], [h[3], h[4], h[5]], [h[6], h[7], 1.]])
+    circle = [[1., 0., -.5], [0., 1., -.5], [-.5, -.5, .25]]  # (u-½)² + (v-½)² = ¼
+    mapped = [[sum(inverse[r][i]*circle[r][c]*inverse[c][j] for r in range(3) for c in range(3))
+               for j in range(3)] for i in range(3)]
+    (a, b, d), (_b, c, e), (_d, _e, f) = mapped
+    det = a*c-b*b
+    if det <= 1e-18:
         raise ValueError('Bu dört çizgiye teğet elips yok; bir dörtgenin dört kenarını seçin.')
-    _best, k = max(scored)
-    a, b = samples[max(k-1, 0)], samples[min(k+1, count)]
-    ratio = (5**.5-1)/2
-    for _ in range(80):                                       # golden section on the area
-        left, right = b-ratio*(b-a), a+ratio*(b-a)
-        first, second = shape(left), shape(right)
-        if (first[0] if first else -1) < (second[0] if second else -1):
-            a = left
-        else:
-            b = right
-    found = shape((a+b)/2) or shape(samples[k])
-    _det, center, (p11, p12, p22) = found
-    turn = atan2(2*p12, p11-p22)/2
-    first = p11*cos(turn)**2+2*p12*sin(turn)*cos(turn)+p22*sin(turn)**2
-    second = p11*sin(turn)**2-2*p12*sin(turn)*cos(turn)+p22*cos(turn)**2
-    major, minor = sqrt(max(first, 0.)), sqrt(max(second, 0.))
-    if min(major, minor) <= EPS:
-        raise ValueError('Elips sıfır boyutlu çıkıyor; çizgileri değiştirin.')
-    x, y = center
-    return ellipse(center, (x+major*cos(turn), y+major*sin(turn)), (x-minor*sin(turn), y+minor*cos(turn)))
+    center = ((b*e-c*d)/det, (b*d-a*e)/det)
+    k = -(a*center[0]**2+2*b*center[0]*center[1]+c*center[1]**2+2*d*center[0]+2*e*center[1]+f)
+    if abs(k) <= 1e-18:
+        raise ValueError('Bu dört çizgiye teğet elips yok; bir dörtgenin dört kenarını seçin.')
+    return _ellipse_from_conic(center, a/k, 2*b/k, c/k)

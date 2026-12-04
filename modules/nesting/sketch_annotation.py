@@ -60,6 +60,30 @@ class Note:
     text: str
     height: float = 3.5
     angle: float = 0.
+    font: str = 'standard'                       # key of FONTS (LibreCAD default font "standard")
+    align: str = 'bottom_left'                   # vertical_horizontal of ALIGNMENTS; bottom = last baseline
+
+
+# LibreCAD text alignment: (vertical, horizontal) → title, DXF TEXT alignment, MTEXT attachment point.
+ALIGNMENTS = {'bottom_left': ('Sol alt', 'LEFT', 7), 'bottom_center': ('Orta alt', 'CENTER', 8),
+              'bottom_right': ('Sağ alt', 'RIGHT', 9), 'middle_left': ('Sol orta', 'MIDDLE_LEFT', 4),
+              'middle_center': ('Orta', 'MIDDLE_CENTER', 5), 'middle_right': ('Sağ orta', 'MIDDLE_RIGHT', 6),
+              'top_left': ('Sol üst', 'TOP_LEFT', 1), 'top_center': ('Orta üst', 'TOP_CENTER', 2),
+              'top_right': ('Sağ üst', 'TOP_RIGHT', 3)}
+
+
+# Text fonts: key → (title, DXF text style, font file, screen font family; '' = the application font).
+FONTS = {'standard': ('Standart', 'Standard', 'txt', ''),
+         'iso': ('ISO', 'GOKWORKS-ISO', 'isocp.shx', 'ISOCPEUR'),
+         'arial': ('Arial', 'GOKWORKS-ARIAL', 'arial.ttf', 'Arial')}
+
+
+def text_style(document, font):
+    """The DXF text style of ``font``, created on first use."""
+    _title, style, file, _family = FONTS.get(font, FONTS['standard'])
+    if style not in document.styles:
+        document.styles.new(style, dxfattribs={'font': file})
+    return style
 
 
 @dataclass(frozen=True)
@@ -374,16 +398,17 @@ def write_annotations(space, annotations):
             space.add_point(item.position, dxfattribs={'layer': POINT_LAYER})
             continue
         if isinstance(item, Note):
+            _title, single, attachment = ALIGNMENTS.get(item.align, ALIGNMENTS['bottom_left'])
             if '\n' in item.text:                       # LibreCAD mtext: lines joined with \P
-                turn = radians(item.angle)
-                top = (item.position[0]-sin(turn)*item.height, item.position[1]+cos(turn)*item.height)
                 space.add_mtext(item.text.replace('\n', '\\P'), dxfattribs={
-                    'layer': TEXT_LAYER, 'char_height': item.height, 'insert': top,
-                    'rotation': item.angle, 'attachment_point': 1})
+                    'layer': TEXT_LAYER, 'char_height': item.height, 'insert': item.position,
+                    'rotation': item.angle, 'attachment_point': attachment, 'style': text_style(document, item.font)})
                 continue
+            from ezdxf.enums import TextEntityAlignment
             text = space.add_text(item.text, height=item.height,
-                                  dxfattribs={'layer': TEXT_LAYER, 'rotation': item.angle})
-            text.set_placement(item.position)
+                                  dxfattribs={'layer': TEXT_LAYER, 'rotation': item.angle,
+                                              'style': text_style(document, item.font)})
+            text.set_placement(item.position, align=TextEntityAlignment[single])
             continue
         attributes = {'layer': DIMENSION_LAYER}
         overrides = {'dimtxt': item.height, 'dimasz': ARROW, 'dimdec': 3, 'dimdsep': ord(',')}
