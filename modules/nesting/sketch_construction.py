@@ -36,6 +36,10 @@ METHODS = {
             'Dik çizilecek çizgiyi seçin.',
             'Dik çizginin başlayacağı noktayı belirtin.',
         )),
+        'relative': Method('Çizgiye göre açılı', (
+            'Temel çizgiyi seçin; açı ve uzunluğu alanlara yazın.',
+            'Çizginin temel çizgi üzerindeki başlangıç yerini tıklayın.',
+        )),
         'bisector': Method('Açıortay', (
             'Uzunluğu ayarlayın. Birinci çizginin açı içindeki tarafını seçin.',
             'İkinci çizginin açı içindeki tarafını seçin.',
@@ -364,6 +368,17 @@ def orthogonal_line(base, point):
     if distance(foot, point) <= EPS:
         raise ValueError('Nokta çizginin üzerinde; dik çizgi için çizgi dışında bir nokta seçin.')
     return Line(point, foot)
+
+
+def relative_line(base, point, angle, length):
+    """LibreCAD ``lr``: from the foot of ``point`` on ``base``, ``angle`` degrees from the base direction."""
+    dx, dy = base.end[0]-base.start[0], base.end[1]-base.start[1]
+    t = ((point[0]-base.start[0])*dx+(point[1]-base.start[1])*dy)/(dx*dx+dy*dy)
+    foot = base.start[0]+t*dx, base.start[1]+t*dy
+    if not length > EPS:
+        raise ValueError('Çizgi uzunluğu sıfırdan büyük olmalı.')
+    direction = atan2(dy, dx)+radians(angle)
+    return Line(foot, (foot[0]+length*cos(direction), foot[1]+length*sin(direction)))
 
 
 def bisector_line(first, first_pick, second, second_pick, length):

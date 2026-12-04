@@ -156,3 +156,11 @@ def test_leader_by_command_line_is_an_annotation_and_a_dxf_leader(window, qtbot,
     assert len(space.query('LEADER')) == 1 and space.query('TEXT')[0].dxf.text == 'Ø20 delik'
     part, = read_dxf(path, material='S235JR', thickness=2., quantity=1)
     assert len(part.polygon.interiors) == 1
+
+
+def test_fit_keeps_dimensions_and_text_in_view(window, qtbot):
+    sketch = start(qtbot, window, PLATE)
+    sketch.commit(sketch.entities, annotations=[Note((0., 140.), 'Uzak not'), Mark((-80., 30.))])
+    sketch.view.fit()
+    visible = sketch.view.mapToScene(sketch.view.viewport().rect()).boundingRect()
+    assert visible.contains(0., -140.) and visible.contains(-80., -30.) and visible.contains(100., 0.)
