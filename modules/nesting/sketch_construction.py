@@ -1,7 +1,7 @@
 """Drafting commands for the existing exact line, arc and circle primitives."""
 
 from dataclasses import dataclass
-from math import atan2, cos, degrees, hypot, isfinite, pi, radians, sin, tan
+from math import acos, atan2, cos, degrees, hypot, isfinite, pi, radians, sin, tan
 
 from .sketch import EPS, Arc, Circle, Line, arc_through, distance, fillet, line_projection, on_curve, rectangle
 from .sketch_snap import intersections
@@ -14,6 +14,37 @@ class Method:
 
 
 METHODS = {
+    # LibreCAD 2.2.1 line tools: l, aline, lh, lv, bi, lt, or/lo.
+    'line': {
+        'chain': Method('İki nokta (zincir)', (
+            'Başlangıç noktasını belirtin.',
+            'Sonraki noktayı tıklayın, uzunluk girin veya C ile kapatın.',
+        )),
+        'angle': Method('Açılı', (
+            'Açıyı ayarlayın ve başlangıç noktasını belirtin.',
+            'Uzunluğu yazın veya bitişi tıklayın.',
+        )),
+        'horizontal': Method('Yatay', (
+            'Başlangıç noktasını belirtin.',
+            'Uzunluğu yazın veya bitişi tıklayın.',
+        )),
+        'vertical': Method('Dikey', (
+            'Başlangıç noktasını belirtin.',
+            'Uzunluğu yazın veya bitişi tıklayın.',
+        )),
+        'orthogonal': Method('Çizgiye dik', (
+            'Dik çizilecek çizgiyi seçin.',
+            'Dik çizginin başlayacağı noktayı belirtin.',
+        )),
+        'bisector': Method('Açıortay', (
+            'Uzunluğu ayarlayın. Birinci çizginin açı içindeki tarafını seçin.',
+            'İkinci çizginin açı içindeki tarafını seçin.',
+        )),
+        'tangent_point': Method('Noktadan daireye teğet', (
+            'Teğetin başlayacağı noktayı belirtin.',
+            'Yay veya daireyi teğetin değeceği taraftan tıklayın.',
+        )),
+    },
     'circle': {
         'center_point': Method('Merkez ve çevre', (
             'Dairenin merkezini belirtin.',
@@ -259,6 +290,69 @@ def centered_arc(center, start, end, clockwise=False):
     if clockwise:
         sweep -= 360
     return Arc(start,position(center,radius,b),center,radius,a,sweep)
+
+
+def angled_line(start, point, angle):
+    """Line from ``start`` along ``angle`` (degrees) to the projection of ``point``."""
+    ux, uy = cos(radians(angle)), sin(radians(angle))
+    reach = (point[0]-start[0])*ux+(point[1]-start[1])*uy
+    if abs(reach) <= EPS:
+        raise ValueError('Bitişi çizginin yönünde seçin veya uzunluğu yazın.')
+    return Line(start, (start[0]+reach*ux, start[1]+reach*uy))
+
+
+def orthogonal_line(base, point):
+    """From ``point`` to its perpendicular foot on the (infinite) line ``base``."""
+    foot = line_projection(Line(base.start, base.end), point, clamp=False)
+    if foot is None:                                     # beyond the ends: use the support line
+        dx, dy = base.end[0]-base.start[0], base.end[1]-base.start[1]
+        t = ((point[0]-base.start[0])*dx+(point[1]-base.start[1])*dy)/(dx*dx+dy*dy)
+        foot = base.start[0]+t*dx, base.start[1]+t*dy
+    if distance(foot, point) <= EPS:
+        raise ValueError('Nokta çizginin üzerinde; dik çizgi için çizgi dışında bir nokta seçin.')
+    return Line(point, foot)
+
+
+def bisector_line(first, first_pick, second, second_pick, length):
+    from .sketch_transform import _kept_end, corner_of
+    if not length > 0:
+        raise ValueError('Açıortay uzunluğu sıfırdan büyük olmalı.')
+    corner = corner_of(first, second)
+    units = []
+    for line, pick in ((first, first_pick), (second, second_pick)):
+        far = _kept_end(line, pick, corner)
+        size = distance(corner, far)
+        if size <= EPS:
+            raise ValueError('Seçilen taraf köşeden farklı olmalı.')
+        units.append(((far[0]-corner[0])/size, (far[1]-corner[1])/size))
+    bx, by = units[0][0]+units[1][0], units[0][1]+units[1][1]
+    size = hypot(bx, by)
+    if size <= EPS:
+        raise ValueError('Seçilen taraflar zıt yönde; açıortay tanımsız.')
+    return Line(corner, (corner[0]+bx/size*length, corner[1]+by/size*length))
+
+
+def tangent_from_point(point, curve, pick):
+    """Tangent from ``point`` to a circle or arc, touching on the side nearer ``pick``."""
+    cx, cy = curve.center
+    gap = distance(point, curve.center)
+    if gap <= curve.radius+EPS:
+        raise ValueError('Nokta dairenin dışında olmalı.')
+    base = atan2(point[1]-cy, point[0]-cx)
+    spread = acos(curve.radius/gap)
+    touches = [(cx+curve.radius*cos(base+sign*spread), cy+curve.radius*sin(base+sign*spread)) for sign in (1, -1)]
+    touch = min(touches, key=lambda candidate: distance(candidate, pick))
+    if not on_curve(curve, touch):
+        raise ValueError('Teğet noktası yayın dışında kalıyor; yayın diğer tarafını seçin.')
+    return Line(point, touch)
+
+
+def line_construction(method, points, angle):
+    if method == 'horizontal':
+        return [angled_line(*points, 0.)]
+    if method == 'vertical':
+        return [angled_line(*points, 90.)]
+    return [angled_line(*points, angle)]
 
 
 def polygon(method, points, sides):

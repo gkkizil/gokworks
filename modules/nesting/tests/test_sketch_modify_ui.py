@@ -189,3 +189,29 @@ def test_polygon_tool_by_command_line_with_typed_sides(window, qtbot):
     send_command(qtbot, sketch, '50,0')
     send_command(qtbot, sketch, '60,0')
     assert len(sketch.entities) == 16 and all(distance(e.start, e.end) == approx(10) for e in sketch.entities[8:])
+
+
+def test_line_methods_from_the_command_line(window, qtbot):
+    sketch = start(qtbot, window, (Line((0., 0.), (60., 0.)), Circle((100., 0.), 10.)))
+    send_command(qtbot, sketch, 'LH')
+    send_command(qtbot, sketch, '0,20')
+    send_command(qtbot, sketch, '25')                                         # typed length
+    assert ends(sketch.entities[-1]) == [0, 20, 25, 20]
+    send_command(qtbot, sketch, 'ALINE')
+    assert sketch.line_angle.isVisibleTo(sketch)
+    send_command(qtbot, sketch, '90')                                         # angle before the first point
+    send_command(qtbot, sketch, '70,0')
+    send_command(qtbot, sketch, '15')
+    assert ends(sketch.entities[-1]) == [70, 0, 70, 15]
+    send_command(qtbot, sketch, 'OR')
+    click(qtbot, sketch, (30., 0.))
+    send_command(qtbot, sketch, '20,-12')
+    assert ends(sketch.entities[-1]) == [20, -12, 20, 0]
+    send_command(qtbot, sketch, 'LT')
+    send_command(qtbot, sketch, '100,30')
+    click(qtbot, sketch, (108., 6.))
+    tangent = sketch.entities[-1]
+    assert tangent.start == (100., 30.) and tangent.end[0] > 100.
+    assert ((tangent.end[0]-100.)**2 + tangent.end[1]**2) == approx(100.)    # touches the circle
+    send_command(qtbot, sketch, 'L')
+    assert sketch.method == 'chain'

@@ -165,6 +165,26 @@ def _draft_method_icon(painter, name):
             for x,dx in ((6,1),(42,-1)):
                 painter.drawPolyline([QPointF(x+5*dx,6),QPointF(x,10),QPointF(x+5*dx,14)])
                 painter.drawLine(x,16,x,26)
+    elif tool=='line':
+        if method=='chain':
+            painter.drawPolyline([QPointF(6,38),QPointF(20,12),QPointF(42,30)])
+            markers((6,38),(20,12),(42,30))
+        elif method=='angle':
+            painter.drawLine(6,40,40,12); painter.drawLine(6,40,42,40)
+            painter.drawArc(QRectF(-10,24,32,32),0,40*16)
+        elif method=='horizontal':
+            painter.drawLine(6,24,42,24); markers((6,24))
+        elif method=='vertical':
+            painter.drawLine(24,6,24,42); markers((24,42))
+        elif method=='orthogonal':
+            painter.drawLine(6,40,42,40); painter.drawLine(24,40,24,8)
+            painter.drawPolyline([QPointF(24,32),QPointF(32,32),QPointF(32,40)])
+        elif method=='bisector':
+            painter.drawLine(6,40,42,40); painter.drawLine(6,40,30,8)
+            _dashed(painter,6,40,42,22)
+        else:
+            painter.drawEllipse(22,16,22,22); painter.drawLine(4,8,33,16)
+            markers((4,8))
     elif tool=='polygon':
         painter.drawPolygon(_hexagon())
         if method=='center_corner':

@@ -117,3 +117,23 @@ def test_regular_polygons_from_center_corner_side_and_two_corners():
     assert triangle[1].end == approx((5, 10*cos(pi/6)))             # apex left of the first edge (CCW)
     with pytest.raises(ValueError, match='Kenar sayısı'):
         polygon('center_corner', [(0, 0), (1, 0)], 2)
+
+
+def test_line_methods_angle_orthogonal_bisector_and_tangent():
+    from math import sqrt
+    from modules.nesting.sketch_construction import (angled_line, bisector_line, orthogonal_line,
+                                                     tangent_from_point)
+    assert pts(angled_line((0, 0), (10, 3), 0)) == [0, 0, 10, 0]
+    assert pts(angled_line((0, 0), (5, 5), 90)) == [0, 0, 0, 5]
+    slanted = angled_line((0, 0), (10, 10), 45)
+    assert slanted.end == approx((10, 10))
+    assert pts(orthogonal_line(Line((0, 0), (10, 0)), (4, 7))) == [4, 7, 4, 0]
+    assert pts(orthogonal_line(Line((0, 0), (10, 0)), (15, 3))) == [15, 3, 15, 0]   # beyond the end
+    with pytest.raises(ValueError, match='üzerinde'):
+        orthogonal_line(Line((0, 0), (10, 0)), (4, 0))
+    half = bisector_line(Line((0, 0), (10, 0)), (5, 0), Line((0, 0), (0, 10)), (0, 5), sqrt(2))
+    assert pts(half) == [0, 0, 1, 1]
+    touch = tangent_from_point((10, 0), Circle((0, 0), 5), (2, 5))
+    assert touch.start == (10, 0) and touch.end == approx((2.5, 5*sqrt(3)/2))
+    with pytest.raises(ValueError, match='dışında'):
+        tangent_from_point((1, 0), Circle((0, 0), 5), (0, 5))

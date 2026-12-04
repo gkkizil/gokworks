@@ -77,12 +77,15 @@ Geometri türleri: Ç = çizgi, Y = yay, D = daire.
 
 | LibreCAD aracı (komut) | GOKWORKS | Durum | Eksikler |
 | --- | --- | --- | --- |
-| Line 2 points (`l`, `li`, `line`) | Çizgi (`L`) | Tamam | Zincir, `C` ile kapatma, `@X,Y`, `@d<a`, uzunluk yazma, Ortho. |
-| Horizontal / vertical (`lh`, `lv`), angle (`aline`) | Ortho (F8) ve `@d<a` | Kısmi | Ayrı araç yok. |
+| Line 2 points (`l`, `li`, `line`) | Çizgi › İki nokta (zincir) (`L`) | Tamam | Zincir, `C` ile kapatma, `@X,Y`, `@d<a`, uzunluk yazma, Ortho. |
+| Angle (`aline`), horizontal (`lh`), vertical (`lv`) | Çizgi › Açılı, Yatay, Dikey | Tamam | Açı alanı; ikinci noktada uzunluk yazılabilir. `test_sketch_modify_ui` |
+| Orthogonal (`or`, `lo`) | Çizgi › Çizgiye dik | Tamam | Noktadan seçilen çizgiye (uzantısına) dik. |
+| Bisector (`bi`) | Çizgi › Açıortay | Kısmi | Uzunluk alanı; LibreCAD'deki çoklu açıortay sayısı yok. |
+| Tangent point–circle (`lt`) | Çizgi › Noktadan daireye teğet | Tamam | Tıklanan taraf seçilir; yayda teğet noktası yay üzerinde olmalı. |
 | Rectangle (`re`, `rect`) | Dikdörtgen (`REC`) › Karşılıklı köşeler, Döndürülmüş | Tamam | |
 | Parallel (`pa`, `ll`, `lineoff`) | Ötele | Tamam | |
 | Polygons (`pp`, `pv`, `p2`) | Çokgen › Merkez ve köşe, Merkez ve kenar ortası, İki komşu köşe | Tamam | Kenar sayısı alanı veya komut satırına sayı. `test_sketch_transform`, `test_sketch_modify_ui` |
-| Bisector (`bi`), tangent (`lt`, `lc`), orthogonal (`or`, `lo`), relative angle (`lr`) | — | Yok | |
+| Tangent circle–circle (`lc`), relative angle (`lr`), freehand | — | Yok | |
 | Circle center, point (`c`, `ci`) | Daire (`C`) › Merkez ve çevre | Tamam | |
 | Circle 2 points (`c2`), 3 points (`c3`), center–radius (`cr`), tan-tan-radius (`tr`) | Daire › Çap üzerinden 2 nokta (`2P`), Çevreden 3 nokta (`3P`), Merkez ve sabit yarıçap, Teğet-teğet-yarıçap (`TTR`) | Tamam | `C2`, `C3`, `CR` LibreCAD adlarıyla da çalışır. |
 | Diğer daire yöntemleri (`cc`, `td`, `tc`, `t3`) | — | Yok | |
