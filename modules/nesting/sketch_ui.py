@@ -4,7 +4,7 @@ from math import atan2, ceil, degrees, floor, isfinite
 from pathlib import Path
 import re
 
-from PySide6.QtCore import QLineF, QPoint, QRect, QRectF, QSize, Qt, Signal
+from PySide6.QtCore import QEvent, QLineF, QPoint, QRect, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QActionGroup, QColor, QFont, QFontMetricsF, QKeySequence, QTransform, QPainter, QPainterPath, QPainterPathStroker, QPen, QShortcut
 from PySide6.QtWidgets import (
     QButtonGroup, QCheckBox, QComboBox, QDialog, QDoubleSpinBox, QFileDialog, QFrame,
@@ -468,7 +468,7 @@ class SketchPage(QWidget):
 
         self.view = SketchView(nesting.context.appearance,self)
         self.selection = SketchSelection(self)
-        panel.addLayout(self.build_toolbar())
+        panel.addWidget(self.build_ribbon())
         panel.addWidget(self.view,1)
         numeric = QHBoxLayout(); panel.addLayout(numeric)
         self.x = millimetres(-100000.,0.); self.y = millimetres(-100000.,0.)
@@ -684,6 +684,30 @@ class SketchPage(QWidget):
         self.set_method_icons()
         for command in self.findChildren(QToolButton):
             command.setIcon(icon(command.property('sketchIcon'),self.view.colors['accent']))
+
+    def build_ribbon(self):
+        """The tool groups in a strip whose minimum is the icon-only width, so the page (and the
+        docks beside it) may shrink below the labelled width; ``fit_ribbon`` then drops the labels."""
+        ribbon = QWidget(self)
+        toolbar = self.build_toolbar()
+        toolbar.setContentsMargins(0,0,0,0)
+        ribbon.setLayout(toolbar)
+        self.ribbon = ribbon
+        self.ribbon_text_width = toolbar.minimumSize().width()
+        for control in self.ribbon_buttons:
+            control.setToolButtonStyle(Qt.ToolButtonIconOnly)
+        for box in ribbon.findChildren(QGroupBox):
+            box.layout().invalidate()       # hidden widgets do not invalidate their parents' layouts
+            box.updateGeometry()
+        toolbar.invalidate()
+        ribbon.setMinimumWidth(toolbar.minimumSize().width())
+        ribbon.installEventFilter(self)
+        return ribbon
+
+    def eventFilter(self,watched,event):
+        if watched is getattr(self,'ribbon',None) and event.type()==QEvent.Resize:
+            self.fit_ribbon()
+        return super().eventFilter(watched,event)
 
     def build_toolbar(self):
         toolbar = QHBoxLayout()
@@ -1186,15 +1210,10 @@ class SketchPage(QWidget):
             return self.accept_point(*position(center,distance(center,start),angle+sweep))
         raise ValueError('Noktayı X,Y, @X,Y veya @mesafe<açı biçiminde girin.')
 
-    WIDE_RIBBON = 1060
-
-    def resizeEvent(self,event):
-        super().resizeEvent(event)
-        self.fit_ribbon()
-
     def fit_ribbon(self):
         """Names beside the icons when there is room, LibreCAD-style icons with tooltips otherwise."""
-        style = Qt.ToolButtonTextBesideIcon if self.width()>=self.WIDE_RIBBON else Qt.ToolButtonIconOnly
+        wide = self.ribbon.width()>=self.ribbon_text_width
+        style = Qt.ToolButtonTextBesideIcon if wide else Qt.ToolButtonIconOnly
         for control in self.ribbon_buttons:
             if control.toolButtonStyle()!=style:
                 control.setToolButtonStyle(style)
