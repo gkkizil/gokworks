@@ -307,6 +307,9 @@ METHODS = {
             'Kırılma noktasını tıklayın.',
             'Sonraki noktayı tıklayın veya Enter ile bitirin.',
         )),
+        'hatch': Method('Tarama', (
+            'Açı ve aralığı ayarlayın; taranacak kapalı bölgenin içine tıklayın (delikler boş kalır).',
+        )),
         'erase': Method('Ölçü veya yazıyı sil', (
             'Silinecek ölçüyü veya yazıyı tıklayın.',
         )),

@@ -18,6 +18,8 @@ DIMENSION_LAYER = 'GOKWORKS-OLCU'
 TEXT_LAYER = 'GOKWORKS-YAZI'
 POINT_LAYER = 'GOKWORKS-NOKTA'
 GUIDE_LAYER = 'GOKWORKS-YARDIMCI'
+HATCH_LAYER = 'GOKWORKS-TARAMA'
+MAX_HATCH_LINES = 2000
 GUIDE_REACH = 2000.   # drawn half length of an infinite construction line (mm)
 ARROW = 2.5          # tick length (mm)
 GAP = 1.             # text clearance from the dimension line (mm)
@@ -184,12 +186,84 @@ def _ticks(point, ux, uy, sign):
     return result
 
 
+@dataclass(frozen=True)
+class Hatch:
+    """LibreCAD hatch (``ha``) of one closed region: parallel lines, never part of the cut.
+
+    ``loops`` holds the outer boundary first, then the holes; ``angle`` is the
+    direction of the lines (ANSI31 is 45°) and ``spacing`` their distance.
+    """
+    loops: tuple
+    angle: float = 45.
+    spacing: float = 3.
+    height: float = 0.
+
+
+def _samples(entity):
+    from .sketch import Arc, Circle, Curve, Line
+    if isinstance(entity, Line):
+        return [entity.start, entity.end]
+    if isinstance(entity, Curve):
+        return list(entity.points)
+    sweep = 360. if isinstance(entity, Circle) else entity.sweep
+    start = 0. if isinstance(entity, Circle) else entity.angle
+    count = max(8, int(abs(sweep)/3))
+    (cx, cy), r = entity.center, entity.radius
+    points = [(cx+r*cos(radians(start+sweep*k/count)), cy+r*sin(radians(start+sweep*k/count))) for k in range(count+1)]
+    if isinstance(entity, Arc):
+        points[0], points[-1] = entity.start, entity.end      # exact shared ends keep the region closed
+    else:
+        points[-1] = points[0]
+    return points
+
+
+def hatch_at(entities, point, angle=45., spacing=3.):
+    """The hatch of the closed region around ``point`` (holes inside it stay empty)."""
+    from shapely.geometry import LineString, Point as ShapelyPoint
+    from shapely.ops import polygonize, unary_union
+    if not spacing > 0:
+        raise ValueError('Tarama aralığı sıfırdan büyük olmalı.')
+    lines = [LineString(_samples(entity)) for entity in entities]
+    faces = list(polygonize(unary_union(lines))) if lines else []
+    face = next((face for face in faces if face.contains(ShapelyPoint(point))), None)
+    if face is None:
+        raise ValueError('Tıklanan yer kapalı bir konturun içinde değil.')
+    loops = (tuple(face.exterior.coords), *(tuple(ring.coords) for ring in face.interiors))
+    item = Hatch(loops, angle, spacing)
+    hatch_segments(item)                                    # checks the line count
+    return item
+
+
+def hatch_segments(item):
+    """The hatch lines clipped to the region."""
+    from math import ceil, floor
+    from shapely import affinity
+    from shapely.geometry import LineString, Polygon
+    region = affinity.rotate(Polygon(item.loops[0], item.loops[1:]), -item.angle, origin=(0, 0))
+    left, bottom, right, top = region.bounds
+    first, last = ceil(bottom/item.spacing), floor(top/item.spacing)
+    if last-first+1 > MAX_HATCH_LINES:
+        raise ValueError('Tarama aralığı bu bölge için çok küçük.')
+    turn, segments = radians(item.angle), []
+    c, s = cos(turn), sin(turn)
+    for row in range(first, last+1):
+        y = row*item.spacing
+        cut = LineString([(left-1, y), (right+1, y)]).intersection(region)
+        for piece in getattr(cut, 'geoms', [cut]):
+            if piece.geom_type == 'LineString' and piece.length > EPS:
+                (x1, y1), (x2, y2) = piece.coords[0], piece.coords[-1]
+                segments.append(((x1*c-y1*s, x1*s+y1*c), (x2*c-y2*s, x2*s+y2*c)))
+    return segments
+
+
 def layout(item):
     """(segments, text position, text angle, text) to draw a dimension or a note."""
     if isinstance(item, Note):
         return [], item.position, item.angle, item.text
     if isinstance(item, Guide):
         return [guide_segment(item)], item.point, 0., ''
+    if isinstance(item, Hatch):
+        return hatch_segments(item), item.loops[0][0], 0., ''
     if isinstance(item, Leader):
         points = item.points
         (tx, ty), (nx, ny) = points[0], points[1]
@@ -269,7 +343,15 @@ def write_annotations(space, annotations):
     for name, color in ((DIMENSION_LAYER, 3), (TEXT_LAYER, 5), (POINT_LAYER, 1), (GUIDE_LAYER, 8)):
         if name not in document.layers:
             document.layers.add(name, color=color)
+    if any(isinstance(item, Hatch) for item in annotations) and HATCH_LAYER not in document.layers:
+        document.layers.add(HATCH_LAYER, color=8)
     for item in annotations:
+        if isinstance(item, Hatch):
+            hatch = space.add_hatch(dxfattribs={'layer': HATCH_LAYER})
+            hatch.set_pattern_fill('ANSI31', scale=item.spacing/3.175, angle=item.angle-45.)
+            for k, loop in enumerate(item.loops):
+                hatch.paths.add_polyline_path(loop[:-1], is_closed=True, flags=1 if k == 0 else 0)
+            continue
         if isinstance(item, Guide):
             space.add_xline(item.point, (cos(radians(item.angle)), sin(radians(item.angle))), dxfattribs={'layer': GUIDE_LAYER})
             continue

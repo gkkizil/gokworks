@@ -20,7 +20,7 @@ from .sketch import Arc, Circle, Curve, Line, distance, distance_to_entity, draw
 from .sketch_polyline import delete_between, delete_node, offset_chain, trim_segments
 from .sketch_construction import METHODS, bisector_line, circle_with_radius, line_construction, orthogonal_line, relative_line, tangent_arc, tangent_between, tangent_from_point,\
      circle_by_arc, construction, coordinate, fillet_pair, tangent_circle_through, position, scalar, tangent_circle
-from .sketch_annotation import AngularDimension, Guide, Leader, Mark, Note, RadialDimension, angular_dimension, guide_segment, guide_through, layout, leader, linear_dimension, nearest_annotation
+from .sketch_annotation import AngularDimension, Guide, Hatch, Leader, Mark, Note, RadialDimension, angular_dimension, guide_segment, guide_through, hatch_at, layout, leader, linear_dimension, nearest_annotation
 from .sketch_properties import properties, with_properties
 from .sketch_info import entity_length, line_angle, point_distance, polygon_area
 from .sketch_modify import extend, length, lengthen, reversed_entity, trim, trim_two
@@ -428,6 +428,7 @@ class SketchPage(QWidget):
         'dg':('dimension','angular'),'dimangular':('dimension','angular'),'açıölçü':('dimension','angular'),
         'dr':('dimension','radius'),'dd':('dimension','diameter'),'dim':('dimension','aligned'),
         'ölçü':('dimension','aligned'),
+        'ha':('text','hatch'),'hatch':('text','hatch'),'tara':('text','hatch'),'tarama':('text','hatch'),
         'ld':('text','leader'),'leader':('text','leader'),'kılavuz':('text','leader'),'tx':('text','place'),'mt':('text','place'),'text':('text','place'),
         'yazı':('text','place'),
         'dist':('info','distance'),'distance':('info','distance'),'mesafe':('info','distance'),'bilgi':('info','distance'),
@@ -885,6 +886,8 @@ class SketchPage(QWidget):
         self.second_angle_label = field('Açı 2 (°)',self.second_angle)
         self.line_length = millimetres(.001,50.)
         self.line_length_label = field('Uzunluk (mm)',self.line_length)
+        self.hatch_spacing = millimetres(.1,3.)
+        self.hatch_spacing_label = field('Tarama aralığı (mm)',self.hatch_spacing)
         self.text_height = millimetres(.1,3.5)
         self.text_height_label = field('Yazı yüksekliği (mm)',self.text_height)
         self.note_text = QLineEdit()
@@ -924,6 +927,7 @@ class SketchPage(QWidget):
             'angle':(self.line_angle_label,self.line_angle),
             'angle2':(self.second_angle_label,self.second_angle),
             'length':(self.line_length_label,self.line_length),
+            'spacing':(self.hatch_spacing_label,self.hatch_spacing),
             'text':(self.note_text,),
         }
         box.setMinimumHeight(self.radius.sizeHint().height())
@@ -946,7 +950,7 @@ class SketchPage(QWidget):
         if key=='dimension':
             return {'height'}
         if key=='text':
-            return {'text','height'} if method in ('place','leader') else set()
+            return {'text','height'} if method in ('place','leader') else {'angle','spacing'} if method=='hatch' else set()
         if key=='circle' and method not in ('diameter_points','through_points'):
             return {'radius'}
         if key=='fillet':
@@ -1535,6 +1539,8 @@ class SketchPage(QWidget):
         height = self.text_height.value()
         if (key,method)==('text','leader'):
             return None
+        if (key,method)==('text','hatch'):
+            return hatch_at(self.entities,point,45.+self.line_angle.value(),self.hatch_spacing.value())
         if key=='text':
             text = self.note_text.text().strip().replace('\\P','\n').replace('\\p','\n')
             if not text:
@@ -1567,7 +1573,7 @@ class SketchPage(QWidget):
         if item is None:
             return (),guide,None
         self.annotation_draft = (item,)
-        detail = None if isinstance(item,Note) else layout(item)[3]+('' if isinstance(item,AngularDimension) else ' mm')
+        detail = None if isinstance(item,(Note,Hatch)) else layout(item)[3]+('' if isinstance(item,AngularDimension) else ' mm')
         return (),(),detail
 
     def accept_annotation(self,point):
