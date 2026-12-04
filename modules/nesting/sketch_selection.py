@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from PySide6.QtCore import QPoint, Qt
 from PySide6.QtWidgets import QApplication
 
-from .sketch import Arc, Line, Point, connected_contour, distance, distance_to_entity, grip_points, move_grip, translated
+from .sketch import Arc, Curve, Line, Point, connected_contour, distance, distance_to_entity, grip_points, move_grip, translated
 
 
 @dataclass
@@ -51,7 +51,9 @@ class SketchSelection:
         if len(self.indices) != 1:
             return f'{len(self.indices)} öğe seçili · Sürükleyin veya ΔX / ΔY girin.'
         entity = self.entities[next(iter(self.indices))]
-        if isinstance(entity, Line):
+        if isinstance(entity, Curve):
+            description = 'Elips' if entity.kind == 'ellipse' else 'Spline'
+        elif isinstance(entity, Line):
             description = f'Çizgi · {distance(entity.start, entity.end):g} mm'
         else:
             kind = 'Yay' if isinstance(entity, Arc) else 'Daire'

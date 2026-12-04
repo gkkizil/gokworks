@@ -3,7 +3,8 @@
 from dataclasses import dataclass
 from math import acos, atan2, cos, degrees, hypot, isfinite, pi, radians, sin, tan
 
-from .sketch import EPS, Arc, Circle, Line, arc_through, distance, fillet, line_projection, on_curve, rectangle
+from .sketch import (EPS, Arc, Circle, Line, arc_through, distance, ellipse, ellipse_param, fillet, line_projection,
+                     on_curve, rectangle, spline_through)
 from .sketch_snap import intersections
 
 
@@ -106,6 +107,33 @@ METHODS = {
         'tangential': Method('Teğet yay (uçtan devam)', (
             'Yayın teğet devam edeceği çizgi veya yayı ucuna yakın tıklayın.',
             'Yayın bitiş noktasını belirtin.',
+        )),
+    },
+    # LibreCAD 2.2.1 ellipse (ea / ei) and spline (spl / stp) tools.
+    'curve': {
+        'ellipse_axes': Method('Elips (merkez, iki eksen)', (
+            'Elipsin merkezini belirtin.',
+            'Ana eksenin ucunu belirtin.',
+            'İkinci eksenin uzunluğunu veren noktayı belirtin.',
+        )),
+        'ellipse_arc': Method('Eliptik yay', (
+            'Elipsin merkezini belirtin.',
+            'Ana eksenin ucunu belirtin.',
+            'İkinci eksenin uzunluğunu veren noktayı belirtin.',
+            'Yayın başlangıç yönünü tıklayın.',
+            'Yayın bitiş yönünü tıklayın (saat yönünün tersine).',
+        )),
+        'ellipse_box': Method('Kutuya oturan elips', (
+            'Kutunun ilk köşesini belirtin.',
+            'Karşı köşeyi tıklayın veya @en,boy girin.',
+        )),
+        'spline_points': Method('Noktalardan geçen spline', (
+            "Spline'ın ilk noktasını belirtin.",
+            'Sonraki noktayı tıklayın; Enter bitirir, ilk noktaya tıklamak kapatır.',
+        )),
+        'spline_control': Method('Kontrol noktalı spline', (
+            'İlk kontrol noktasını belirtin.',
+            'Sonraki kontrol noktasını tıklayın; en az dört nokta, Enter bitirir.',
         )),
     },
     'rectangle': {
@@ -511,8 +539,35 @@ def polygon(method, points, sides):
     return [Line(a, b) for a, b in zip(corners, corners[1:])]
 
 
+def curve_construction(method, points):
+    """Ellipse or spline from the clicked points (see METHODS['curve'])."""
+    if method.startswith('spline'):
+        return spline_through(points, control=method=='spline_control')
+    if method=='ellipse_box':
+        (x1, y1), (x2, y2) = points
+        center = (x1+x2)/2, (y1+y2)/2
+        half_x, half_y = abs(x2-x1)/2, abs(y2-y1)/2
+        if min(half_x, half_y) <= EPS:
+            raise ValueError('Kutunun eni ve boyu sıfırdan büyük olmalı.')
+        horizontal = (center[0]+half_x, center[1]), (center[0], center[1]+half_y)
+        major, minor = horizontal if half_x >= half_y else horizontal[::-1]
+        return ellipse(center, major, minor)
+    center, major, minor = points[:3]
+    whole = ellipse(center, major, minor)
+    if method=='ellipse_axes':
+        return whole
+    start = ellipse_param(whole, points[3]) % (2*pi)
+    end = ellipse_param(whole, points[4]) % (2*pi)
+    sweep = (end-start) % (2*pi)
+    if sweep <= 1e-9:
+        raise ValueError('Yayın başlangıç ve bitiş yönleri farklı olmalı.')
+    return ellipse(center, major, whole.definition[2], (start, start+sweep))
+
+
 def construction(tool, method, points, size, sides=6):
     """Build the same exact geometry for a cursor preview or a confirmed point."""
+    if tool=='curve':
+        return [curve_construction(method, points)]
     if tool=='polygon':
         return polygon(method, points, sides)
     if tool=='circle':

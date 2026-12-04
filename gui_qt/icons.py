@@ -163,6 +163,30 @@ def _draft_method_icon(painter, name):
                 painter.drawPolyline([QPointF(38,20),QPointF(42,26),QPointF(45,20)])
             else:
                 painter.drawPolyline([QPointF(31,5),QPointF(24,8),QPointF(30,13)])
+    elif tool=='curve':
+        if method=='ellipse_axes':
+            painter.drawEllipse(QRectF(4,12,40,24))
+            painter.drawLine(24,24,44,24); painter.drawLine(24,24,24,12)
+            markers((24,24),(44,24),(24,12))
+        elif method=='ellipse_arc':
+            painter.drawArc(QRectF(4,12,40,24),0,200*16)
+            _dashed(painter,24,24,44,24)
+            markers((44,24),(5,28))
+        elif method=='ellipse_box':
+            _dashed(painter,4,12,44,12); _dashed(painter,44,12,44,36)
+            _dashed(painter,44,36,4,36); _dashed(painter,4,36,4,12)
+            painter.drawEllipse(QRectF(4,12,40,24))
+            markers((4,36),(44,12))
+        else:
+            path = QPainterPath(QPointF(5,36))
+            path.cubicTo(QPointF(14,4),QPointF(30,44),QPointF(43,12))
+            painter.drawPath(path)
+            if method=='spline_control':
+                for a,b in (((5,36),(14,4)),((14,4),(30,44)),((30,44),(43,12))):
+                    _dashed(painter,*a,*b)
+                markers((5,36),(14,4),(30,44),(43,12))
+            else:
+                markers((5,36),(19,24),(30,27),(43,12))
     elif tool=='rectangle':
         if method=='corners':
             painter.drawRect(7,11,34,26)
@@ -454,6 +478,11 @@ def icon(name, color=ICON_NEUTRAL):
         painter.drawArc(QRectF(18,18,22,22),90*16,90*16)
         painter.drawLine(28,18,42,18)
         painter.drawLine(28,8,42,8)
+    elif name == 'sketch_curve':
+        painter.drawEllipse(QRectF(4,14,26,18))
+        path = QPainterPath(QPointF(18,40))
+        path.cubicTo(QPointF(26,22),QPointF(38,44),QPointF(44,8))
+        painter.drawPath(path)
     elif name == 'sketch_point':
         painter.drawLine(14,24,34,24); painter.drawLine(24,14,24,34)
         painter.drawEllipse(QRectF(20,20,8,8))

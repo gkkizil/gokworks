@@ -6,13 +6,15 @@
 
 from math import cos, radians, sin
 
-from .sketch import EPS, Arc, Circle, Line, distance
+from .sketch import EPS, Arc, Circle, Curve, Line, distance
 
 LIMIT = 100000.
 
 
 def properties(entity):
     """[(key, Turkish label, value)] in the order they are shown."""
+    if isinstance(entity, Curve):
+        raise ValueError('Elips ve spline özellikleri düzenlenemez; Taşı, Döndür veya Ölçekle kullanın.')
     if isinstance(entity, Line):
         (x1, y1), (x2, y2) = entity.start, entity.end
         return [('x1', 'Başlangıç X', x1), ('y1', 'Başlangıç Y', y1), ('x2', 'Bitiş X', x2), ('y2', 'Bitiş Y', y2)]
