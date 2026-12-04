@@ -404,10 +404,11 @@ def write_entity(space, entity):
         space.add_arc(entity.center,entity.radius,initial,final)
 
 
-def sketch_document(entities, annotations=(), *, blocks=(), hidden_layers=()):
+def sketch_document(entities, annotations=(), *, blocks=(), hidden_layers=(), locked_layers=()):
     """Cutting geometry on layer 0; dimensions and text (if any) on their own layers.
 
-    ``blocks`` are stored as block definitions only; ``hidden_layers`` are written switched off.
+    ``blocks`` are stored as block definitions only; ``hidden_layers`` are written switched off,
+    ``locked_layers`` locked.
     """
     if not entities:
         raise ValueError('Önce bir çizim öğesi oluşturun.')
@@ -424,11 +425,15 @@ def sketch_document(entities, annotations=(), *, blocks=(), hidden_layers=()):
     for name in hidden_layers:
         if name in document.layers and name!='0':
             document.layers.get(name).off()
+    for name in locked_layers:
+        if name not in document.layers:
+            document.layers.add(name)
+        document.layers.get(name).lock()
     return document
 
 
-def save_sketch_dxf(entities, path, *, overwrite=False, annotations=(), blocks=(), hidden_layers=()):
-    document = sketch_document(entities,annotations,blocks=blocks,hidden_layers=hidden_layers)
+def save_sketch_dxf(entities, path, *, overwrite=False, annotations=(), blocks=(), hidden_layers=(), locked_layers=()):
+    document = sketch_document(entities,annotations,blocks=blocks,hidden_layers=hidden_layers,locked_layers=locked_layers)
     return atomic_write(path,document.saveas,overwrite=overwrite)
 
 

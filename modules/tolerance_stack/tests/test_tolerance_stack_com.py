@@ -8,6 +8,13 @@ import pytest
 from modules.tolerance_stack import com,solidworks_reader as reader,storage
 from modules.tolerance_stack.models import Project,Term
 
+try:
+    # Tests swap pythoncom for a fake; win32com.client loaded under that fake fails with
+    # AttributeError, so load the real one first and every test runs alone or in any order.
+    import win32com.client  # noqa: F401
+except ImportError:
+    pass
+
 
 class Annotation:
     def __init__(self,name):self.name=name

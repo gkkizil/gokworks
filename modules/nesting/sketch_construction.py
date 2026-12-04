@@ -163,6 +163,12 @@ METHODS = {
             'Üçüncü noktayı belirtin.',
             'Dördüncü noktayı belirtin.',
         )),
+        'ellipse_lines': Method('Dört çizgiye teğet elips', (
+            'Birinci çizgiyi seçin (dörtgenin bir kenarı).',
+            'İkinci çizgiyi seçin.',
+            'Üçüncü çizgiyi seçin.',
+            'Dördüncü çizgiyi seçin; dört kenara teğet elips çizilir (LibreCAD yapısı).',
+        )),
         'ellipse_box': Method('Kutuya oturan elips', (
             'Kutunun ilk köşesini belirtin.',
             'Karşı köşeyi tıklayın veya @en,boy girin.',
@@ -962,3 +968,71 @@ def circle_by_arc(arc):
     if not isinstance(arc, Arc):
         raise ValueError('Yaydan daire için bir yay seçin.')
     return Circle(arc.center, arc.radius)
+
+
+def _corner(first, second):
+    (x1, y1), (x2, y2) = first.start, first.end
+    (x3, y3), (x4, y4) = second.start, second.end
+    det = (x1-x2)*(y3-y4)-(y1-y2)*(x3-x4)
+    if abs(det) <= 1e-12*max(1., distance(first.start, first.end)*distance(second.start, second.end)):
+        return None
+    a, b = x1*y2-y1*x2, x3*y4-y3*x4
+    return ((a*(x3-x4)-(x1-x2)*b)/det, (a*(y3-y4)-(y1-y2)*b)/det)
+
+
+def _quadrilateral(lines):
+    """Corners of the convex quadrilateral the four lines bound, the lines taken in any order."""
+    from itertools import permutations
+    for order in permutations(lines[1:]):
+        ring = [lines[0], *order]
+        corners = [_corner(ring[k], ring[(k+1) % 4]) for k in range(4)]
+        if any(corner is None for corner in corners):
+            continue
+        turns = [(corners[(k+1) % 4][0]-corners[k][0])*(corners[(k+2) % 4][1]-corners[(k+1) % 4][1])
+                 - (corners[(k+1) % 4][1]-corners[k][1])*(corners[(k+2) % 4][0]-corners[(k+1) % 4][0])
+                 for k in range(4)]
+        if all(turn > EPS for turn in turns) or all(turn < -EPS for turn in turns):
+            return corners
+    raise ValueError('Dört çizgi dışbükey bir dörtgen oluşturmuyor; elips belirlenemiyor.')
+
+
+def _invert3(m):
+    (a, b, c), (d, e, f), (g, h, i) = m
+    det = a*(e*i-f*h)-b*(d*i-f*g)+c*(d*h-e*g)
+    if abs(det) <= 1e-18:
+        raise ValueError('Dört çizgi dışbükey bir dörtgen oluşturmuyor; elips belirlenemiyor.')
+    return [[(e*i-f*h)/det, (c*h-b*i)/det, (b*f-c*e)/det],
+            [(f*g-d*i)/det, (a*i-c*g)/det, (c*d-a*f)/det],
+            [(d*h-e*g)/det, (b*g-a*h)/det, (a*e-b*d)/det]]
+
+
+def ellipse_inscribed(lines):
+    """LibreCAD "Ellipse inscribed" (``ei``, RS_Ellipse::createInscribeQuadrilateral in 2.2.1).
+
+    LibreCAD finds the tangent point on each side where the line through the diagonals'
+    intersection and the vanishing point of the other two sides meets it: the projective
+    image of a square's incircle. Here the same ellipse is the incircle of the unit square
+    mapped by the homography square → quadrilateral (any order of picking the lines).
+    """
+    if len(lines) != 4 or not all(isinstance(line, Line) for line in lines):
+        raise ValueError('Dört çizgi seçin.')
+    corners = _quadrilateral(lines)
+    square = ((0., 0.), (1., 0.), (1., 1.), (0., 1.))
+    rows, values = [], []
+    for (u, v), (x, y) in zip(square, corners):           # x = (h0 u + h1 v + h2) / (h6 u + h7 v + 1)
+        rows.append([u, v, 1., 0., 0., 0., -u*x, -v*x]); values.append(x)
+        rows.append([0., 0., 0., u, v, 1., -u*y, -v*y]); values.append(y)
+    h = _solve(rows, values)
+    inverse = _invert3([[h[0], h[1], h[2]], [h[3], h[4], h[5]], [h[6], h[7], 1.]])
+    circle = [[1., 0., -.5], [0., 1., -.5], [-.5, -.5, .25]]  # (u-½)² + (v-½)² = ¼
+    mapped = [[sum(inverse[r][i]*circle[r][c]*inverse[c][j] for r in range(3) for c in range(3))
+               for j in range(3)] for i in range(3)]
+    (a, b, d), (_b, c, e), (_d, _e, f) = mapped
+    det = a*c-b*b
+    if det <= 1e-18:
+        raise ValueError('Bu dört çizgiye teğet elips yok; bir dörtgenin dört kenarını seçin.')
+    center = ((b*e-c*d)/det, (b*d-a*e)/det)
+    k = -(a*center[0]**2+2*b*center[0]*center[1]+c*center[1]**2+2*d*center[0]+2*e*center[1]+f)
+    if abs(k) <= 1e-18:
+        raise ValueError('Bu dört çizgiye teğet elips yok; bir dörtgenin dört kenarını seçin.')
+    return _ellipse_from_conic(center, a/k, 2*b/k, c/k)

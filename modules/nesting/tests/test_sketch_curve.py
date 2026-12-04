@@ -169,7 +169,7 @@ def test_elliptic_arc_and_box_from_the_command_line(window, qtbot):
         send_command(qtbot, sketch, text)
     [arc] = drawn_curves(sketch)
     assert arc.start == approx((50, 0)) and arc.end == approx((0, 20))
-    for text in ('ei', '-80,-50', '@40,20'):
+    for text in ('eb', '-80,-50', '@40,20'):
         send_command(qtbot, sketch, text)
     box = drawn_curves(sketch)[-1]
     assert box.definition == (approx((-60, -40)), approx((-40, -40)), approx((-60, -30)))
@@ -272,3 +272,55 @@ def test_ellipse_foci_from_the_command_line(window, qtbot):
     for text in ('ef', '-30,0', '30,0', '0,40'):
         send_command(qtbot, sketch, text)
     assert drawn_curves(sketch)[0].definition[1] == approx((50, 0))
+
+
+def test_ellipse_inscribed_in_four_lines_by_mouse(window, qtbot):
+    from modules.nesting.sketch_construction import ellipse_inscribed
+    sides = [Line((0., 0.), (20., 0.)), Line((20., 0.), (20., 10.)), Line((20., 10.), (0., 10.)), Line((0., 10.), (0., 0.))]
+    box = ellipse_inscribed(sides)
+    (cx, cy), major, minor = box.definition
+    assert (cx, cy) == approx((10, 5)) and abs(major[1]-5) < 1e-9 and abs(major[0]-10) == approx(10)
+    assert abs(minor[0]-10) < 1e-9 and abs(minor[1]-5) == approx(5)          # touches the side midpoints
+    quad = [Line((0., 0.), (40., 0.)), Line((40., 0.), (30., 20.)), Line((30., 20.), (5., 25.)), Line((5., 25.), (0., 0.))]
+    general = ellipse_inscribed(quad)
+    shuffled = ellipse_inscribed([quad[2], quad[0], quad[3], quad[1]])  # picking order does not matter
+    assert shuffled.definition[0] == approx(general.definition[0]) and all(
+        min(((x-u)**2+(y-v)**2)**.5 for u, v in general.points) < .05 for x, y in shuffled.points)
+    for side in quad:                         # touches every side, stays on its inner side
+        (x1, y1), (x2, y2) = side.start, side.end
+        size = ((x2-x1)**2+(y2-y1)**2)**.5
+        gaps = [((x2-x1)*(p[1]-y1)-(y2-y1)*(p[0]-x1))/size for p in general.points]
+        assert min(gaps) == approx(0, abs=0.02) and min(gaps) > -1e-6
+
+    def meet(a, b, c, d):
+        det = (a[0]-b[0])*(c[1]-d[1])-(a[1]-b[1])*(c[0]-d[0])
+        u, v = a[0]*b[1]-a[1]*b[0], c[0]*d[1]-c[1]*d[0]
+        return ((u*(c[0]-d[0])-(a[0]-b[0])*v)/det, (u*(c[1]-d[1])-(a[1]-b[1])*v)/det)
+
+    corners = [side.start for side in quad]
+    cross = meet(corners[0], corners[2], corners[1], corners[3])     # LibreCAD: diagonals' intersection
+    (cx, cy), major, minor = general.definition
+    axes = [((end[0]-cx), (end[1]-cy)) for end in (major, minor)]
+    for k, side in enumerate(quad):
+        before, after = quad[k-1], quad[(k+1) % 4]                    # the other pair's vanishing point
+        vanish = meet(before.start, before.end, after.start, after.end)
+        touch = meet(side.start, side.end, cross, vanish)
+        on = sum((((touch[0]-cx)*ax+(touch[1]-cy)*ay)/(ax*ax+ay*ay))**2 for ax, ay in axes)
+        assert on == approx(1, abs=1e-9)                              # the tangent point lies on the ellipse
+    with pytest.raises(ValueError, match='dışbükey'):
+        ellipse_inscribed([Line((0., 0.), (10., 0.)), Line((0., 1.), (10., 1.)), Line((0., 2.), (10., 2.)), Line((0., 3.), (10., 3.))])
+    sketch = start(qtbot, window, quad)
+    send_command(qtbot, sketch, 'EI')
+    assert (sketch.active_tool, sketch.method) == ('curve', 'ellipse_lines')
+    for side in quad:
+        middle = ((side.start[0]+side.end[0])/2, (side.start[1]+side.end[1])/2)
+        click(qtbot, sketch, middle)
+    [made] = drawn_curves(sketch)
+    assert made.definition[0] == approx(general.definition[0]) and all(
+        min(((x-u)**2+(y-v)**2)**.5 for u, v in general.points) < .05 for x, y in made.points)
+    sketch.undo()
+    assert sketch.entities == quad
+    send_command(qtbot, sketch, 'EI')
+    click(qtbot, sketch, (20., 0.))
+    send_command(qtbot, sketch, 'ESC')
+    assert not sketch.circle_picks

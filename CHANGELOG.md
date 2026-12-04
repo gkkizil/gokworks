@@ -63,7 +63,8 @@ Kaynak: `7793f30` sonrası `main`.
   köşede "Kırp" seçeneği (ölçü/yazı DXF'te ayrı katmanda, kesime girmez);
   LibreCAD komut adları (TM, T2, LE, MO, CH, DI, MV, RO, SZ, MI, SS…), araç grupları
   ve yalnız etkin adımın seçenekleri. Karşılaştırma: [docs/nesting-cizim-librecad.md](docs/nesting-cizim-librecad.md).
-- Nesting çizimine **Eğri** aracı: elips (`EA`), eliptik yay (`AE`), kutuya elips (`EI`),
+- Nesting çizimine **Eğri** aracı: elips (`EA`), eliptik yay (`AE`), dört çizgiye teğet elips (`EI`),
+  kutuya elips (`EB`),
   odaklardan (`EF`), merkez ve üç nokta (`E3`), dört nokta (`E4`)
   ve spline (`SPL`, `SP`); DXF'e tam ELLIPSE/SPLINE yazılır, delik olarak aktarılabilir.
   Elips Özellikler (`MP`) penceresinde düzenlenebilir.
@@ -76,6 +77,12 @@ Kaynak: `7793f30` sonrası `main`.
 - Köşe yuvarlatma yay ve dairelerle de çalışır; `JO` doğrusal çizgileri ve aynı çemberdeki yayları birleştirir.
 - Yazıya açı alanı; Bilgi'de nokta–öğe mesafesi (`IP`) ve seçimde toplam uzunluk (`II`);
   açıortayda çizgi sayısı (açıyı eşit parçalara böler).
+- Seçimde `SI` (çizginin kestiği öğeleri seç) ve `TN` (seçimi kaldır); sola dönük kılavuzda
+  yazı sağa hizalı.
+- Blok eklemede ayrı açı ve ölçek alanı; blok yeniden adlandırma (`BR`) ve kitaplıktan silme (`BD`).
+- Katman kilidi (`LK`, Katmanlar menüsü): kilitli katmandaki öğeler değişmez, DXF'te kilitli yazılır.
+- `EI` LibreCAD 2.2.1 yapısıyla (köşegen kesişimi ve kaçış noktalarından teğet noktaları); yazıda yazı tipi ve
+  9 konumlu hiza; blok eklemede sütun/satır dizisi; dar pencerede seçenek satırı düğmeleri kesmez.
 - Hidrolik ünitede faz basıncı, pompa/yağ dengesi ve sayısal taşma düzeltmeleri.
 - Kullanıcı sayıları için tek kural (`shared/numbers.py`; ağırlık aracı kullanıyor).
 - Dosya yazımı tek ortak atomik yazıcıda toplandı; ekrandaki "SOLIDWORKS"

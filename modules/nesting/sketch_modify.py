@@ -346,3 +346,24 @@ def _reversed_spline(curve):
 
 __all__ = ['intersections', 'trim', 'trim_two', 'trim_entity', 'lengthen', 'extend', 'length',
            'reversed_entity', 'arc_midpoint']
+
+
+def crossed_by(entities, start, end, tolerance=1e-6):
+    """LibreCAD "Select intersected entities": indices of the entities the segment start→end crosses."""
+    from .sketch import distance_to_entity
+    if distance(start, end) <= tolerance:
+        raise ValueError('Kesişim çizgisi için iki farklı nokta seçin.')
+    cut = Line(start, end)
+    crossed = set()
+    for index, entity in enumerate(entities):
+        try:
+            points = intersections(cut, entity)
+        except ValueError:
+            points = []
+        if any(distance_to_entity(cut, point) <= tolerance and distance_to_entity(entity, point) <= tolerance
+               for point in points):
+            crossed.add(index)
+    return crossed
+
+
+__all__ += ['crossed_by']

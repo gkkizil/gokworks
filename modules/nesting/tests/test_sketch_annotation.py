@@ -243,3 +243,67 @@ def test_left_turning_leader_ends_its_text_at_the_leader(tmp_path):
     path = save_sketch_dxf(list(PLATE), tmp_path/'sol.dxf', annotations=[left])
     [entity] = ezdxf.readfile(path).modelspace().query('TEXT')
     assert entity.dxf.halign == 2 and entity.dxf.align_point[0] < 30.     # right-aligned at the end
+
+
+def test_text_font_is_chosen_and_written_as_a_dxf_text_style(window, qtbot, tmp_path):
+    from modules.nesting.sketch import save_sketch_dxf
+    from modules.nesting.sketch_annotation import Note
+    from .test_sketch_drafting import send_command as typed
+    from .test_sketch_trim_ui import start as begin
+    sketch = begin(qtbot, window, [Line((0., 0.), (100., 0.))])
+    typed(qtbot, sketch, 'tx')
+    assert sketch.text_font.isVisibleTo(sketch) and sketch.text_font.currentData() == 'standard'   # LibreCAD default
+    sketch.note_text.setText('ISO yazı')
+    sketch.text_font.setCurrentIndex(sketch.text_font.findData('iso'))
+    typed(qtbot, sketch, '10,20')
+    sketch.note_text.setText('Satır 1\PSatır 2')
+    sketch.text_font.setCurrentIndex(sketch.text_font.findData('arial'))
+    typed(qtbot, sketch, '10,40')
+    iso, arial = sketch.annotations[-2:]
+    assert isinstance(iso, Note) and (iso.font, arial.font) == ('iso', 'arial')
+    assert Note((0, 0), 'x').font == 'standard'
+    path = tmp_path/'font.dxf'
+    save_sketch_dxf(sketch.entities, path, annotations=[*sketch.annotations, Note((0., 50.), 'Standart')])
+    document = ezdxf.readfile(path)
+    space = document.modelspace()
+    styles = {entity.dxf.text: entity.dxf.style for entity in space.query('TEXT')}
+    assert styles == {'ISO yazı': 'GOKWORKS-ISO', 'Standart': 'Standard'}
+    assert space.query('MTEXT')[0].dxf.style == 'GOKWORKS-ARIAL'
+    assert document.styles.get('GOKWORKS-ISO').dxf.font == 'isocp.shx'
+    sketch.text_font.setCurrentIndex(0)
+
+
+def test_text_alignment_on_screen_and_in_dxf(window, qtbot, tmp_path):
+    from modules.nesting.sketch import save_sketch_dxf
+    from modules.nesting.sketch_annotation import ALIGNMENTS, Note
+    from modules.nesting.sketch_ui import annotation_paths
+    from .test_sketch_drafting import send_command as typed
+    from .test_sketch_trim_ui import start as begin
+
+    def box(align, text='Hiza'):
+        return annotation_paths([Note((50., 20.), text, 5., 0., 'standard', align)])[1].boundingRect()
+
+    left, right, centre = box('bottom_left'), box('bottom_right'), box('bottom_center')
+    assert left.left() == approx(50, abs=1.) and right.right() == approx(50, abs=1.)
+    assert (centre.left()+centre.right())/2 == approx(50, abs=1.)
+    top, middle = box('top_left'), box('middle_left')
+    assert top.top() == approx(-20, abs=1.) and left.bottom() >= -20-.01      # scene y is -world y
+    assert (middle.top()+middle.bottom())/2 == approx(-20, abs=1.)
+    two = box('top_right', 'Bir\nİki satır')
+    assert two.top() == approx(-20, abs=1.) and two.right() == approx(50, abs=1.)
+
+    sketch = begin(qtbot, window, [Line((0., 0.), (100., 0.))])
+    typed(qtbot, sketch, 'tx')
+    assert sketch.text_align.isVisibleTo(sketch) and sketch.text_align.currentData() == 'bottom_left'
+    sketch.note_text.setText('Sağ üst')
+    sketch.text_align.setCurrentIndex(sketch.text_align.findData('top_right'))
+    typed(qtbot, sketch, '80,30')
+    assert sketch.annotations[-1].align == 'top_right'
+    notes = [*sketch.annotations, Note((0., 50.), 'A\nB', 3.5, 0., 'standard', 'middle_center')]
+    path = save_sketch_dxf(sketch.entities, tmp_path/'hiza.dxf', annotations=notes)
+    space = ezdxf.readfile(path).modelspace()
+    [text] = space.query('TEXT')
+    assert (text.dxf.halign, text.dxf.valign) == (2, 3) and (text.dxf.align_point.x, text.dxf.align_point.y) == approx((80, 30))
+    [mtext] = space.query('MTEXT')
+    assert mtext.dxf.attachment_point == ALIGNMENTS['middle_center'][2] and (mtext.dxf.insert.x, mtext.dxf.insert.y) == approx((0, 50))
+    sketch.text_align.setCurrentIndex(0)
