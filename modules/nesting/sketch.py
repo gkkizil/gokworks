@@ -387,34 +387,49 @@ def write_curve(space, curve):
     space.add_ellipse((cx, cy), (ax, ay), hypot(bx, by)/hypot(ax, ay), t0, t1)
 
 
-def sketch_document(entities, annotations=()):
-    """Cutting geometry on layer 0; dimensions and text (if any) on their own layers."""
+def write_entity(space, entity):
+    """One exact LINE / CIRCLE / ARC / ELLIPSE / SPLINE in a modelspace or block."""
+    if isinstance(entity,Line):
+        if distance(entity.start,entity.end)<=EPS:
+            raise ValueError('Çizgi iki farklı noktadan oluşmalı.')
+        space.add_line(entity.start,entity.end)
+    elif isinstance(entity,Circle):
+        space.add_circle(entity.center,entity.radius)
+    elif isinstance(entity,Curve):
+        write_curve(space,entity)
+    else:
+        initial,final = entity.angle,(entity.angle+entity.sweep)%360
+        if entity.sweep<0.:
+            initial,final = final,initial
+        space.add_arc(entity.center,entity.radius,initial,final)
+
+
+def sketch_document(entities, annotations=(), *, blocks=(), hidden_layers=()):
+    """Cutting geometry on layer 0; dimensions and text (if any) on their own layers.
+
+    ``blocks`` are stored as block definitions only; ``hidden_layers`` are written switched off.
+    """
     if not entities:
         raise ValueError('Önce bir çizim öğesi oluşturun.')
     document = ezdxf.new('R2018'); document.units = ezdxf.units.MM
     space = document.modelspace()
     for entity in entities:
-        if isinstance(entity,Line):
-            if distance(entity.start,entity.end)<=EPS:
-                raise ValueError('Çizgi iki farklı noktadan oluşmalı.')
-            space.add_line(entity.start,entity.end)
-        elif isinstance(entity,Circle):
-            space.add_circle(entity.center,entity.radius)
-        elif isinstance(entity,Curve):
-            write_curve(space,entity)
-        else:
-            initial,final = entity.angle,(entity.angle+entity.sweep)%360
-            if entity.sweep<0.:
-                initial,final = final,initial
-            space.add_arc(entity.center,entity.radius,initial,final)
+        write_entity(space,entity)
     if annotations:
         from .sketch_annotation import write_annotations
         write_annotations(space,annotations)
+    if blocks:
+        from .sketch_blocks import write_blocks
+        write_blocks(document,blocks,write_entity)
+    for name in hidden_layers:
+        if name in document.layers and name!='0':
+            document.layers.get(name).off()
     return document
 
 
-def save_sketch_dxf(entities, path, *, overwrite=False, annotations=()):
-    return atomic_write(path,sketch_document(entities,annotations).saveas,overwrite=overwrite)
+def save_sketch_dxf(entities, path, *, overwrite=False, annotations=(), blocks=(), hidden_layers=()):
+    document = sketch_document(entities,annotations,blocks=blocks,hidden_layers=hidden_layers)
+    return atomic_write(path,document.saveas,overwrite=overwrite)
 
 
 def drawn_part(entities, code, material, thickness, quantity):

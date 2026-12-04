@@ -1,0 +1,91 @@
+"""Blocks (LibreCAD Block list: create, insert) and drawing layers, without Qt.
+
+A block keeps copies of drawing entities relative to its base point. Inserting
+it adds those entities, rotated and scaled, at the clicked point as ordinary
+cut geometry (LibreCAD insert followed by explode), so the Nesting reader sees
+the same contours. The DXF also stores every block definition in its BLOCKS
+section, so the library travels with the file.
+
+Layers are the fixed GOKWORKS layers: cut geometry on ``0`` and one layer per
+annotation kind. Annotation layers can be hidden on the canvas; a hidden layer
+is written switched off in the DXF.
+"""
+
+from dataclasses import dataclass
+
+from .sketch import EPS, Line, Point, translated
+from .sketch_annotation import (DIMENSION_LAYER, GUIDE_LAYER, HATCH_LAYER, POINT_LAYER, TEXT_LAYER,
+                                AngularDimension, Dimension, Guide, Hatch, Leader, Mark, Note, RadialDimension)
+from .sketch_transform import rotated, scaled
+
+MAX_NAME = 64
+LAYERS = (('0', 'Kesim'), (DIMENSION_LAYER, 'Ölçü'), (TEXT_LAYER, 'Yazı'), (POINT_LAYER, 'Nokta'),
+          (GUIDE_LAYER, 'Yardımcı çizgi'), (HATCH_LAYER, 'Tarama'))
+
+
+def layer_of(item):
+    """The GOKWORKS layer an entity or annotation is drawn and written on."""
+    if isinstance(item, (Dimension, RadialDimension, AngularDimension, Leader)):
+        return DIMENSION_LAYER
+    if isinstance(item, Note):
+        return TEXT_LAYER
+    if isinstance(item, Mark):
+        return POINT_LAYER
+    if isinstance(item, Guide):
+        return GUIDE_LAYER
+    if isinstance(item, Hatch):
+        return HATCH_LAYER
+    return '0'
+
+
+def layer_named(text):
+    """Layer name from a typed Turkish title or DXF name (``ölçü``, ``GOKWORKS-OLCU``)."""
+    wanted = text.strip().casefold()
+    for name, title in LAYERS:
+        if wanted in (name.casefold(), title.casefold(), title.split()[0].casefold(),
+                      name.removeprefix('GOKWORKS-').casefold()):
+            return name
+    raise ValueError('Katman bulunamadı. Katmanlar: '+', '.join(title for _name, title in LAYERS)+'.')
+
+
+@dataclass(frozen=True)
+class Block:
+    name: str
+    entities: tuple
+
+
+def make_block(entities, indices, base, name):
+    """LibreCAD "Create block": copies of the chosen entities, the base point at the origin."""
+    name = name.strip()
+    if not name or len(name) > MAX_NAME or any(c in name for c in '<>/\\":;?*|=`'):
+        raise ValueError('Blok adı 1–64 karakter olmalı ve <>/\\":;?*|=` içermemeli.')
+    if not indices:
+        raise ValueError('Önce Seç aracıyla bloğa girecek öğeleri seçin.')
+    return Block(name, tuple(translated(entities[i], -base[0], -base[1]) for i in sorted(indices)))
+
+
+def insert_block(block, point: Point, angle=0., factor=1.):
+    """LibreCAD "Insert block" (exploded): the block's entities placed at ``point``."""
+    if not factor > EPS:
+        raise ValueError('Blok ölçeği sıfırdan büyük olmalı.')
+    placed = []
+    for entity in block.entities:
+        if abs(factor-1) > 1e-12:
+            entity = scaled(entity, (0., 0.), factor)
+        if abs(angle) > 1e-12:
+            entity = rotated(entity, (0., 0.), angle)
+        placed.append(translated(entity, point[0], point[1]))
+    return placed
+
+
+def write_blocks(document, blocks, write_entity):
+    """Block definitions in the DXF BLOCKS section (not inserted: the drawing holds exploded copies)."""
+    for block in blocks:
+        if block.name in document.blocks:
+            continue
+        definition = document.blocks.new(name=block.name)
+        for entity in block.entities:
+            write_entity(definition, entity)
+
+
+__all__ = ['LAYERS', 'Block', 'Line', 'insert_block', 'layer_named', 'layer_of', 'make_block', 'write_blocks']

@@ -337,6 +337,15 @@ METHODS = {
             'Noktanın yerini tıklayın veya X,Y girin. Nokta kesime girmez.',
         )),
     },
+    # LibreCAD Block list: create a block from the selection, insert it (exploded).
+    'block': {
+        'create': Method('Blok oluştur', (
+            'Blok adını yazın ve seçili öğelerin taban noktasını belirtin.',
+        )),
+        'insert': Method('Blok ekle', (
+            'Bloğu ve açıyı seçin; yerleştirme noktasını belirtin (Esc bitirir).',
+        )),
+    },
     'divide': {
         'point': Method('Noktadan böl / düğüm ekle', (
             'Bölünecek çizgi veya yayı bölme noktasından tıklayın.',

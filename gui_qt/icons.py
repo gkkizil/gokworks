@@ -294,6 +294,11 @@ def _draft_method_icon(painter, name):
             markers((15,40),(33,40))
     elif tool=='dimension':
         _dimension_icon(painter,method)
+    elif tool=='text' and method=='hatch':
+        painter.drawRect(6,6,36,36)
+        for k in range(1,5):
+            painter.drawLine(6,6+8*k,6+8*k,6)
+            painter.drawLine(6+8*k,42,42,6+8*k)
     elif tool=='text':
         painter.drawLine(10,10,38,10); painter.drawLine(24,10,24,38)
         if method=='leader':
@@ -526,6 +531,14 @@ def icon(name, color=ICON_NEUTRAL):
         painter.drawArc(QRectF(18,18,22,22),90*16,90*16)
         painter.drawLine(28,18,42,18)
         painter.drawLine(28,8,42,8)
+    elif name == 'sketch_layers':
+        painter.drawPolygon([QPointF(24,8),QPointF(42,17),QPointF(24,26),QPointF(6,17)])
+        painter.drawPolyline([QPointF(6,25),QPointF(24,34),QPointF(42,25)])
+        painter.drawPolyline([QPointF(6,33),QPointF(24,42),QPointF(42,33)])
+    elif name == 'sketch_block':
+        painter.drawRect(6,14,22,22)
+        painter.drawEllipse(QRectF(20,6,22,22))
+        painter.drawPoint(6,36)
     elif name == 'sketch_curve':
         painter.drawEllipse(QRectF(4,14,26,18))
         path = QPainterPath(QPointF(18,40))

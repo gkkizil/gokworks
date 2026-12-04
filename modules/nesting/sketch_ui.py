@@ -17,10 +17,11 @@ from gui_qt.icons import icon
 from gui_qt.theme import COLORS
 from shared.numbers import parse
 from .sketch import Arc, Circle, Curve, Line, distance, distance_to_entity, drawn_part, fillet, save_sketch_dxf
+from .sketch_blocks import LAYERS, insert_block, layer_named, layer_of, make_block
 from .sketch_polyline import delete_between, delete_node, offset_chain, trim_segments
 from .sketch_construction import METHODS, bisector_line, circle_with_radius, line_construction, orthogonal_line, relative_line, tangent_arc, tangent_between, tangent_from_point,\
      circle_by_arc, construction, coordinate, fillet_pair, tangent_circle_through, position, scalar, tangent_circle
-from .sketch_annotation import AngularDimension, Guide, Hatch, Leader, Mark, Note, RadialDimension, angular_dimension, guide_segment, guide_through, hatch_at, layout, leader, linear_dimension, nearest_annotation
+from .sketch_annotation import GUIDE_LAYER, AngularDimension, Guide, Hatch, Leader, Mark, Note, RadialDimension, angular_dimension, guide_segment, guide_through, hatch_at, layout, leader, linear_dimension, nearest_annotation
 from .sketch_properties import properties, with_properties
 from .sketch_info import entity_length, line_angle, point_distance, polygon_area
 from .sketch_modify import extend, length, lengthen, reversed_entity, trim, trim_two
@@ -85,6 +86,7 @@ def annotation_paths(annotations):
 
 
 class SketchView(QGraphicsView):
+    hidden_layers = frozenset()
     pointClicked = Signal(float,float,bool)
     pointMoved = Signal(float,float,bool)
     shiftChanged = Signal(bool)
@@ -130,6 +132,7 @@ class SketchView(QGraphicsView):
         self.annotation_draft = self.scene().addPath(QPainterPath(),self.pen('accent',Qt.DashLine,width=1.))
 
     def set_annotations(self, annotations):
+        annotations = [item for item in annotations if layer_of(item) not in self.hidden_layers]
         lines,text = annotation_paths([item for item in annotations if not isinstance(item,Guide)])
         self.guide_lines.setPath(annotation_paths([item for item in annotations if isinstance(item,Guide)])[0])
         self.annotation_lines.setPath(lines)
@@ -453,6 +456,8 @@ class SketchPage(QWidget):
         'pt':('divide','segments'),'plinetrm':('divide','segments'),
         'pe':('offset','chain'),'plinepar':('offset','chain'),
         'pn':('line','polyline'),'plineapp':('line','polyline'),
+        'bc':('block','create'),'blockcreate':('block','create'),'blokoluştur':('block','create'),
+        'ib':('block','insert'),'blockinsert':('block','insert'),'blokekle':('block','insert'),
         'di':('divide','point'),'div':('divide','point'),'cut':('divide','point'),'böl':('divide','point'),
     }
     SELECTION_COMMANDS = {'er':'delete','del':'delete','erase':'delete','sil':'delete',
@@ -489,6 +494,9 @@ class SketchPage(QWidget):
         self.dynamic_input = nesting.settings.get('nesting_sketch_dynamic_input',True) is not False
         self.line_steps = 0
         self.circle_picks = []
+        self.blocks = {}
+        self.block_source = ()
+        self.hidden_layers = set()
         self.active_tool = 'select'
         self.fitted = False
         self.last_transfer = None
@@ -607,6 +615,29 @@ class SketchPage(QWidget):
         self.cursor_position = ElidedLabel()
         self.cursor_position.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
         row.addWidget(self.cursor_position,1)
+        self.layer_button = self.command('Katmanlar','layers')
+        self.layer_button.setPopupMode(QToolButton.InstantPopup)
+        self.layer_button.setToolTip('Ölçü, yazı, nokta, yardımcı çizgi ve tarama katmanlarını göster / gizle (LA <katman>).')
+        layers = QMenu(self.layer_button)
+        self.layer_actions = {}
+        for name,title in LAYERS:
+            action = layers.addAction(f'{title} · {name}')
+            action.setCheckable(True)
+            action.setChecked(True)
+            action.setEnabled(name!='0')                   # the cut geometry always stays visible
+            action.toggled.connect(lambda shown,name=name:self.show_layer(name,shown))
+            self.layer_actions[name] = action
+        self.layer_button.setMenu(layers)
+        row.addWidget(self.layer_button)
+        self.block_button = self.command('Bloklar','block')
+        self.block_button.setPopupMode(QToolButton.InstantPopup)
+        self.block_button.setToolTip('Seçimden blok oluştur (BC) veya blok ekle (IB).')
+        blocks = QMenu(self.block_button)
+        for method,spec in METHODS['block'].items():
+            action = blocks.addAction(spec.title)
+            action.triggered.connect(lambda checked=False,method=method:self.choose_method('block',method))
+        self.block_button.setMenu(blocks)
+        row.addWidget(self.block_button)
         self.fit_button = self.command('Sığdır','fit',self.view.fit)
         self.fit_button.setToolTip('Çizimi pencereye sığdırır.')
         row.addWidget(self.fit_button)
@@ -779,7 +810,7 @@ class SketchPage(QWidget):
         snapping = section('Yakalama')
         self.tool_buttons = {}
         self.method_actions = {}
-        modes = QButtonGroup(self)
+        modes = self.tool_group = QButtonGroup(self)
 
         def tool(title,key):
             control = self.command(title,key)
@@ -896,6 +927,12 @@ class SketchPage(QWidget):
         self.note_text.setAccessibleName('Yazı metni')
         row.addWidget(self.note_text)
         self.note_text.textChanged.connect(self.update_preview)
+        self.block_name = QComboBox()
+        self.block_name.setEditable(True)
+        self.block_name.setMinimumContentsLength(8)
+        self.block_name.setMaximumWidth(150)
+        self.block_name_label = field('Blok',self.block_name)
+        self.block_name.currentTextChanged.connect(self.update_preview)
         self.sides = QSpinBox()
         self.sides.setRange(3,360)
         self.sides.setValue(6)
@@ -929,6 +966,7 @@ class SketchPage(QWidget):
             'length':(self.line_length_label,self.line_length),
             'spacing':(self.hatch_spacing_label,self.hatch_spacing),
             'text':(self.note_text,),
+            'block':(self.block_name_label,self.block_name),
         }
         box.setMinimumHeight(self.radius.sizeHint().height())
         for control in (self.radius,self.amount,self.offset_distance,self.bevel_first,self.bevel_second,
@@ -947,6 +985,8 @@ class SketchPage(QWidget):
                     'relative':{'angle','length'}}.get(method,set())
         if key=='polygon':
             return {'sides'}
+        if key=='block':
+            return {'block'} if method=='create' else {'block','angle'}
         if key=='dimension':
             return {'height'}
         if key=='text':
@@ -997,6 +1037,15 @@ class SketchPage(QWidget):
         self.activate_tool(key)
 
     def activate_tool(self,key):
+        if key not in self.tool_buttons:                   # Blok: started from its menu or the command line
+            checked = self.tool_group.checkedButton()
+            if checked is not None:
+                self.tool_group.setExclusive(False)
+                checked.setChecked(False)
+                self.tool_group.setExclusive(True)
+            self.set_tool(key)
+            self.update_tools()
+            return
         if self.active_tool==key:
             self.set_tool(key)
         else:
@@ -1005,6 +1054,8 @@ class SketchPage(QWidget):
     def set_tool(self,key):
         was_selecting = self.active_tool=='select'
         carried = set(self.selection.indices) if was_selecting else set()
+        if key=='block' and was_selecting:
+            self.block_source = tuple(sorted(carried))
         if key!='transform' or self.active_tool!='transform':
             # LibreCAD: entities selected before a modify command are its input.
             self.modify_indices = carried if key=='transform' else set()
@@ -1110,6 +1161,16 @@ class SketchPage(QWidget):
             self.close_contour()
             return True
         option,_,argument = text.partition(' ')
+        if option in ('la','layer','katman'):
+            if not argument.strip():
+                self.note.setText('Katmanlar: '+' · '.join(f'{title}{" (gizli)" if name in self.hidden_layers else ""}'
+                                                         for name,title in LAYERS)+' · Gizle/göster: LA <katman>')
+                return True
+            name = layer_named(argument)
+            if name=='0':
+                raise ValueError('Kesim katmanı gizlenemez.')
+            self.show_layer(name,name in self.hidden_layers)
+            return True
         if option in ('rz','sıfır'):
             if argument.strip():
                 self.set_relative_zero(coordinate(original.partition(' ')[2],self.last_point))
@@ -1395,7 +1456,8 @@ class SketchPage(QWidget):
 
     def snap_entities(self):
         """Drawing entities plus construction lines, which snap but are never cut."""
-        return [*self.entities,*(Line(*guide_segment(item)) for item in self.annotations if isinstance(item,Guide))]
+        return [*self.entities,*(Line(*guide_segment(item)) for item in self.annotations
+                                 if isinstance(item,Guide) and GUIDE_LAYER not in self.hidden_layers)]
 
     def acquire_snap(self, point, entities, *, endpoint_only=False, **options):
         modes = {'endpoint'} if endpoint_only else set()
@@ -1430,6 +1492,11 @@ class SketchPage(QWidget):
             return self.annotation_preview(point)
         if key=='info':
             return self.info_preview(point)
+        if key=='block':
+            block = self.blocks.get(self.block_name.currentText().strip())
+            if method=='create' or block is None:
+                return (),(),None
+            return insert_block(block,point,self.line_angle.value()),(),f'{block.name} · {len(block.entities)} öğe'
         if self.circle_picking():
             return self.circle_pick_preview(point)
         if self.edits_nodes():
@@ -1579,9 +1646,11 @@ class SketchPage(QWidget):
     def accept_annotation(self,point):
         if (self.active_tool,self.method)==('text','erase'):
             tolerance = 7/self.view.transform().m11()
-            index = nearest_annotation(self.annotations,point,tolerance)
+            shown = [i for i,item in enumerate(self.annotations) if layer_of(item) not in self.hidden_layers]
+            index = nearest_annotation([self.annotations[i] for i in shown],point,tolerance)
             if index is None:
                 raise ValueError('Tıklanan yerde ölçü veya yazı yok.')
+            index = shown[index]
             self.commit(self.entities,annotations=[a for i,a in enumerate(self.annotations) if i!=index])
             return
         if self.pending and distance(self.pending[-1],point)<=1e-7:
@@ -1696,6 +1765,8 @@ class SketchPage(QWidget):
                 self.accept_info(point)
             elif key=='point':
                 self.finish_construction(self.entities,annotations=[*self.annotations,Mark(point)])
+            elif key=='block':
+                self.accept_block(point)
             elif self.circle_picking():
                 self.accept_circle_pick(point)
             elif self.edits_nodes():
@@ -1757,6 +1828,33 @@ class SketchPage(QWidget):
         if not self.relative_locked:
             self.set_relative_zero(point)
         return True
+
+    def accept_block(self,point):
+        name = self.block_name.currentText().strip()
+        if self.method=='create':
+            block = make_block(self.entities,self.block_source,point,name)
+            self.blocks[block.name] = block
+            self.block_name.blockSignals(True)
+            if self.block_name.findText(block.name)<0:
+                self.block_name.addItem(block.name)
+            self.block_name.blockSignals(False)
+            self.block_source = ()
+            self.tool_buttons['select'].click()
+            self.note.setText(f'"{block.name}" bloğu oluşturuldu ({len(block.entities)} öğe). Blok ekle (IB) ile yerleştirin.')
+            return
+        if name not in self.blocks:
+            raise ValueError('Önce bir blok oluşturun veya listeden seçin.')
+        self.finish_construction([*self.entities,*insert_block(self.blocks[name],point,self.line_angle.value())])
+
+    def show_layer(self,name,shown):
+        if shown==(name not in self.hidden_layers):
+            return
+        self.hidden_layers ^= {name}
+        self.view.hidden_layers = frozenset(self.hidden_layers)
+        self.view.set_annotations(self.annotations)
+        self.layer_actions[name].setChecked(shown)
+        title = dict(LAYERS)[name]
+        self.note.setText(f'{title} katmanı {"gösteriliyor" if shown else "gizlendi"}.')
 
     def edits_nodes(self):
         return self.active_tool=='divide' and self.method in ('node_delete','node_between')
@@ -2243,7 +2341,8 @@ class SketchPage(QWidget):
             path = Path(dialog.selectedFiles()[0])
             if path.suffix.casefold()!='.dxf':
                 raise ValueError('Çizim dosyasının uzantısı .dxf olmalı.')
-            save_sketch_dxf(self.entities,path,overwrite=path.exists(),annotations=self.annotations)
+            save_sketch_dxf(self.entities,path,overwrite=path.exists(),annotations=self.annotations,
+                            blocks=tuple(self.blocks.values()),hidden_layers=tuple(self.hidden_layers))
         except (ValueError,OSError) as error:
             self.note.setText(str(error))
         else:
