@@ -112,7 +112,7 @@ def by_mouse_and_by_typing(qtbot, window, command, inputs, setup=()):
         sketch.ortho.setChecked(False)
         exact = [(kind, mouse_points(sketch, [value])[0] if kind == 'point' else value, value) for kind, value in inputs]
 
-        def give(kind, value, original, mouse):
+        def give(kind, value, original, mouse, sketch=sketch):
             if kind == 'pick':
                 click(qtbot, sketch, value)
             elif mouse:
