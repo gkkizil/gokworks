@@ -18,7 +18,7 @@ from gui_qt.theme import COLORS
 from shared.numbers import parse
 from .sketch import Arc, Circle, Curve, Line, distance, distance_to_entity, drawn_part, fillet, save_sketch_dxf
 from .sketch_blocks import LAYERS, insert_block, layer_named, layer_of, make_block
-from .sketch_polyline import delete_between, delete_node, offset_chain, trim_segments
+from .sketch_polyline import delete_between, delete_node, join, offset_chain, trim_segments
 from .sketch_construction import METHODS, bisector_line, circle_with_radius, line_construction, orthogonal_line, relative_line, tangent_arc, tangent_between, tangent_from_point,\
      circle_by_arc, construction, coordinate, fillet_pair, tangent_circle_through, position, scalar, tangent_circle
 from .sketch_annotation import GUIDE_LAYER, AngularDimension, Guide, Hatch, Leader, Mark, Note, RadialDimension, angular_dimension, guide_segment, guide_through, hatch_at, layout, leader, linear_dimension, nearest_annotation
@@ -462,6 +462,7 @@ class SketchPage(QWidget):
     }
     SELECTION_COMMANDS = {'er':'delete','del':'delete','erase':'delete','sil':'delete',
                           'md':'revert','rev':'revert','revert':'revert','yönçevir':'revert',
+                          'jo':'join','join':'join','pj':'join','plinejoin':'join','birleştir':'join',
                           'sa':'all','tümü':'all','is':'invert','tersseç':'invert',
                           'mp':'properties','properties':'properties','özellik':'properties','ozellik':'properties'}
     TARGET_TOOLS = ('trim','extend','offset','divide')
@@ -2062,6 +2063,7 @@ class SketchPage(QWidget):
     def target_at(self,point):
         excluded = self.first_target[0] if self.first_target is not None else None
         any_kind = (self.method in ('tangent','length','tangential') or self.active_tool in self.TARGET_TOOLS
+                    or (self.active_tool,self.method)==('fillet','two_lines')
                     or self.gathering())
         radial = ((self.active_tool=='dimension' and self.method!='angular')
                   or self.method in ('tangent_point','tangent_circles'))
@@ -2216,6 +2218,11 @@ class SketchPage(QWidget):
             if len(indices)!=1:
                 raise ValueError('Özellikler için tek bir öğe seçin.')
             self.edit_properties(indices[0])
+            return
+        if name=='join':
+            entities,made = join(self.entities,indices)
+            self.commit(entities,made)
+            self.note.setText(f'{len(indices)} öğe {len(made)} öğeye birleştirildi.')
             return
         entities = list(self.entities)
         for i in indices:

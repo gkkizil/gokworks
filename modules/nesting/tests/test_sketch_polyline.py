@@ -100,3 +100,25 @@ def test_offset_chain_from_the_command_line(window, qtbot):
     qtbot.keyClick(sketch.view.viewport(), __import__('PySide6.QtCore').QtCore.Qt.Key_Escape)
     sketch.undo()
     assert len(sketch.entities) == 4
+
+
+def test_join_collinear_lines_and_arcs_of_one_circle():
+    from modules.nesting.sketch import Circle, arc_through
+    from modules.nesting.sketch_polyline import join
+    lines = [Line((0, 0), (10, 0)), Line((10, 0), (25, 0)), Line((20, 0), (30, 0)), Line((0, 5), (10, 5))]
+    result, made = join(lines, {0, 1, 2, 3})
+    assert Line((0, 0), (30, 0)) in result and Line((0, 5), (10, 5)) in result and len(result) == 2
+    halves = [arc_through((10, 0), (0, 10), (-10, 0)), arc_through((-10, 0), (0, -10), (10, 0))]
+    whole, _made = join(halves, {0, 1})
+    assert whole == [Circle(approx((0, 0)), approx(10))]
+    with pytest.raises(ValueError, match='birleşemiyor'):
+        join([Line((0, 0), (1, 0)), Line((0, 1), (1, 2))], {0, 1})
+
+
+def test_join_from_the_command_line(window, qtbot):
+    sketch = start(qtbot, window, [Line((0, 0), (10, 0)), Line((10, 0), (30, 0)), Line((30, 0), (30, 20))])
+    for text in ('sa', 'jo'):
+        send_command(qtbot, sketch, text)
+    assert sketch.entities[0] == Line((0, 0), (30, 0)) and len(sketch.entities) == 2
+    sketch.undo()
+    assert len(sketch.entities) == 3

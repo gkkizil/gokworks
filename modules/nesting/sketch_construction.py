@@ -186,9 +186,9 @@ METHODS = {
         )),
     },
     'fillet': {
-        'two_lines': Method('İki çizgi', (
-            'Radyüsü ayarlayın. Birinci çizginin korunacak tarafını seçin.',
-            'İkinci çizginin korunacak tarafını seçin.',
+        'two_lines': Method('İki öğe (çizgi, yay, daire)', (
+            'Radyüsü ayarlayın. Birinci öğenin korunacak tarafını seçin.',
+            'İkinci öğenin korunacak tarafını seçin.',
         )),
         'shared_corner': Method('Ortak köşe', (
             'Radyüsü ayarlayın ve ortak köşeyi seçin.',
@@ -694,9 +694,46 @@ def tangent_circle(first, first_pick, second, second_pick, radius):
     return Circle(min(options)[1],radius)
 
 
+def fillet_curves(entities, first_index, first_pick, second_index, second_pick, radius, *, trim=True):
+    """LibreCAD fillet where a line meets an arc or circle, or two arcs/circles meet.
+
+    The rounding circle is the one tangent to both near the clicked places; the
+    clicked pieces are kept and, with ``trim``, end at the contact points (a full
+    circle is never cut, as in LibreCAD).
+    """
+    from .sketch_modify import trim_entity
+    from .sketch_transform import _arc
+    first,second = entities[first_index],entities[second_index]
+    circle = tangent_circle(first,first_pick,second,second_pick,radius)
+    contacts = []
+    for entity in (first,second):
+        sign = 1
+        if not isinstance(entity,Line):
+            gap = distance(entity.center,circle.center)
+            sign = 1 if abs(gap-(entity.radius+radius))<=abs(gap-abs(entity.radius-radius)) else (
+                1 if entity.radius>radius else -1)
+        contacts.append(_contact(entity,circle.center,sign))
+    if any(point is None for point in contacts):
+        raise ValueError('Radyüs yayın açıklığına sığmıyor.')
+    a,b = contacts
+    start = degrees(atan2(a[1]-circle.center[1],a[0]-circle.center[0]))
+    turn = (degrees(atan2(b[1]-circle.center[1],b[0]-circle.center[0]))-start+180)%360-180
+    if abs(turn)<=1e-9:
+        raise ValueError('Öğeler zaten bu radyüsle birleşiyor.')
+    result = list(entities)
+    if trim:
+        for index,entity,pick,contact in ((first_index,first,first_pick,a),(second_index,second,second_pick,b)):
+            if not isinstance(entity,Circle) and min(distance(contact,end) for end in (entity.start,entity.end))>1e-7:
+                result[index] = trim_entity(entity,pick,[contact])
+    result.append(_arc(circle.center,radius,start,turn))
+    return result
+
+
 def fillet_pair(entities, first_index, first_pick, second_index, second_pick, radius, *, trim=True):
     """Round the corner of two lines; with ``trim`` off (LibreCAD's Trim box) the lines stay as they are."""
     first,second = entities[first_index],entities[second_index]
+    if not (isinstance(first,Line) and isinstance(second,Line)):
+        return fillet_curves(entities,first_index,first_pick,second_index,second_pick,radius,trim=trim)
     dx,dy = first.end[0]-first.start[0],first.end[1]-first.start[1]
     ux,uy = second.end[0]-second.start[0],second.end[1]-second.start[1]
     determinant = dx*uy-dy*ux

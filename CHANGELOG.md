@@ -71,6 +71,7 @@ Kaynak: `7793f30` sonrası `main`.
   çok satır (DXF MTEXT).
 - Çoklu çizgi düzenleme (`PD`, `PR`, `PT`, `PE`), tarama (`HA`), bloklar (`BC`, `IB`) ve
   açıklama katmanlarını gizleme (`LA`, Katmanlar menüsü).
+- Köşe yuvarlatma yay ve dairelerle de çalışır; `JO` doğrusal çizgileri ve aynı çemberdeki yayları birleştirir.
 - Hidrolik ünitede faz basıncı, pompa/yağ dengesi ve sayısal taşma düzeltmeleri.
 - Kullanıcı sayıları için tek kural (`shared/numbers.py`; ağırlık aracı kullanıyor).
 - Dosya yazımı tek ortak atomik yazıcıda toplandı; ekrandaki "SOLIDWORKS"

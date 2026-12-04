@@ -208,3 +208,70 @@ def offset_chain(entities, index, amount, side, *, number=1):
 
 
 __all__ = ['chain', 'delete_node', 'delete_between', 'trim_segments', 'offset_chain']
+
+
+def join(entities, indices):
+    """Birleştir (LibreCAD "Join"/``pj``): touching collinear lines and arcs of one circle become one entity.
+
+    Returns (entities, indices of the joined entities). Pieces that cannot merge stay as they are.
+    """
+    chosen = [i for i in sorted(indices) if isinstance(entities[i], (Line, Arc))]
+    if len(chosen) < 2:
+        raise ValueError('Birleştirmek için en az iki çizgi veya yay seçin.')
+    pieces = {i: entities[i] for i in chosen}
+    merged = True
+    while merged:
+        merged = False
+        for a in list(pieces):
+            for b in list(pieces):
+                if a >= b or a not in pieces or b not in pieces:
+                    continue
+                joined = _joined(pieces[a], pieces[b])
+                if joined is not None:
+                    pieces[a] = joined
+                    del pieces[b]
+                    merged = True
+    if len(pieces) == len(chosen):
+        raise ValueError('Seçili öğeler birleşemiyor: aynı doğruda veya aynı çemberde uç uca değiller.')
+    result, made = [], []
+    for i, entity in enumerate(entities):
+        if i in pieces:
+            made.append(len(result))
+            result.append(pieces[i])
+        elif i not in chosen:
+            result.append(entity)
+    return result, made
+
+
+def _joined(first, second):
+    if isinstance(first, Line) and isinstance(second, Line):
+        dx, dy = first.end[0]-first.start[0], first.end[1]-first.start[1]
+        size = distance(first.start, first.end)
+        if any(abs(dx*(p[1]-first.start[1])-dy*(p[0]-first.start[0]))/size > TOLERANCE for p in (second.start, second.end)):
+            return None
+        along = sorted(((p[0]-first.start[0])*dx+(p[1]-first.start[1])*dy)/size for p in (second.start, second.end))
+        if along[0] > size+TOLERANCE or along[1] < -TOLERANCE:
+            return None                                     # collinear but apart
+        points = [first.start, first.end, second.start, second.end]
+        key = [((p[0]-first.start[0])*dx+(p[1]-first.start[1])*dy) for p in points]
+        return Line(points[key.index(min(key))], points[key.index(max(key))])
+    if isinstance(first, Arc) and isinstance(second, Arc):
+        if distance(first.center, second.center) > TOLERANCE or abs(first.radius-second.radius) > TOLERANCE:
+            return None
+        if second.sweep*first.sweep < 0:
+            second = Arc(second.end, second.start, second.center, second.radius,
+                         (second.angle+second.sweep) % 360, -second.sweep)
+        if _same(first.end, second.start):
+            head, tail = first, second
+        elif _same(second.end, first.start):
+            head, tail = second, first
+        else:
+            return None
+        sweep = head.sweep+tail.sweep
+        if abs(sweep) >= 360-1e-9:
+            return Circle(head.center, head.radius)
+        return _arc(head.center, head.radius, head.angle, sweep)
+    return None
+
+
+__all__ += ['join']
