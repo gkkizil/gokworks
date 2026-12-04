@@ -351,9 +351,10 @@ def nest(project, *, stop=None, progress=None, initial=None, budget=None, native
                     return (min(sheet.height*right_extent,sheet.width*top_extent),
                             (right_extent-min(used_left,x+x0))*(top_extent-min(used_bottom,y+y0)),
                             top_extent,right_extent)
-                # Prefer bottom-left contact for equal occupied strips, so
-                # the first copy leaves room for the next one.
-                ordered = sorted(points,key=lambda xy:(compact_key(xy),xy[1],xy[0]))
+                # Resolve equal strips by bottom-left contact in contour
+                # refinement and inside holes, leaving room for the next copy.
+                key = (lambda xy:(compact_key(xy),xy[1],xy[0])) if detailed or usable_holes else compact_key
+                ordered = sorted(points,key=key)
                 for want_hole in ((True,False) if usable_holes else (False,)):
                     found = False
                     for x,y in ordered:
