@@ -36,7 +36,8 @@ class SketchSelection:
         return self.page.entities
 
     def sync(self, indices):
-        self.indices = {i for i in indices if 0 <= i < len(self.entities)}
+        hidden = self.page.hidden_indices()                # hidden layers cannot be selected
+        self.indices = {i for i in indices if 0 <= i < len(self.entities) and i not in hidden}
         selected = [self.entities[i] for i in sorted(self.indices)]
         points = dict.fromkeys(point for entity in selected for _, point in grip_points(entity))
         self.view.set_selection(selected, tuple(points))
@@ -62,8 +63,9 @@ class SketchSelection:
 
     def hit(self, point):
         tolerance = 7 / self.view.transform().m11()
+        hidden = self.page.hidden_indices()
         candidates = ((i,distance_to_entity(self.entities[i],point))
-                      for i in reversed(range(len(self.entities))))
+                      for i in reversed(range(len(self.entities))) if i not in hidden)
         index,gap = min(candidates,key=lambda pair:pair[1],default=(None,float('inf')))
         return index if gap <= tolerance else None
 
