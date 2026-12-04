@@ -2,6 +2,7 @@
 
 import os
 from functools import lru_cache
+from math import cos, radians, sin
 from pathlib import Path
 from .theme import ICON_NEUTRAL
 from PySide6.QtCore import Qt, QRectF, QPointF, QSize
@@ -127,6 +128,74 @@ def _draft_method_icon(painter, name):
             painter.drawPoint(x,y)
         painter.restore()
 
+    if name=='polygon_star':
+        points = [QPointF(24+19*cos(radians(90+36*k))*(1 if k%2==0 else .45),
+                          24-19*sin(radians(90+36*k))*(1 if k%2==0 else .45)) for k in range(10)]
+        painter.drawPolygon(points)
+        return
+    if name=='rectangle_one_point':
+        painter.drawRect(8,12,32,24)
+        markers((24,24))
+        return
+    if name=='line_point_to_line':
+        painter.drawLine(4,40,44,40)
+        painter.drawLine(14,8,28,40)
+        markers((14,8))
+        return
+    if name=='line_freehand':
+        path = QPainterPath(QPointF(5,34))
+        path.cubicTo(QPointF(12,6),QPointF(22,44),QPointF(30,16))
+        path.cubicTo(QPointF(34,6),QPointF(40,22),QPointF(44,12))
+        painter.drawPath(path)
+        return
+    if name in ('curve_parabola4','curve_parabola_focus'):
+        path = QPainterPath(QPointF(6,8))
+        path.quadTo(QPointF(24,58),QPointF(42,8))
+        painter.drawPath(path)
+        if name=='curve_parabola_focus':
+            painter.drawLine(4,44,44,44)
+            markers((24,22))
+        else:
+            markers((8,13),(16,26),(32,26),(40,13))
+        return
+    if name=='point_line_points':
+        painter.drawLine(6,34,42,14)
+        markers((6,34),(18,27),(30,21),(42,14))
+        return
+    if name=='point_cross':
+        painter.drawEllipse(12,12,24,24)
+        painter.drawLine(4,24,44,24)
+        painter.drawLine(24,4,24,44)
+        return
+    if name=='divide_break':
+        painter.drawLine(4,24,18,24)
+        painter.drawLine(30,24,44,24)
+        painter.drawLine(18,10,18,38)
+        painter.drawLine(30,10,30,38)
+        return
+    if name=='divide_slice':
+        painter.drawLine(4,30,44,30)
+        for x in (4,17,30,44):
+            painter.drawLine(x,22,x,38)
+        return
+    if name=='transform_duplicate':
+        painter.drawRect(6,16,22,22)
+        painter.drawRect(18,6,22,22)
+        return
+    if name=='text_explode':
+        font = painter.font()
+        font.setPixelSize(20)
+        painter.setFont(font)
+        painter.drawText(QRectF(2,10,22,26),Qt.AlignCenter,'A')
+        painter.drawText(QRectF(24,10,22,26),Qt.AlignCenter,'B')
+        return
+    if name=='trim_join':
+        painter.drawLine(6,36,24,36)
+        painter.drawLine(36,6,36,24)
+        painter.setPen(QPen(painter.pen().color(),3,Qt.DashLine))
+        painter.drawLine(24,36,36,36)
+        painter.drawLine(36,24,36,36)
+        return
     if tool=='circle':
         if method=='two_points_radius':
             painter.drawEllipse(9,13,30,30)
@@ -641,6 +710,15 @@ def icon(name, color=ICON_NEUTRAL):
             painter.drawLine(8,14,42,14)
         elif mode == 'nearest':
             painter.drawPolyline([QPointF(9,12),QPointF(39,12),QPointF(9,36),QPointF(39,36),QPointF(9,12)])
+        elif mode == 'grid':
+            for k in (12,24,36):
+                painter.drawLine(k,8,k,40)
+                painter.drawLine(8,k,40,k)
+        elif mode == 'distance':
+            painter.drawLine(6,34,42,34)
+            painter.drawLine(6,26,6,42)
+            painter.drawLine(26,26,26,42)
+            painter.drawLine(10,18,22,18)
     elif name == 'sketch_ortho':
         painter.drawPolyline([QPointF(10,7), QPointF(10,38), QPointF(41,38)])
         painter.drawRect(10,27,11,11)

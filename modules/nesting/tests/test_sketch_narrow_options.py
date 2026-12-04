@@ -27,7 +27,7 @@ def test_every_tool_fits_at_820_by_560_in_both_themes(window, qtbot):
             qtbot.wait(5)
             controls = [c for c in sketch.findChildren(QToolButton) if c.isVisible()]
             controls += [c for widgets in sketch.option_widgets.values() for c in widgets if c.isVisible()]
-            outside = [getattr(c, 'text', lambda: c.accessibleName())() or c.accessibleName()
+            outside = [getattr(c, 'text', lambda c=c: c.accessibleName())() or c.accessibleName()
                        for c in controls if not inside(sketch, c)]
             assert not outside, (theme, command, outside)
             assert sketch.view.height() >= 105, (theme, command)

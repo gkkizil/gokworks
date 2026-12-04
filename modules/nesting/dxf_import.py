@@ -66,6 +66,7 @@ class PartDxfWriter:
 SUPPORTED = {'LINE', 'ARC', 'CIRCLE', 'LWPOLYLINE', 'POLYLINE', 'SPLINE', 'ELLIPSE'}
 ANNOTATIONS = {'TEXT', 'MTEXT', 'DIMENSION', 'LEADER', 'MLEADER', 'POINT', 'HATCH', 'SOLID', 'ATTDEF', 'ATTRIB',
                'XLINE', 'RAY'}    # construction lines are infinite and never cut
+HELPER_LAYER = 'gokworks-yardimci'   # Nesting sketch helper lines (centre crosses, ticks): drawn, never cut
 POINT_LIMIT = 20000
 
 
@@ -228,7 +229,7 @@ def _entities(entities, excluded, marking_layers, stop, depth=0, inherited=None,
         if budget[0] > 200000:
             raise ValueError('DXF 200.000 öğe sınırını aşıyor.')
         layer = inherited if e.dxf.layer == '0' and inherited else e.dxf.layer
-        if layer.casefold() in excluded:
+        if layer.casefold() in excluded or layer.casefold() == HELPER_LAYER:
             continue
         if e.dxftype() == 'INSERT':
             if e.mcount > 1000:

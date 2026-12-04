@@ -22,6 +22,8 @@ SNAP_MODES = {
     'perpendicular': 'Dik',
     'tangent': 'Teğet',
     'nearest': 'En yakın',
+    'grid': 'Izgara',                 # LibreCAD sg: nearest grid point when no object snap is near
+    'distance': 'Mesafe',             # LibreCAD sd: a set distance from the nearer end along an entity
 }
 DEFAULT_SNAPS = ('endpoint','midpoint','center','quadrant','intersection')
 
@@ -251,3 +253,40 @@ def snap_point(cursor, entities, modes, tolerance, *, reference=None, axis=None,
         point[axis] = cursor[axis]
         return SnapPoint(tuple(point),found.mode)
     return found
+
+
+def distance_point(cursor, entities, length, tolerance):
+    """LibreCAD Snap distance (``sd``): the point ``length`` from the nearer end of the nearest line or arc."""
+    from math import degrees
+    best = None
+    for entity in entities:
+        if not isinstance(entity, (Line, Arc)):
+            continue
+        near = nearest_on_entity(entity, cursor)
+        gap = distance(near, cursor)
+        if gap > tolerance or (best is not None and gap >= best[0]):
+            continue
+        if isinstance(entity, Line):
+            size = distance(entity.start, entity.end)
+            if length > size:
+                continue
+            ux, uy = (entity.end[0]-entity.start[0])/size, (entity.end[1]-entity.start[1])/size
+            options = [(entity.start[0]+ux*length, entity.start[1]+uy*length),
+                       (entity.end[0]-ux*length, entity.end[1]-uy*length)]
+        else:
+            turn = degrees(length/entity.radius)
+            if turn > abs(entity.sweep):
+                continue
+            sign = 1 if entity.sweep > 0 else -1
+            options = [(entity.center[0]+entity.radius*cos(radians(entity.angle+sign*turn)),
+                        entity.center[1]+entity.radius*sin(radians(entity.angle+sign*turn))),
+                       (entity.center[0]+entity.radius*cos(radians(entity.angle+entity.sweep-sign*turn)),
+                        entity.center[1]+entity.radius*sin(radians(entity.angle+entity.sweep-sign*turn)))]
+        point = min(options, key=lambda option: distance(option, cursor))
+        best = (gap, SnapPoint(point, 'distance'))
+    return None if best is None else best[1]
+
+
+def grid_point(cursor, step, origin=(0., 0.)):
+    """LibreCAD Snap grid (``sg``): the nearest grid node."""
+    return SnapPoint(tuple(origin[k]+round((cursor[k]-origin[k])/step)*step for k in range(2)), 'grid')

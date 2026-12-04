@@ -95,6 +95,13 @@ Kaynak: `7793f30` sonrası `main`.
   `A`/`ARC` GOKWORKS'teki gibi 3 noktalı yay kalır. Uzun adlarla değişen eski kısayollar: toplam uzunluk `LEN`,
   kesişen seçimi `KESİŞENSEÇ`, blok silme `BLOKSİL`.
 - Köşesi yuvarlatılmış konturda tarama (`HA`) bölgeyi bulamıyordu; düzeltildi.
+- Çizime LibreCAD 2.2.1.6'nın kalan araçları: yıldız (`ST`), tek noktadan ölçülü dikdörtgen (`RE1`), noktadan
+  çizgiye (`P2L`), serbest çizim (`FH`), eksen değiştiren zincir (`SL/SLX/SLY`), 4 noktalı ve odaklı parabol
+  (`PL4`, `PLFD`), çizgi üzerinde noktalar (`LPOINTS`), artı işareti (`CX`), kır/böl ve boşluk (`BD`, `GL`),
+  dilimle (`SLL/SLC`), çizgileri birleştir (`LJ`; önceden `T2` ile aynıydı), çoğalt (`DUP`), harflere ayır (`XT`).
+  Görünüm: pencereyle yakınlaştır (`ZW`), kaydır (`ZP`), önceki görünüm (`ZV`), yeniden çiz (`RG`). Yakalama:
+  ızgara (`SG`), mesafe (`SD`), elle orta oranı (`SMM`), yalnız-bu (`SNAPEXCL`), yatay/dikey kısıt (`RH/RV`),
+  çizim tercihleri (`DP`). Artı ve dilim işaretleri Yardımcı çizgi katmanında; Nesting bu katmanı kesmez.
 - Hidrolik ünitede faz basıncı, pompa/yağ dengesi ve sayısal taşma düzeltmeleri.
 - Kullanıcı sayıları için tek kural (`shared/numbers.py`; ağırlık aracı kullanıyor).
 - Dosya yazımı tek ortak atomik yazıcıda toplandı; ekrandaki "SOLIDWORKS"
