@@ -203,7 +203,7 @@ def test_line_methods_from_the_command_line(window, qtbot):
     send_command(qtbot, sketch, '70,0')
     send_command(qtbot, sketch, '15')
     assert ends(sketch.entities[-1]) == [70, 0, 70, 15]
-    send_command(qtbot, sketch, 'OR')
+    send_command(qtbot, sketch, 'LO')
     click(qtbot, sketch, (30., 0.))
     send_command(qtbot, sketch, '20,-12')
     assert ends(sketch.entities[-1]) == [20, -12, 20, 0]
@@ -371,19 +371,19 @@ def test_select_intersected_entities_and_deselect_all(window, qtbot):
     with pytest.raises(ValueError, match='iki farklı'):
         crossed_by(shapes, (1., 1.), (1., 1.))
     sketch = start(qtbot, window, shapes)
-    send_command(qtbot, sketch, 'SI')                                    # typed points
+    send_command(qtbot, sketch, 'KESİŞENSEÇ')                                    # typed points
     assert sketch.active_tool == 'select' and 'ilk noktasını' in sketch.note.text()
     send_command(qtbot, sketch, '-5,20')
     assert 'ikinci noktasını' in sketch.note.text()
     send_command(qtbot, sketch, '30,20')
     assert sketch.selection.indices == {3, 4} and sketch.crossing_points is None
-    send_command(qtbot, sketch, 'SI')                                    # mouse; adds to the selection
+    send_command(qtbot, sketch, 'KESİŞENSEÇ')                                    # mouse; adds to the selection
     click(qtbot, sketch, (50., 30.))
     click(qtbot, sketch, (70., 30.))
     assert sketch.selection.indices == {3, 4, 5}
     send_command(qtbot, sketch, 'TN')
     assert not sketch.selection.indices
-    send_command(qtbot, sketch, 'SI')
+    send_command(qtbot, sketch, 'KESİŞENSEÇ')
     send_command(qtbot, sketch, '0,0')
     send_command(qtbot, sketch, 'ESC')
     assert sketch.crossing_points is None and sketch.entities == list(shapes)

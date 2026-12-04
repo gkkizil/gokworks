@@ -247,7 +247,8 @@ def hatch_at(entities, point, angle=45., spacing=3.):
     from shapely.ops import polygonize, unary_union
     if not spacing > 0:
         raise ValueError('Tarama aralığı sıfırdan büyük olmalı.')
-    lines = [LineString(_samples(entity)) for entity in entities]
+    # Ends computed by different edits (trim, extend, fillet) may differ by rounding noise: snap to 1 nm.
+    lines = [LineString([(round(x, 6), round(y, 6)) for x, y in _samples(entity)]) for entity in entities]
     faces = list(polygonize(unary_union(lines))) if lines else []
     face = next((face for face in faces if face.contains(ShapelyPoint(point))), None)
     if face is None:
