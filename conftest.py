@@ -7,6 +7,11 @@ import os
 # transition tests opt in explicitly.
 os.environ.setdefault('GOKWORKS_PAGE_TRANSITIONS', '0')
 
+# Offscreen Qt on Windows finds no fonts unless told where they are and falls back to a much wider face, so
+# narrow-window layout tests would measure a font no user sees. Use the Windows fonts, as the real platform does.
+if os.name == 'nt' and os.environ.get('QT_QPA_PLATFORM') == 'offscreen':
+    os.environ.setdefault('QT_QPA_FONTDIR', os.path.join(os.environ.get('WINDIR', r'C:\Windows'), 'Fonts'))
+
 
 import pytest
 
