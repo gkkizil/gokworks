@@ -13,7 +13,7 @@ from .base import rule, Mark, NotEvaluated, ERROR, WARNING
 from ..geometry.topology import hole_width, closest
 
 EPS = 1e-6
-ACCURACY = 'Ölçüm, eğri düzleştirme doğruluğu (varsayılan 0,01 mm) kadar sapabilir.'
+PROFILE_LIMIT = 'Sınır, seçilen kontrol ayarlarından alınır.'
 
 
 def _fmt(value):
@@ -47,11 +47,11 @@ def _thin_regions(polygon, width, keep_away=None, accuracy=.01):
     return regions
 
 
-@rule('DFM-LAS-001', 'Minimum delik çapı', 'laser', severity=ERROR,
-      description='Yuvarlak delik çapı profilin minimum kesilebilir çapından küçük.',
+@rule('DFM-LAS-001', 'Yuvarlak delik çapı', 'laser', severity=ERROR,
+      description='Yuvarlak delik çapı seçilen alt sınırla karşılaştırılır.',
       uses='Yuvarlak delikler (CIRCLE veya yuvarlak kapalı kontur)',
-      reference='Profil değeri (makine/proses verisi); evrensel bir standart değeri değildir.',
-      assumptions='Yuvarlak delikte gerçek çap kullanılır.')
+      reference=PROFILE_LIMIT, assumptions='DXF dairesinin çapı veya dairesel konturdan elde edilen çap kullanılır.',
+      inputs=('accuracy',), requires_parts=True)
 def hole_diameter(ctx, r, limit):
     found = []
     for part in ctx.topology.parts:
@@ -69,9 +69,12 @@ def hole_diameter(ctx, r, limit):
     return found
 
 
-@rule('DFM-LAS-002', 'Minimum kanal / boşluk genişliği', 'laser', severity=ERROR,
-      description='Yuvarlak olmayan bir boşluğun en dar geçidi profil sınırından dar.',
-      uses='Yuvarlak olmayan iç boşluklar', assumptions='Genişlik = en büyük iç teğet dairenin çapı. ' + ACCURACY)
+@rule('DFM-LAS-002', 'İç boşluk genişliği ve dar geçit', 'laser', severity=ERROR,
+      description='İç boşluğa sınır çapında daire sığıyor mu ve geniş bölgeler arasında dar geçit var mı?',
+      uses='Yuvarlak olmayan iç boşluklar', reference=PROFILE_LIMIT,
+      assumptions='Boşluğa sığan en büyük dairenin çapı ölçülür. Sınıra yakın çapta bir daireyle geçilemeyen '
+                  'iç boğazlar ayrıca işaretlenir.',
+      inputs=('accuracy',), requires_parts=True)
 def cutout_width(ctx, r, limit):
     found = []
     for part in ctx.topology.parts:
@@ -80,17 +83,29 @@ def cutout_width(ctx, r, limit):
             if hole.round:
                 continue
             w, line = hole_width(hole, ctx.accuracy)
-            if w < limit - EPS:
-                found.append(ctx.finding(r, f'Boşluğun en dar yeri {_fmt(w)} mm, sınır {_fmt(limit)} mm.',
-                                         f'Kanalı en az {_fmt(limit)} mm genişletin veya makine için doğrulayın.',
+            if w + ctx.accuracy < limit:
+                found.append(ctx.finding(r, f'Boşluğa sığan en büyük daire yaklaşık Ø{_fmt(w)} mm.',
+                                         f'Bu boşluğu {_fmt(limit)} mm sınırına göre inceleyin.',
                                          measured=w, limit=limit, part=part.name, entities=hole.handles,
                                          marks=[Mark('area', _ring(hole.polygon)), Mark('line', line, f'{_fmt(w)} mm')]))
+                continue
+            radius = limit / 2 - ctx.accuracy
+            if radius <= EPS:
+                continue
+            inset = hole.polygon.buffer(-radius, quad_segs=16)
+            if inset.geom_type == 'MultiPolygon' and sum(p.area > ctx.accuracy ** 2 for p in inset.geoms) > 1:
+                found.append(ctx.finding(
+                    r, f'İç boşlukta {_fmt(limit)} mm sınırına takılan bir dar geçit var.',
+                    'İşaretli boşluğun geniş bölgelerini bağlayan boğazı ölçün ve gerekirse genişletin.',
+                    limit=limit, part=part.name, entities=hole.handles, marks=[Mark('area', _ring(hole.polygon))]))
     return found
 
 
-@rule('DFM-LAS-003', 'Delik – dış kenar et kalınlığı', 'laser', severity=WARNING,
+@rule('DFM-LAS-003', 'Delikle dış kenar arasındaki mesafe', 'laser', severity=WARNING,
       description='Bir delik/boşluk ile parçanın dış kenarı arasındaki malzeme profil sınırından ince.',
-      uses='İç boşluklar ve dış hat', assumptions='En kısa sınırdan sınıra mesafe. ' + ACCURACY)
+      uses='İç boşluklar ve dış hat', reference=PROFILE_LIMIT,
+      assumptions='İki hattın en yakın noktaları arasındaki mesafe ölçülür.',
+      inputs=('accuracy',), requires_parts=True)
 def edge_distance(ctx, r, limit):
     found = []
     for part in ctx.topology.parts:
@@ -99,7 +114,7 @@ def edge_distance(ctx, r, limit):
             ctx.checkpoint()
             d, line = closest(hole.polygon.exterior, edge)
             if d < limit - EPS:
-                found.append(ctx.finding(r, f'Delik ile dış kenar arası {_fmt(d)} mm, sınır {_fmt(limit)} mm (fark {_fmt(limit - d)} mm).',
+                found.append(ctx.finding(r, f'Delik ile dış kenar arası {_fmt(d)} mm.',
                                          'Deliği dış kenardan uzaklaştırın veya bu makine/malzeme için minimum malzeme '
                                          'mesafesini doğrulayın; ince et ısıyla şekil bozabilir.',
                                          measured=d, limit=limit, part=part.name, entities=hole.handles,
@@ -109,7 +124,9 @@ def edge_distance(ctx, r, limit):
 
 @rule('DFM-LAS-004', 'Delikler arası malzeme köprüsü', 'laser', severity=WARNING,
       description='İki delik/boşluk arasındaki malzeme profil sınırından ince.',
-      uses='İç boşluk çiftleri', assumptions='En kısa sınırdan sınıra mesafe. ' + ACCURACY)
+      uses='İç boşluk çiftleri', reference=PROFILE_LIMIT,
+      assumptions='İki deliğin en yakın noktaları arasındaki malzeme mesafesi ölçülür.',
+      inputs=('accuracy',), requires_parts=True)
 def web_width(ctx, r, limit):
     found = []
     for part in ctx.topology.parts:
@@ -135,10 +152,12 @@ def web_width(ctx, r, limit):
     return found
 
 
-@rule('DFM-LAS-005', 'İnce malzeme (parmak, dil)', 'laser', severity=WARNING,
+@rule('DFM-LAS-005', 'İnce çıkıntı ve malzeme şeridi', 'laser', severity=WARNING,
       description='Dış hattın oluşturduğu bir dil/parmak profil sınırından ince.',
-      uses='Parça malzemesi (delik ve kenar arası köprüler LAS-003/004’te)',
-      assumptions='Morfolojik açma; ~50°’den geniş köşeler bulgu sayılmaz. ' + ACCURACY)
+      uses='Parçanın sac üzerinde kalan bölgeleri', reference=PROFILE_LIMIT,
+      assumptions='Dış hattın içe ve tekrar dışa ötelenmesiyle kaybolan ince bölgeler aranır. '
+                  'İşaretlenen bölgenin genişliği yaklaşıktır.',
+      inputs=('accuracy',), requires_parts=True)
 def feature_width(ctx, r, limit):
     found = []
     for part in ctx.topology.parts:
@@ -157,7 +176,10 @@ def feature_width(ctx, r, limit):
 
 @rule('DFM-LAS-006', 'Dar kenar çentiği', 'laser', severity=WARNING,
       description='Dış hattaki bir çentik/kanal profil sınırından dar.',
-      uses='Dış hat', assumptions='Morfolojik kapama; ~50°’den geniş iç köşeler bulgu sayılmaz. ' + ACCURACY)
+      uses='Dış hat', reference=PROFILE_LIMIT,
+      assumptions='Dış hattın dışa ve tekrar içe ötelenmesiyle kapanan dar çentikler aranır. '
+                  'İşaretlenen bölgenin genişliği yaklaşıktır.',
+      inputs=('accuracy',), requires_parts=True)
 def notch_width(ctx, r, limit):
     found = []
     radius = limit / 2 - EPS
@@ -177,27 +199,39 @@ def notch_width(ctx, r, limit):
     return found
 
 
-@rule('DFM-LAS-007', 'Malzeme ve kalınlık profil kapsamı', 'laser', severity=ERROR, needs_limit=False,
-      description='Seçilen malzeme/kalınlık profilin kesim kapsamında değil.', uses='Malzeme ve sac kalınlığı girdisi')
+@rule('DFM-LAS-007', 'Malzeme ve sac kalınlığı', 'laser', severity=ERROR, needs_limit=False,
+      description='Girilen değerler ayarlardaki malzeme listesi ve kalınlık aralığıyla karşılaştırılır.',
+      uses='Ayar dosyasında tanımlı malzemeler ve kalınlık aralığı', reference=PROFILE_LIMIT,
+      inputs=('thickness', 'range', 'material', 'materials'))
 def material_scope(ctx, r, limit):
-    if ctx.thickness is None:
-        raise NotEvaluated('Sac kalınlığı girilmedi.')
+    if not ctx.profile.thickness_range and not ctx.profile.materials:
+        raise NotEvaluated('Kontrol ayarlarında malzeme listesi veya kalınlık aralığı yok.')
     found = []
-    low, high = ctx.profile.thickness_range or (None, None)
-    if low is not None and not low - EPS <= ctx.thickness <= high + EPS:
-        found.append(ctx.finding(r, f'{_fmt(ctx.thickness)} mm kalınlık profil aralığının ({_fmt(low)}–{_fmt(high)} mm) dışında.',
-                                 'Başka bir makine/profil seçin veya kapasiteyi doğrulayın.',
-                                 measured=ctx.thickness, limit=high if ctx.thickness > high else low))
-    materials = ctx.profile.materials
-    if materials and ctx.material and ctx.material.casefold() not in {m.casefold() for m in materials}:
-        found.append(ctx.finding(r, f'“{ctx.material}” malzemesi profilde tanımlı değil.',
-                                 'Malzemeyi profile ekleyin veya uygun profili seçin.'))
+    missing = []
+    if ctx.profile.thickness_range:
+        low, high = ctx.profile.thickness_range
+        if ctx.thickness is None:
+            missing.append('Sac kalınlığı')
+        elif not low - EPS <= ctx.thickness <= high + EPS:
+            found.append(ctx.finding(r, f'{_fmt(ctx.thickness)} mm, ayarlardaki {_fmt(low)}–{_fmt(high)} mm aralığının dışında.',
+                                     'Makine kapasitesini doğrulayın veya uygun kontrol ayarlarını açın.',
+                                     measured=ctx.thickness, limit=high if ctx.thickness > high else low))
+    if ctx.profile.materials:
+        if not ctx.material.strip():
+            missing.append('Malzeme')
+        elif not ctx.material_in_profile():
+            found.append(ctx.finding(r, f'“{ctx.material}” kontrol ayarlarındaki malzeme listesinde bulunamadı.',
+                                     'Malzeme adını kontrol edin veya uygun kontrol ayarlarını açın.'))
+    if missing and not found:
+        raise NotEvaluated('Eksik bilgi: ' + ', '.join(missing) + '.')
     return found
 
 
-@rule('DFM-LAS-008', 'Parça sac/tabla ölçüsüne sığıyor mu', 'laser', severity=ERROR, needs_limit=False,
+@rule('DFM-LAS-008', 'Parçanın tablaya sığması', 'laser', severity=ERROR, needs_limit=False,
       description='Parça profilin kullanılabilir tabla ölçüsüne (90° döndürülmüş dahil) sığmıyor.',
-      uses='Parça dış hattı', assumptions='Eksen hizalı sınır kutusu; serbest açı yerleşimi dikkate alınmaz.')
+      uses='Parçanın dıştan dışa eni ve boyu', reference=PROFILE_LIMIT,
+      assumptions='Çizimdeki yön ve 90° dönüş kontrol edilir. Serbest açıda yerleşim ve bağlama payı kapsam dışıdır.',
+      inputs=('table',), requires_parts=True)
 def envelope(ctx, r, limit):
     size = ctx.profile.envelope
     if not size:
@@ -205,10 +239,11 @@ def envelope(ctx, r, limit):
     width, height = sorted(size)
     found = []
     for part in ctx.topology.parts:
+        ctx.checkpoint()
         minx, miny, maxx, maxy = part.outline.polygon.bounds
         a, b = sorted((maxx - minx, maxy - miny))
         if a > width + EPS or b > height + EPS:
             found.append(ctx.finding(r, f'{part.name} {_fmt(maxx - minx)} × {_fmt(maxy - miny)} mm; tabla {_fmt(size[0])} × {_fmt(size[1])} mm.',
-                                     'Parçayı bölün veya daha büyük tablalı makine seçin.', part=part.name,
+                                     'Kullanılabilir tabla ölçüsünü ve farklı açıda yerleşimi doğrulayın.', part=part.name,
                                      marks=[Mark('area', _ring(part.outline.polygon))]))
     return found

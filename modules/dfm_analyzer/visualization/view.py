@@ -17,7 +17,7 @@ class DfmView(QGraphicsView):
         self.setRenderHint(QPainter.Antialiasing)
         self.setTransformationAnchor(QGraphicsView.AnchorUnderMouse)
         self.setDragMode(QGraphicsView.ScrollHandDrag)
-        self.setAccessibleName('DFM geometri önizlemesi')
+        self.setAccessibleName('Kontrol işaretleriyle DXF çizimi')
         self.setToolTip('Tekerlek: yakınlaştır · Sürükle: kaydır · Çift tık: sığdır')
         self.appearance = 'dark'
         self.result = None

@@ -37,12 +37,12 @@ def read(path, *, unit=None, tolerance=.01, excluded_layers=(), stop=None):
     source_unit = units.unit_name(code) if code else ''
     if not code:
         if unit not in UNIT_CODES:
-            raise MissingUnits(f'{path.name}: DXF birimi ($INSUNITS) tanımlı değil. Birimi seçin (mm, cm, m veya inch).')
+            raise MissingUnits(f'{path.name} dosyasında birim bilgisi yok. “Birim yoksa” alanından mm, cm, m veya inç seçip “Kontrol et”e basın.')
         code, source_unit = UNIT_CODES[unit], unit + ' (kullanıcı seçimi)'
     try:
         scale = units.conversion_factor(code, units.MM)
     except (TypeError, ValueError, KeyError):
-        raise ValueError(f'DXF birimi desteklenmiyor ($INSUNITS={code}).') from None
+        raise ValueError(f'Çizimdeki birim desteklenmiyor (DXF birim kodu {code}). Çizimi mm, cm, m veya inç ile kaydedin.') from None
     excluded = {str(name) for name in excluded_layers}
     excluded |= {layer.dxf.name for layer in doc.layers if layer.is_off() or layer.is_frozen()}
     contours, ignored, unsupported = [], [], {}
