@@ -991,7 +991,7 @@ class SketchPage(QWidget):
             return {'height'}
         if key=='text':
             return {'text','height'} if method in ('place','leader') else {'angle','spacing'} if method=='hatch' else set()
-        if key=='circle' and method not in ('diameter_points','through_points'):
+        if key=='circle' and method in ('center_point','center_diameter','fixed_radius','tangent','two_points_radius'):
             return {'radius'}
         if key=='fillet':
             return {'bevel':{'bevel','trim'},'two_lines':{'radius','trim'}}.get(method,{'radius'})

@@ -32,7 +32,7 @@ Testler `modules/nesting/tests/` altındadır. Qt'siz geometri testleri
 | Alt yöntemler aracın açılır menüsünde | Tamam | Düğme seçili yöntemin simgesini gösterir. `test_sketch_drafting`, `test_sketch_trim_ui` |
 | Yalnız etkin adımın seçenekleri | Tamam | Alt satırda yalnız etkin araca ait alanlar görünür (radyüs, mesafe, öteleme, pah 1/2, kopya, orijinali koru, Konturu kapat). `test_sketch_modify_ui` |
 | Komut satırı, canlı X/Y, Ortho/Yakalama durumu | Tamam | Hepsi çizim sırasında görünür. F3/F8/F12 kısayolları çalışır. |
-| 820×560'ta kırpılmayan komutlar | Tamam | Dar pencerede yalnız simge ve ipucu; adlar şerit ölçülen genişliğe (~1090 px) sığınca görünür. Şeridin minimumu ikon modu kadar, böylece yan panel (Özellikler) daraltılabilir. Açık/koyu tema, 820×560 ve 1500×900 ekran görüntüleri kontrol edildi (ölçü, açı ölçüsü, kılavuz, nokta, not, elips ve spline içeren çizimle; Eğri aracı eklenince Nokta, kesime girmediği için Ölçülendirme grubuna taşındı ve şerit genişliği değişmedi). `test_manual_layout`, `test_fusion_workbench` |
+| 820×560'ta kırpılmayan komutlar | Tamam | Dar pencerede yalnız simge ve ipucu; adlar şerit ölçülen genişliğe (~1090 px) sığınca görünür. Şeridin minimumu ikon modu kadar, böylece yan panel (Özellikler) daraltılabilir. Açık/koyu tema, 820×560 ve 1500×900 ekran görüntüleri kontrol edildi (ölçü, açı ölçüsü, kılavuz, nokta, çok satırlı not, tarama, elips ve spline içeren çizimle; Katmanlar/Bloklar düğmeleri 820 px'te görünür; Eğri aracı eklenince Nokta, kesime girmediği için Ölçülendirme grubuna taşındı ve şerit genişliği değişmedi). `test_manual_layout`, `test_fusion_workbench` |
 | Türkçe etiketler, LibreCAD komut adları | Tamam | GOKWORKS komutları korunur. `?` bütün listeyi gösterir. |
 | Önizleme, Esc, geri al/yinele | Tamam | Esc önce noktaları, sonra seçili öğeleri / sınırı, sonra aracı bırakır. |
 
@@ -44,6 +44,7 @@ Testler `modules/nesting/tests/` altındadır. Qt'siz geometri testleri
 | Açık kontur aktarılmaz, Uzat ile kapanınca aktarılır | Geçti | `test_sketch_acceptance::test_open_contour_is_refused_on_transfer_until_extended` |
 | Fare ve komut satırı aynı sonucu verir | Geçti: Kırp, İki öğeyi kırp, Taşı, Döndür, Bilgi, teğet yay, nokta, elips, üç öğeye teğet daire | `test_sketch_trim_ui`, `test_sketch_modify_ui` |
 | Ölçü ve yazı kesim geometrisine girmez | Geçti: ölçü, açı ölçüsü, kılavuz, yazı ve noktalar ayrı listede tutulur. DXF'te `GOKWORKS-OLCU` / `GOKWORKS-YAZI` / `GOKWORKS-NOKTA` katmanlarında DIMENSION, LEADER, TEXT, POINT olarak yazılır. Nesting okuyucusu bunları atlar; aktarılan parçanın alanı ölçüsüz parçayla aynı. Sığdır bunları da kadraja alır. | `test_sketch_annotation` |
+| Tarama, katman ve blok kesime girmez | Geçti: taranan bölge, gizli yazı katmanı ve blok tanımı olan çizimde aktarılan alan taramasız/bloksuz çizimle aynı; HATCH ve blok tanımı DXF'te, modelde INSERT yok. | `test_sketch_hatch`, `test_sketch_blocks` |
 | Elips ve spline delikli parça DXF gidiş-dönüş | Geçti: dış kontur, elips delik, döndürülmüş elips delik, spline+çizgi delik → 2 ELLIPSE, 1 SPLINE, 5 LINE; yeniden okununca tek parça, 3 delik, alan beklenenle %1 içinde. | `test_sketch_curve::test_holed_part_with_ellipse_and_spline_round_trip` |
 | Yardımcı (inşa) çizgileri kesime girmez | Geçti: Çizgi › Yardımcı çizgi (`XL`) sonsuz çizgi olarak ayrı listede tutulur, yakalamaya katılır, Sığdır'ı büyütmez. DXF'te `GOKWORKS-YARDIMCI` katmanında XLINE; Nesting okuyucusu XLINE/RAY'i atlar. Aktarılan parça 0;0–100;60. | `test_sketch_annotation::test_construction_lines_snap_but_never_reach_the_cut_or_the_fit` |
 
@@ -60,7 +61,9 @@ Geometri türleri: Ç = çizgi, Y = yay, D = daire.
 | Offset (`mo`, `moff`) | Ötele › Mesafe ve taraf (`MO`), Noktadan geçen | Tamam | Ç, Y, D | Kopya sayısı var. İçe öteleme yarıçapı sıfırlayamaz. "Noktadan geçen" GOKWORKS ekidir. | `test_sketch_transform`, `test_sketch_modify_ui` |
 | Fillet (`fi`) | Köşe › İki çizgi, Ortak köşe (`F`, `FI`) | Kısmi | Ç | "Kırp" kutusu var (kapalıyken çizgiler korunur); yay–çizgi radyüsü yok. | `test_sketch_drafting`, `test_sketch_modify_ui` |
 | Bevel (`ch`) | Köşe › Pah (`CH`, `PAH`) | Tamam | Ç | Pah 1 / Pah 2 uzunlukları ve Kırp onay kutusu. Komut satırında `4 6` yazılabilir. | `test_sketch_transform`, `test_sketch_modify_ui` |
-| Divide / Cut (`di`, `cut`) | Böl (`DI`) | Tamam | Ç, Y | Daire, LibreCAD'deki gibi önce kırpılmalı. | aynı |
+| Divide / Cut (`di`, `cut`) | Böl › Noktadan böl / düğüm ekle (`DI`, `PI`) | Tamam | Ç, Y | Daire, LibreCAD'deki gibi önce kırpılmalı. | aynı |
+| Polyline: delete node (`pd`), delete between (`pr`), trim segments (`pt`), add node (`pi`), append (`pn`) | Böl › Düğüm sil (`PD`), İki düğüm arasını sil (`PR`), Parçaları kırp (`PT`); `PI` = Noktadan böl, `PN` = Çoklu çizgi | Tamam | Ç, Y | Çoklu çizgi bağlı LINE/ARC zinciridir; düğüm tıklamaya en yakın parça ucudur. `PD`/`PR` komşu parçaları tek doğruya çevirir (LibreCAD gibi), kapalı zincirde kısa yol silinir. `PT` iki çizgi parçasını kesişimde birleştirip aradakileri siler. | `test_sketch_polyline` |
+| Polyline equidistant (`pe`) | Ötele › Konturu ötele (`PE`) | Tamam | Ç, Y | Bütün zincir tıklanan tarafa ötelenir; köşeler ötelenmiş parçaların kesişiminde birleşir, yaylar eş merkezli kalır. Kopya sayısı var; yayı yok eden mesafe reddedilir. | `test_sketch_polyline` |
 | Stretch (`ss`) | Dönüştür › Gerdir (`SS`) | Tamam | Ç, Y, D | Pencere içindeki uçlar taşınır. Tek ucu içerde kalan yay açısını korur (LibreCAD bulge). | aynı |
 | Move / Copy (`mv`) | Dönüştür › Taşı / kopyala (`MV`) | Tamam | Ç, Y, D | Kopya sayısı ve orijinali koru. Önce seçilen öğeler kullanılır ya da tıklanıp Enter ile onaylanır. | aynı |
 | Rotate (`ro`) | Dönüştür › Döndür (`RO`) | Tamam | Ç, Y, D | Açı yazılır (`90`, `A 22,5`) ya da referans ve hedefle verilir. Kopya, orijinali koru. | aynı |
@@ -71,8 +74,8 @@ Geometri türleri: Ç = çizgi, Y = yay, D = daire.
 | Revert direction (`md`, `rev`) | Seçime `MD` | Tamam | Ç, Y | Yalnız komut satırından. | `test_sketch_modify`, `test_sketch_modify_ui` |
 | Delete (`er`, `del`) | Seçiliyi sil, Delete, `ER` | Tamam | Hepsi | | `test_sketch_modify_ui` |
 | Properties (`mp`) | Seç + `MP` › Özellikler penceresi | Kısmi | S | Tek öğe: çizgi uçları, daire merkez/yarıçap, yay merkez/yarıçap/açılar; geri alınabilir. Katman/renk yok. | `test_sketch_properties` |
-| Attributes (`ma`) | — | Yok | | Katman ve renk modeli yok. | |
-| Explode (`xp`), Explode text (`xt`) | — | Uygulanamaz | | Çoklu çizgi, blok ve yazı öğesi yok. | |
+| Attributes (`ma`) | — | Uygulanamaz | | Kesim geometrisi tek katmandadır (`0`); renk/çizgi tipi kesimi etkilemez. Açıklamaların katmanı türünden gelir (aşağıda Katmanlar). | |
+| Explode (`xp`), Explode text (`xt`) | Blok ekle patlatılmış ekler | Tamam (eşdeğer) | | Eklenen blok ayrı LINE/ARC/CIRCLE öğeleridir, çoklu çizgi zaten parçalıdır; ayrıca patlatma gerekmez. Yazı kesime girmediği için `xt` uygulanmaz. | `test_sketch_blocks` |
 
 ## Çizim araçları
 
@@ -98,13 +101,13 @@ Geometri türleri: Ç = çizgi, Y = yay, D = daire.
 | Ellipse inscribed (`ei`) | Eğri › Kutuya oturan elips (`EI`) | Kısmi | LibreCAD dört çizgiye teğet elips çizer; GOKWORKS iki köşeli eksene paralel kutu kullanır. `ef`, `e4`, `e3` yok. `test_sketch_curve` |
 | Spline (`spl`, `sf`), spline through points (`sp`, `stp`) | Eğri › Kontrol noktalı spline, Noktalardan geçen spline | Tamam | Kübik B-spline; Enter bitirir, ilk noktaya tıklamak kapatır, Esc vazgeçer. DXF SPLINE kontrol noktalarıyla yazılır, böylece kesim çizilenle aynıdır. Yön çevir (`MD`) çalışır. `test_sketch_curve` |
 | Freehand (`fh`) | — | Yok | Kesim için uygun değil. |
-| Polyline (`pl`) | Çizgi › Çoklu çizgi (`PL`), "Yay" kutusu | Kısmi | Çizgi ve teğet yay parçaları, `C` ile kapatma. Tek nesne değil: ayrı LINE/ARC olarak kaydedilir, Nesting uçları birleştirir. Polyline düzenleme komutları yok. `test_sketch_modify_ui` |
+| Polyline (`pl`) | Çizgi › Çoklu çizgi (`PL`, `PN`), "Yay" kutusu | Tamam | Çizgi ve teğet yay parçaları, `C` ile kapatma. Tek nesne değil: ayrı LINE/ARC olarak kaydedilir, Nesting uçları birleştirir. Düzenleme komutları (`pd`, `pr`, `pt`, `pe`) yukarıda. `test_sketch_modify_ui`, `test_sketch_polyline` |
 | Text (`tx`, `mt`) | Yazı › Yazı ekle (`TX`, `MT`), Ölçü veya yazıyı sil | Kısmi | Yükseklik seçilir; `\P` ile çok satır (DXF MTEXT, tek satır TEXT). Yazı tipi ve açı alanı yok. `test_sketch_annotation` |
 | Dimensions aligned (`da`), horizontal (`dh`), vertical (`dv`), radius (`dr`), diameter (`dd`) | Ölçü (`DA`, `DH`, `DV`, `DR`, `DD`) | Tamam | Yazı yüksekliği seçilir, ondalık virgül. Ölçüler geometriye bağlı değil, geometri değişince güncellenmez. `test_sketch_annotation` |
 | Point (`po`) | Nokta (`PO`) | Tamam | DXF POINT, `GOKWORKS-NOKTA` katmanında; kesime girmez, Yazı › Sil ile silinir. Nokta stili (PDMODE) yok. `test_sketch_annotation` |
 | Angular dimension (`dg`) | Ölçü › Açı (`DG`) | Tamam | İki çizgi, sonra yay yeri; yayın bulunduğu bölgedeki açı. DXF açısal DIMENSION. `test_sketch_annotation` |
 | Leader (`ld`) | Yazı › Kılavuz (`LD`) | Kısmi | Ok ucu, kırık çizgi, Enter ile bitir; yazı son noktada. DXF LEADER + TEXT, kesime girmez. Sola dönük kılavuzda yazı hizalaması yok. `test_sketch_annotation` |
-| Hatch (`ha`) | — | Yok | Kesim için gerekmez. |
+| Hatch (`ha`) | Yazı › Tarama (`HA`) | Tamam | Tıklanan kapalı bölge (delikler boş kalır); açı ve aralık alanı. DXF HATCH (ANSI31), `GOKWORKS-TARAMA` katmanında; Nesting okuyucusu atlar, aktarılan alan değişmez. Yazı › Sil ile silinir. Katı dolgu ve diğer desenler yok. `test_sketch_hatch` |
 
 ## Seçim, yakalama, bilgi
 
@@ -117,7 +120,8 @@ Geometri türleri: Ç = çizgi, Y = yay, D = daire.
 | Göreli sıfır (relative zero), kilit | `RZ X,Y` taşı, `RZL` kilitle/aç; tuvalde işaret | Tamam | Kilitsizken her noktayı izler; kilitliyken `@` girişleri sabit noktadan ölçülür. `test_sketch_modify_ui` |
 | Eksen kısıtları | Ortho (F8), Shift ile geçici | Tamam | |
 | Bilgi: mesafe (`id`, `dist`), açı (`ia`), alan (`aa`), toplam uzunluk (`ii`) | Bilgi › Mesafe, Öğe uzunluğu, İki çizgi arası açı, Çokgen alanı | Tamam | Sonuç durum satırında; çizim değişmez. `ii` seçili öğelerin toplamı yerine tıklanan öğeyi ölçer. Nokta–öğe mesafesi yok. `test_sketch_info` |
-| Katmanlar, bloklar | — | Yok | Ölçü/yazı ile birlikte planlanmalı (kesim dışı katman). |
+| Katmanlar (Layer list) | Katmanlar menüsü, `LA <katman>` | Kısmi | Sabit katmanlar: Kesim (`0`), Ölçü, Yazı, Nokta, Yardımcı çizgi, Tarama. Açıklama katmanları gizlenir/gösterilir; gizli katman çizilmez, yakalanmaz, silinemez ve DXF'te kapalı yazılır. Kesim katmanı gizlenemez. Kullanıcı katmanı ekleme, kilitleme, renk yok. `test_sketch_blocks` |
+| Bloklar (Block list: create, insert) | Bloklar menüsü › Blok oluştur (`BC`), Blok ekle (`IB`) | Kısmi | Seçimden taban noktasıyla blok; ekleme açılı ve patlatılmış (kesime doğrudan girer). Tanımlar DXF BLOCKS bölümüne yazılır. Blok düzenleme/yeniden adlandırma, ölçekli ekleme alanı ve dizi (satır/sütun) yok. `test_sketch_blocks` |
 
 ## Davranış notları (2.2.1 kaynağına göre)
 
