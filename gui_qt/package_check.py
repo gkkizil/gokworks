@@ -289,7 +289,9 @@ def check(output):
                 fast_group_stock_verified = True
         hole_project=new_project()
         hole_project.sheets[0].width=110;hole_project.sheets[0].height=110;hole_project.sheets[0].stock=1
-        hole_project.options.margin=4;hole_project.options.seconds=.7;hole_project.options.quality='Hızlı'
+        hole_project.options.margin=4;hole_project.options.quality='Hızlı'
+        # Checks that inserts use the host's hole, not speed: Sparrow needs ~1-2 s here on slow runners.
+        hole_project.options.seconds=3
         hole_project.parts=[Part.create('Host',Polygon(box(0,0,90,90).exterior,[box(10,10,80,80).exterior])),
                             Part.create('Insert',box(0,0,25,25),quantity=4)]
         hole_result=nest(hole_project)
@@ -352,11 +354,13 @@ def check(output):
         assert sketch.isVisible() and not workbench.workspace.isVisible()
         assert not w.property_dock.isVisible() and QApplication.activeModalWidget() is None
         commands = sketch.findChildren(QToolButton)
-        assert len(commands)==13 and not workbench.work_tabs.tabIcon(1).isNull()
+        assert len(commands)==24 and not workbench.work_tabs.tabIcon(1).isNull()
         assert all(not action.icon().isNull() for actions in sketch.method_actions.values() for action in actions.values())
         assert all(control.isVisible() and control.text() and not control.icon().isNull()
                    and sketch.rect().contains(control.mapTo(sketch,control.rect().bottomRight()))
-                   for control in commands)
+                   # Tool options (e.g. Konturu kapat) appear only while their command is active.
+                   for control in commands
+                   if not any(control in group for group in sketch.option_widgets.values()))
         sketch.ortho.click()
         sketch.tool_buttons['line'].click()
         sketch.accept_point(0.,0.)
