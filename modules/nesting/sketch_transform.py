@@ -139,6 +139,18 @@ def move_rotate_copy(entities, indices, base, target, angle, **options):
                                                                (base[0]+dx*k, base[1]+dy*k), angle*k), **options)
 
 
+def rotate_two_copy(entities, indices, first_center, second_center, first_angle, second_angle, **options):
+    """LibreCAD ``r2``: copy k turns k·first_angle about the first centre, then k·second_angle
+    about the second centre carried along by the first turn."""
+    if abs(first_angle % 360) <= 1e-9 and abs(second_angle % 360) <= 1e-9:
+        raise ValueError('Açılardan en az biri sıfırdan farklı olmalı.')
+
+    def step(entity, k):
+        carried = rotated(Line(second_center, first_center), first_center, first_angle*k).start
+        return rotated(rotated(entity, first_center, first_angle*k), carried, second_angle*k)
+    return copies(entities, indices, step, **options)
+
+
 def scale_copy(entities, indices, center, factor, **options):
     if not factor > 0 or abs(factor-1) <= 1e-12:
         raise ValueError('Ölçek çarpanı sıfırdan büyük ve 1’den farklı olmalı.')

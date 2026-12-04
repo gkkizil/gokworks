@@ -6,8 +6,9 @@ from PySide6.QtCore import Qt
 
 from modules.nesting.dxf_import import read_dxf
 from modules.nesting.sketch import Circle, Line, drawn_part, rectangle, save_sketch_dxf
-from modules.nesting.sketch_annotation import (DIMENSION_LAYER, TEXT_LAYER, Note, RadialDimension, label, layout,
-                                               linear_dimension, measured)
+from modules.nesting.sketch_annotation import (DIMENSION_LAYER, POINT_LAYER, TEXT_LAYER, AngularDimension, Mark, Note, RadialDimension,
+                                               angular_dimension, label, layout, linear_dimension,
+                                               measured)
 from .test_nesting_gui import window  # noqa: F401
 from .test_sketch_drafting import send_command
 from .test_sketch_trim_ui import click, start
@@ -89,3 +90,69 @@ def test_dimension_and_text_tools_by_mouse_and_command_line(window, qtbot):
     sketch.undo()
     assert sketch.entities == PLATE and len(sketch.annotations) == 2
     assert isinstance(sketch.entities[0], Line)
+
+
+def test_points_are_dxf_points_on_their_own_layer_and_not_cut(window, qtbot, tmp_path):
+    sketch = start(qtbot, window, PLATE)
+    send_command(qtbot, sketch, 'PO')
+    assert sketch.active_tool == 'point'
+    send_command(qtbot, sketch, '20,20')
+    click(qtbot, sketch, (80., 40.))
+    assert sketch.entities == PLATE and sketch.annotations[0] == Mark((20., 20.)) and len(sketch.annotations) == 2
+    assert sketch.annotations[1].position == approx((80., 40.), abs=.2)            # mouse pixel rounding
+    assert not sketch.view.annotation_lines.path().isEmpty()
+    path = save_sketch_dxf(sketch.entities, tmp_path / 'Noktalı.dxf', annotations=sketch.annotations)
+    points = ezdxf.readfile(path).modelspace().query('POINT')
+    assert [(p.dxf.location.x, p.dxf.location.y) for p in points] == [(20, 20), sketch.annotations[1].position]
+    assert {p.dxf.layer for p in points} == {POINT_LAYER}
+    part, = read_dxf(path, material='S235JR', thickness=2., quantity=1)
+    assert part.polygon.area == approx(drawn_part(PLATE, 'x', 'S235JR', 2., 1).polygon.area)
+    sketch.undo()
+    assert sketch.annotations == [Mark((20., 20.))]
+    sketch.method_actions['text']['erase'].trigger()
+    click(qtbot, sketch, (20., 20.))
+    assert not sketch.annotations
+
+
+def test_angular_dimension_measures_the_sector_of_the_location(window, qtbot, tmp_path):
+    base, slope = Line((0., 0.), (50., 0.)), Line((0., 0.), (30., 30.))
+    inside = angular_dimension(base, slope, (20., 5.))
+    assert isinstance(inside, AngularDimension) and inside.vertex == approx((0., 0.))
+    assert (inside.start, inside.sweep, label(inside)) == (0, 45, '45°') and inside.radius == approx(20.6155, abs=1e-4)
+    assert label(angular_dimension(base, slope, (0., 20.))) == '135°'
+    assert label(angular_dimension(base, slope, (-20., -5.))) == '45°'
+    segments, anchor, angle, text = layout(inside)
+    assert len(segments) > 8 and text == '45°' and -90 < angle <= 90
+    with pytest.raises(ValueError, match='Paralel'):
+        angular_dimension(base, Line((0., 5.), (10., 5.)), (5., 3.))
+
+    path = save_sketch_dxf([base, slope], tmp_path / 'Açı.dxf', annotations=[inside])
+    dimension, = ezdxf.readfile(path).modelspace().query('DIMENSION')
+    assert dimension.dxf.layer == DIMENSION_LAYER and dimension.get_measurement() == approx(45.)
+
+    sketch = start(qtbot, window, (base, slope))
+    send_command(qtbot, sketch, 'DG')
+    assert sketch.method == 'angular'
+    click(qtbot, sketch, (40., 0.))
+    click(qtbot, sketch, (20., 20.))
+    send_command(qtbot, sketch, '0,25')
+    assert label(sketch.annotations[-1]) == '135°' and sketch.entities == [base, slope]
+
+
+
+def test_leader_by_command_line_is_an_annotation_and_a_dxf_leader(window, qtbot, tmp_path):
+    sketch = start(qtbot, window, PLATE)
+    send_command(qtbot, sketch, 'LD')
+    assert sketch.method == 'leader' and sketch.note_text.isVisibleTo(sketch)
+    send_command(qtbot, sketch, 'Ø20 delik')
+    for text in ('60,30', '75,45', '90,45'):
+        send_command(qtbot, sketch, text)
+    send_command(qtbot, sketch, '')                               # Enter finishes the leader
+    item = sketch.annotations[-1]
+    assert item.points == ((60., 30.), (75., 45.), (90., 45.)) and item.text == 'Ø20 delik'
+    assert sketch.entities == PLATE and not sketch.pending
+    path = save_sketch_dxf(sketch.entities, tmp_path / 'Kılavuz.dxf', annotations=sketch.annotations)
+    space = ezdxf.readfile(path).modelspace()
+    assert len(space.query('LEADER')) == 1 and space.query('TEXT')[0].dxf.text == 'Ø20 delik'
+    part, = read_dxf(path, material='S235JR', thickness=2., quantity=1)
+    assert len(part.polygon.interiors) == 1

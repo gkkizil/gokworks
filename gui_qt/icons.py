@@ -39,6 +39,11 @@ def _dimension_icon(painter, method):
         else:
             painter.drawLine(13,35,35,13); arrow(35,13,-.7,.7); arrow(13,35,.7,-.7)
         return
+    if method=='angular':
+        painter.drawLine(6,40,42,40); painter.drawLine(6,40,34,10)
+        painter.drawArc(QRectF(-18,16,48,48),0,47*16)
+        arrow(30,40,0,-1)
+        return
     if method=='vertical':
         painter.drawLine(34,8,34,40); painter.drawLine(10,8,38,8); painter.drawLine(10,40,38,40)
         arrow(34,8,0,1); arrow(34,40,0,-1)
@@ -77,6 +82,10 @@ def _transform_icon(painter, method, markers):
         painter.drawRect(22,8,18,18)
         painter.drawLine(10,38,24,24)
         painter.drawPolyline([QPointF(17,24),QPointF(24,24),QPointF(24,31)])
+    elif method=='rotate_two':
+        painter.drawEllipse(QRectF(6,34,6,6)); painter.drawEllipse(QRectF(34,34,6,6))
+        painter.drawArc(QRectF(9,9,30,52),0,180*16)
+        painter.drawPolyline([QPointF(5,30),QPointF(9,36),QPointF(14,30)])
     elif method=='move_rotate':
         _dashed(painter,6,40,6,24); _dashed(painter,6,40,22,40)
         painter.drawPolygon([QPointF(30,6),QPointF(42,18),QPointF(30,30),QPointF(18,18)])
@@ -142,6 +151,10 @@ def _draft_method_icon(painter, name):
         if method=='through_points':
             painter.drawArc(6,10,36,34,0,180*16)
             markers((6,27),(24,10),(42,27))
+        elif method=='tangential':
+            painter.drawLine(4,40,24,40)
+            painter.drawArc(QRectF(8,8,32,32),270*16,180*16)
+            markers((24,40),(24,8))
         else:
             painter.drawArc(6,8,36,36,0,90*16)
             painter.drawPolyline([QPointF(24,8),QPointF(24,26),QPointF(42,26)])
@@ -203,6 +216,11 @@ def _draft_method_icon(painter, name):
         elif method=='bisector':
             painter.drawLine(6,40,42,40); painter.drawLine(6,40,30,8)
             _dashed(painter,6,40,42,22)
+        elif method=='polyline':
+            painter.drawPolyline([QPointF(6,40),QPointF(6,18),QPointF(22,18)])
+            painter.drawArc(QRectF(14,18,16,16),90*16,-180*16)
+            painter.drawLine(22,34,42,34)
+            markers((6,40),(42,34))
         elif method=='tangent_circles':
             painter.drawEllipse(4,24,16,16); painter.drawEllipse(24,8,20,20)
             painter.drawLine(QPointF(9,24.5),QPointF(31,8.5))
@@ -223,6 +241,9 @@ def _draft_method_icon(painter, name):
         _dimension_icon(painter,method)
     elif tool=='text':
         painter.drawLine(10,10,38,10); painter.drawLine(24,10,24,38)
+        if method=='leader':
+            painter.drawLine(6,42,20,28); painter.drawLine(20,28,30,28)
+            painter.drawPolyline([QPointF(6,35),QPointF(6,42),QPointF(13,42)])
         if method=='erase':
             painter.drawLine(30,30,42,42); painter.drawLine(42,30,30,42)
     elif tool=='info':
@@ -427,6 +448,9 @@ def icon(name, color=ICON_NEUTRAL):
         painter.drawArc(QRectF(18,18,22,22),90*16,90*16)
         painter.drawLine(28,18,42,18)
         painter.drawLine(28,8,42,8)
+    elif name == 'sketch_point':
+        painter.drawLine(14,24,34,24); painter.drawLine(24,14,24,34)
+        painter.drawEllipse(QRectF(20,20,8,8))
     elif name == 'sketch_info':
         painter.drawEllipse(8,8,32,32)
         painter.drawLine(24,21,24,33)

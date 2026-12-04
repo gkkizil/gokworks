@@ -66,10 +66,10 @@ Geometri türleri: Ç = çizgi, Y = yay, D = daire.
 | Scale (`sz`) | Dönüştür › Ölçekle (`SZ`) | Kısmi | Ç, Y, D | Yalnız eş oranlı (X/Y ayrı ölçek yok). Çarpan `2` ya da `F 1,5`. | aynı |
 | Mirror (`mi`) | Dönüştür › Aynala (`MI`) | Tamam | Ç, Y, D | Orijinali koru. Yayın yönü çevrilir. | aynı |
 | Move and Rotate (`mr`) | Dönüştür › Taşı ve döndür (`MR`) | Tamam | D | Açı alanı veya `A 30`; kopya k, k·Δ taşınıp taşınmış taban çevresinde k·açı döner (LibreCAD gibi). | `test_sketch_transform`, `test_sketch_modify_ui` |
-| Rotate Two (`r2`) | — | Yok | | | |
+| Rotate Two (`r2`) | Dönüştür › İki merkezli döndür (`R2`) | Tamam | D | İki açı alanı veya `90 -90`; ikinci merkez birinci dönüşle taşınır (LibreCAD gibi). Kopya/orijinali koru. | `test_sketch_transform`, `test_sketch_modify_ui` |
 | Revert direction (`md`, `rev`) | Seçime `MD` | Tamam | Ç, Y | Yalnız komut satırından. | `test_sketch_modify`, `test_sketch_modify_ui` |
 | Delete (`er`, `del`) | Seçiliyi sil, Delete, `ER` | Tamam | Hepsi | | `test_sketch_modify_ui` |
-| Properties (`mp`) | — | Yok | | Seç aracı uzunluk ve yarıçapı gösterir, düzenlemez. | |
+| Properties (`mp`) | Seç + `MP` › Özellikler penceresi | Kısmi | S | Tek öğe: çizgi uçları, daire merkez/yarıçap, yay merkez/yarıçap/açılar; geri alınabilir. Katman/renk yok. | `test_sketch_properties` |
 | Attributes (`ma`) | — | Yok | | Katman ve renk modeli yok. | |
 | Explode (`xp`), Explode text (`xt`) | — | Uygulanamaz | | Çoklu çizgi, blok ve yazı öğesi yok. | |
 
@@ -91,12 +91,15 @@ Geometri türleri: Ç = çizgi, Y = yay, D = daire.
 | Circle 2 points (`c2`), 3 points (`c3`), center–radius (`cr`), tan-tan-radius (`tr`) | Daire › Çap üzerinden 2 nokta (`2P`), Çevreden 3 nokta (`3P`), Merkez ve sabit yarıçap, Teğet-teğet-yarıçap (`TTR`) | Tamam | `C2`, `C3`, `CR` LibreCAD adlarıyla da çalışır. |
 | Diğer daire yöntemleri (`cc`, `td`, `tc`, `t3`) | — | Yok | |
 | Arc 3 points (`a3`), center (`a`) | Yay (`A`) › 3 nokta, Merkez-başlangıç-bitiş (iki yön) | Tamam | |
-| Tangent arc (`at`) | — | Yok | |
+| Tangent arc (`at`) | Yay › Teğet yay (uçtan devam) (`AT`) | Tamam | Çizgi veya yay ucundan teğet devam eder; bitiş noktası tıklanır. LibreCAD'deki yarıçap/açı ile bitirme yok. `test_sketch_transform`, `test_sketch_modify_ui` |
 | Ellipse (`ea`, `ef`, `e4`, `e3`, `ei`), spline (`sp`), freehand (`fh`) | — | Yok | Kesim için çokgenleştirme gerekir. |
-| Polyline (`pl` ve düzenleme komutları) | — | Yok | Kontur şimdilik uçları ortak çizgi ve yaylardan oluşur. |
+| Polyline (`pl`) | Çizgi › Çoklu çizgi (`PL`), "Yay" kutusu | Kısmi | Çizgi ve teğet yay parçaları, `C` ile kapatma. Tek nesne değil: ayrı LINE/ARC olarak kaydedilir, Nesting uçları birleştirir. Polyline düzenleme komutları yok. `test_sketch_modify_ui` |
 | Text (`tx`, `mt`) | Yazı › Yazı ekle (`TX`, `MT`), Ölçü veya yazıyı sil | Kısmi | Tek satır, yükseklik seçilir. Çok satır, yazı tipi ve açı yok. `test_sketch_annotation` |
 | Dimensions aligned (`da`), horizontal (`dh`), vertical (`dv`), radius (`dr`), diameter (`dd`) | Ölçü (`DA`, `DH`, `DV`, `DR`, `DD`) | Tamam | Yazı yüksekliği seçilir, ondalık virgül. Ölçüler geometriye bağlı değil, geometri değişince güncellenmez. `test_sketch_annotation` |
-| Angular (`dg`), leader (`ld`) dimensions, point (`po`), hatch (`ha`) | — | Yok | |
+| Point (`po`) | Nokta (`PO`) | Tamam | DXF POINT, `GOKWORKS-NOKTA` katmanında; kesime girmez, Yazı › Sil ile silinir. Nokta stili (PDMODE) yok. `test_sketch_annotation` |
+| Angular dimension (`dg`) | Ölçü › Açı (`DG`) | Tamam | İki çizgi, sonra yay yeri; yayın bulunduğu bölgedeki açı. DXF açısal DIMENSION. `test_sketch_annotation` |
+| Leader (`ld`) | Yazı › Kılavuz (`LD`) | Kısmi | Ok ucu, kırık çizgi, Enter ile bitir; yazı son noktada. DXF LEADER + TEXT, kesime girmez. Sola dönük kılavuzda yazı hizalaması yok. `test_sketch_annotation` |
+| Hatch (`ha`) | — | Yok | Kesim için gerekmez. |
 
 ## Seçim, yakalama, bilgi
 
@@ -106,7 +109,7 @@ Geometri türleri: Ç = çizgi, Y = yay, D = daire.
 | Select all (`sa`), invert (`is`) | `SA`, Ctrl+A, `IS` | Tamam | `test_sketch_modify_ui` |
 | Kesişen/kontur seçimi (diğer seçim komutları) | Çift tıkla kontur | Kısmi | |
 | Nesne yakalama: uç, orta, merkez, kesişim, dik, teğet, en yakın, çeyrek | F3 menüsü | Tamam | `test_sketch_snap` |
-| Göreli sıfır (relative zero) | `@` son noktaya göre | Kısmi | Taşınabilir göreli sıfır yok. |
+| Göreli sıfır (relative zero), kilit | `RZ X,Y` taşı, `RZL` kilitle/aç; tuvalde işaret | Tamam | Kilitsizken her noktayı izler; kilitliyken `@` girişleri sabit noktadan ölçülür. `test_sketch_modify_ui` |
 | Eksen kısıtları | Ortho (F8), Shift ile geçici | Tamam | |
 | Bilgi: mesafe (`id`, `dist`), açı (`ia`), alan (`aa`), toplam uzunluk (`ii`) | Bilgi › Mesafe, Öğe uzunluğu, İki çizgi arası açı, Çokgen alanı | Tamam | Sonuç durum satırında; çizim değişmez. `ii` seçili öğelerin toplamı yerine tıklanan öğeyi ölçer. Nokta–öğe mesafesi yok. `test_sketch_info` |
 | Katmanlar, bloklar | — | Yok | Ölçü/yazı ile birlikte planlanmalı (kesim dışı katman). |

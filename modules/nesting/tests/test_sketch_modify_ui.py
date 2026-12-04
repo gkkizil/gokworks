@@ -252,3 +252,77 @@ def test_move_rotate_moves_then_turns_about_the_target(window, qtbot):
     assert len(sketch.entities) == 4
     assert [*sketch.entities[0].start, *sketch.entities[0].end] == approx([100, 0, 100, 40])
     assert [*sketch.entities[1].end] == approx([60, 40])
+
+
+def test_tangent_arc_from_a_line_end(window, qtbot):
+    sketch = start(qtbot, window, (Line((0., 0.), (40., 0.)),))
+    send_command(qtbot, sketch, 'AT')
+    assert sketch.method == 'tangential'
+    click(qtbot, sketch, (38., 0.))
+    move(sketch.view, at(sketch.view, (60., 20.)))
+    assert not sketch.view.preview.path().isEmpty()
+    send_command(qtbot, sketch, '60,20')
+    curve = sketch.entities[-1]
+    assert isinstance(curve, Arc) and curve.start == (40., 0.) and curve.center == approx((40., 20.))
+    assert curve.radius == approx(20.) and curve.sweep == approx(90.)
+
+
+
+def test_relative_zero_can_be_set_and_locked(window, qtbot):
+    sketch = start(qtbot, window, ())
+    send_command(qtbot, sketch, 'RZ 100,50')
+    assert sketch.last_point == (100., 50.) and sketch.view.relative_zero == ((100., 50.), False)
+    send_command(qtbot, sketch, 'L')
+    send_command(qtbot, sketch, '@10,0')
+    send_command(qtbot, sketch, '@0,10')                          # follows the last point while unlocked
+    assert ends(sketch.entities[-1]) == [110, 50, 110, 60]
+    send_command(qtbot, sketch, '')
+    send_command(qtbot, sketch, 'RZ 0,0')
+    send_command(qtbot, sketch, 'RZL')
+    assert sketch.relative_locked and 'kilitlendi' in sketch.note.text()
+    send_command(qtbot, sketch, '@10,10')
+    send_command(qtbot, sketch, '@20,10')                         # still measured from the locked zero
+    assert ends(sketch.entities[-1]) == [10, 10, 20, 10]
+    assert sketch.view.relative_zero == ((0., 0.), True)
+    send_command(qtbot, sketch, 'RZL')
+    assert not sketch.relative_locked
+
+
+def test_rotate_two_from_the_command_line(window, qtbot):
+    sketch = start(qtbot, window, (Line((10., 0.), (20., 0.)),))
+    sketch.selection.select([0])
+    send_command(qtbot, sketch, 'R2')
+    assert sketch.line_angle.isVisibleTo(sketch) and sketch.second_angle.isVisibleTo(sketch)
+    send_command(qtbot, sketch, '90 -90')
+    assert (sketch.line_angle.value(), sketch.second_angle.value()) == (90., -90.)
+    send_command(qtbot, sketch, '0,0')
+    send_command(qtbot, sketch, '10,0')
+    assert [*sketch.entities[0].start, *sketch.entities[0].end] == approx([0, 10, 10, 10])
+
+
+def test_polyline_mixes_lines_and_tangent_arcs_into_a_closed_slot(window, qtbot):
+    sketch = start(qtbot, window, ())
+    send_command(qtbot, sketch, 'PL')
+    assert sketch.method == 'polyline' and sketch.polyline_arc.isVisibleTo(sketch)
+    sketch.polyline_arc.setChecked(True)
+    send_command(qtbot, sketch, '0,0')
+    sketch.command_input.setText('10,10')                     # the first piece cannot be an arc
+    qtbot.keyClick(sketch.command_input, Qt.Key_Return)
+    assert 'İlk parça çizgi' in sketch.note.text() and not sketch.entities
+    sketch.command_input.clear()
+    sketch.polyline_arc.setChecked(False)
+    send_command(qtbot, sketch, '40,0')
+    sketch.polyline_arc.setChecked(True)
+    send_command(qtbot, sketch, '40,20')                       # half circle R10 to the left
+    sketch.polyline_arc.setChecked(False)
+    send_command(qtbot, sketch, '0,20')
+    sketch.polyline_arc.setChecked(True)
+    send_command(qtbot, sketch, '0,0')                         # back to the start closes the slot
+    bottom, right, top, left = sketch.entities
+    assert isinstance(right, Arc) and right.center == approx((40., 10.)) and right.sweep == approx(180.)
+    assert isinstance(left, Arc) and left.center == approx((0., 10.)) and left.end == (0., 0.)
+    assert not sketch.pending
+    from modules.nesting.sketch import drawn_part
+    from math import pi
+    assert drawn_part(sketch.entities, 'Kanal', 'S235JR', 2., 1).polygon.area == approx(800+pi*100, rel=2e-3)
+

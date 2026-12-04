@@ -158,9 +158,9 @@ def test_sketch_tab_saves_dxf_and_transfers_via_separate_actions(window,qtbot,tm
     assert QApplication.activeModalWidget() is None and not window.property_dock.isVisible()
     assert window.inspector_requested
     assert {control.text() for control in sketch.tool_buttons.values()}=={
-        'Seç','Çizgi','Daire','Yay','Dikdörtgen','Çokgen','Köşe','Kırp','Uzat','Dönüştür','Ötele','Böl','Ölçü','Yazı','Bilgi'}
+        'Seç','Çizgi','Daire','Yay','Dikdörtgen','Çokgen','Köşe','Kırp','Uzat','Dönüştür','Ötele','Böl','Ölçü','Yazı','Bilgi','Nokta'}
     commands = sketch.findChildren(QToolButton)
-    assert len(commands)==22
+    assert len(commands)==23
     icons = [control.icon().pixmap(control.iconSize()).toImage() for control in commands]
     assert all(not image.isNull() for image in icons)
     assert all(image != other for index,image in enumerate(icons) for other in icons[:index])
