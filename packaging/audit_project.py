@@ -60,7 +60,7 @@ def inventory(root=ROOT):
                     key = hashlib.sha256(ast.dump(ast.Module(body=body, type_ignores=[])).encode()).hexdigest()
                     duplicates[key].append(f'{relative}:{node.lineno} {node.name}')
 
-        def eager(nodes):
+        def eager(nodes, *, module=module, package=package):
             # Function/class-local and TYPE_CHECKING imports are lazy edges.
             for node in nodes:
                 if isinstance(node, ast.Import):

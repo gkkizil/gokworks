@@ -12,10 +12,11 @@ from PySide6.QtWidgets import (QDialog, QVBoxLayout, QHBoxLayout, QTableWidget, 
                                QDialogButtonBox, QHeaderView, QAbstractItemView, QFileDialog)
 
 from gui_qt.components import label, button
-from modules.nesting.models import validate_price_table
+from modules.nesting.models import price_pierce_seconds, validate_price_table
 
 COLUMNS = (('material', 'Malzeme'), ('thickness', 'Kalınlık · mm'), ('cut_price_m', 'Kesim · TL/m'),
-           ('piercing_price', 'TL/delme'), ('speed_m_min', 'Kesim hızı · m/dk'), ('pierce_seconds', 'Delme süresi · sn'))
+           ('piercing_price', 'TL/delme'), ('speed_m_min', 'Kesim hızı · m/dk'),
+           ('pierce_seconds', 'Delme süresi · sn'))
 
 
 def _text(value):
@@ -32,14 +33,12 @@ def parse_rows(cells):
     for values in cells:
         if not any(str(v).strip() for v in values):
             continue
-        record = {key: '' for key, _ in COLUMNS}
-        record.update(zip((key for key, _ in COLUMNS), (str(v).strip() for v in values)))
+        record = dict(zip((key for key, _ in COLUMNS), (str(v).strip() for v in values)))
         for key in ('thickness', 'cut_price_m', 'piercing_price', 'speed_m_min', 'pierce_seconds'):
-            record[key] = record[key].replace(',', '.')
+            if key in record:
+                record[key] = record[key].replace(',', '.')
         if not record['speed_m_min']:
             record['speed_m_min'] = None
-        if not record['pierce_seconds']:
-            del record['pierce_seconds']
         rows.append(record)
     return validate_price_table(rows)
 
@@ -81,8 +80,8 @@ class PriceTableDialog(QDialog):
         self.materials, self.thicknesses = list(materials), list(thicknesses)
         layout = QVBoxLayout(self)
         layout.addWidget(label('Her satır bir malzeme ve kalınlık için kesim (TL/m) ve delme (TL/kontur) fiyatıdır. '
-                               'Kesim hızı girilirse raporda plaka başına tahmini kesim süresi gösterilir; delme süresi (sn) girilirse '
-                               'her delme bu süreyle eklenir. '
+                               'Kesim hızı girilirse raporda plaka başına tahmini kesim süresi gösterilir. '
+                               'Her kontur için delme süresi eklenir. Boş bırakılırsa 0 sn kullanılır. '
                                'Satırı olmayan parça, maliyet formundaki tek fiyatı kullanır ve raporda belirtilir.', 'muted'))
         self.table = QTableWidget(0, len(COLUMNS))
         self.table.setHorizontalHeaderLabels([title for _, title in COLUMNS])
@@ -93,7 +92,8 @@ class PriceTableDialog(QDialog):
             self.table.horizontalHeaderItem(0).setToolTip('Projedeki malzemeler: ' + ', '.join(self.materials))
         layout.addWidget(self.table, 1)
         for row in rows:
-            self.add_row([_text(row.get(key)) for key, _ in COLUMNS])
+            self.add_row([_text(price_pierce_seconds(row, None) if key == 'pierce_seconds' else row.get(key))
+                          for key, _ in COLUMNS])
         tools = QHBoxLayout()
         self.add_button = button('Satır ekle', self.add_suggested)
         self.remove_button = button('Seçili satırları kaldır', self.remove_selected)
@@ -129,7 +129,7 @@ class PriceTableDialog(QDialog):
             else:
                 continue
             break
-        row = self.add_row([material, thickness, '0', '0', ''])
+        row = self.add_row([material, thickness, '0', '0', '', ''])
         self.table.setCurrentCell(row, 2)
 
     def remove_selected(self):

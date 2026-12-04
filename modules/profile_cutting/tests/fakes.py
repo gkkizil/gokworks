@@ -1,11 +1,9 @@
 """COM-free doubles follow the actual Get6 and BodyFolder contracts."""
 
-from contextlib import contextmanager
 from types import SimpleNamespace as NS
 from pathlib import Path
 
 from modules.profile_cutting.solidworks import Session
-from modules.cad_converter.api import RestoreError
 
 CONSTANTS = dict(swDocPART=1, swDocASSEMBLY=2, swWeldmentCutlist=3,
                  swSheetmetalCutlist=2, swSolidBodyCutList=1, swMM=0,

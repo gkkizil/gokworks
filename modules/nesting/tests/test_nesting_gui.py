@@ -7,9 +7,11 @@ import threading
 import ezdxf
 import pytest
 from PySide6.QtCore import QEvent, QCoreApplication, QTimer, Qt, QPoint, QPointF, QItemSelectionModel
-from PySide6.QtWidgets import QFileDialog
+from PySide6.QtWidgets import QFileDialog, QMessageBox
+from shapely.geometry import box
 
 from gui_qt.app import MainWindow,create_application
+from modules.nesting.models import Material, Part
 from modules.nesting.ui_widgets import Editor
 
 
@@ -45,6 +47,63 @@ def test_real_import_nest_invalidate_and_source_preserved(window,qtbot,tmp_path)
     assert page.result is None and not page.excel_button.isEnabled()
     assert not page.cost_summary.toolTip() and not page.cost_summary.accessibleDescription()
     assert 'yeniden' in page.status_text
+
+
+@pytest.mark.parametrize('answer', [QMessageBox.Yes, QMessageBox.No])
+def test_alias_prompt_merges_material_stock_and_prices_and_can_be_undone(window, qtbot, monkeypatch, answer):
+    page = window.pages['nesting']
+    page.form.set_value('quality', 'Hızlı')
+    page.project.materials.append(Material('304-custom', '304', 7900))
+    page.project.parts = [Part.create('Braket', box(0, 0, 20, 20), material='304-custom')]
+    page.project.sheets[0].material = 'AISI 304'
+    page.project.operations.price_table = [
+        dict(material='304', thickness=2., cut_price_m=20., piercing_price=5., speed_m_min=4.),
+        dict(material='AISI 304', thickness=2., cut_price_m=30., piercing_price=7., speed_m_min=3.),
+    ]
+    page.read_parameters()
+    before = page.project.fingerprint()
+    questions = []
+
+    def reply(parent, title, message, buttons, default):
+        questions.append(message)
+        assert default == QMessageBox.No
+        return answer
+
+    monkeypatch.setattr(QMessageBox, 'question', reply)
+    assert page.missing_stock() == [('304-custom', 2)]
+    page.start_nest()
+    assert len(questions) == 1 and "'304' → AISI 304" in questions[0]
+    if answer == QMessageBox.No:
+        assert page.project.fingerprint() == before and not window.jobs.busy
+        assert not page.undo_material_merge_action.isEnabled()
+        return
+
+    qtbot.waitUntil(lambda: not window.jobs.busy, timeout=10000)
+    assert page.project.parts[0].material == page.project.sheets[0].material == 'AISI 304'
+    assert not page.missing_stock() and page.result is not None and not page.result.unplaced
+    [row] = page.project.operations.price_table
+    assert row['material'] == 'AISI 304' and row['cut_price_m'] == 30
+    assert page.undo_material_merge_action.isEnabled()
+    page.undo_material_merge_action.trigger()
+    assert page.project.fingerprint() == before
+    assert page.missing_stock() == [('304-custom', 2)] and page.result is None
+
+
+def test_nesting_without_alias_collisions_preserves_the_project(window, qtbot, monkeypatch):
+    page = window.pages['nesting']
+    page.form.set_value('quality', 'Hızlı')
+    page.project.parts = [Part.create('Braket', box(0, 0, 20, 20))]
+    page.read_parameters()
+    before = page.project.fingerprint()
+
+    def unexpected(*args):
+        pytest.fail('Eş ad yokken uyarı gösterildi.')
+
+    monkeypatch.setattr(QMessageBox, 'question', unexpected)
+    page.start_nest()
+    qtbot.waitUntil(lambda: not window.jobs.busy, timeout=10000)
+    assert page.project.fingerprint() == before
+    assert page.result is not None and not page.result.unplaced
 
 
 def test_marking_editor_updates_a_verified_layout_without_running_nesting_again(window,qtbot,tmp_path,monkeypatch):

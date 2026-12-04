@@ -2,7 +2,6 @@
 
 import os
 import math
-from pathlib import Path
 import pytest
 from modules.shaft_generator.models import Project,Stage,Groove,Keyway,Chamfer,Fillet,Bore,CosmeticThread
 from modules.shaft_generator.controller import request

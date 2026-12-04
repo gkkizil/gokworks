@@ -1,6 +1,5 @@
 from copy import deepcopy
 import json
-import math
 
 import pytest
 from modules.shaft_generator.models import Project, Stage, Groove, Keyway, Chamfer, Fillet

@@ -75,7 +75,8 @@ def validate(project, *, confirmed=True):
     previous = project.start
     for index, term in enumerate(project.terms, 1):
         dimension = dimensions.get(term.dimension_id)
-        def problem(message, action='Ölçü ayarlarını aç', target='term'):
+        def problem(message, action='Ölçü ayarlarını aç', target='term', *,
+                dimension=dimension, index=index, term=term):
             name = '' if dimension is None else ' (' + dimension.name.split('@', 1)[0] + ')'
             return ChainIssue(f'L{index}{name}: {message}', action=action, target=target,
                               term_index=index-1, dimension_id=term.dimension_id)

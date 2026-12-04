@@ -7,9 +7,9 @@ from dataclasses import asdict
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (QSizePolicy, QWidget, QVBoxLayout, QHBoxLayout, QGridLayout,
     QTabWidget, QTableView, QFileDialog, QAbstractItemView, QDialog, QLineEdit, QComboBox,
-    QSplitter, QStackedWidget, QMenu, QHeaderView, QMessageBox, QLabel)
+    QSplitter, QStackedWidget, QMenu, QMessageBox, QLabel)
 
-from gui_qt.components import AdaptiveRow, BasePage, ValueForm, Disclosure, label, button, card, configure_view, show_details, scroll
+from gui_qt.components import AdaptiveRow, BasePage, ValueForm, Disclosure, label, button, configure_view, show_details, scroll
 from gui_qt.models import TableModel, FilterProxy, Column
 from gui_qt.services import check_connection
 from .models import Project, Demand, quantity, number, transfer, reconcile, checkpoint, ORDER_KEYS
@@ -25,8 +25,7 @@ from .scanner import scan, Options, Cancelled
 from .optimizer import optimize
 from .dialogs import MappingDialog, RowDialog
 from .storage import save, load, export_report
-from .widgets import CutOrder, mm, source_name, group_name, bar_name, cut_pattern, plan_totals, bar_length
-from . import stock as stock_store
+from .widgets import CutOrder, mm, source_name, bar_name, cut_pattern, plan_totals, bar_length
 from .inventory.service import default_path
 from pathlib import Path
 from decimal import Decimal

@@ -2,7 +2,6 @@
 
 import os
 import sys
-from pathlib import Path
 from PySide6.QtCore import Qt, QTimer, QEvent, QPoint
 from PySide6.QtGui import QIcon, QKeySequence, QShortcut, QGuiApplication, QSurfaceFormat
 from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QHBoxLayout, QLabel,
@@ -28,6 +27,8 @@ PAGE_TYPES = {
     'k_factor': ('modules.k_factor.ui', 'KrPage'),
     'bolt': ('modules.bolt.ui', 'BoltPage'),
     'bolt_torque': ('modules.bolt_torque.ui', 'TorquePage'),
+    'weld': ('modules.weld.ui', 'WeldPage'),
+    'bearing_life': ('modules.bearing_life.ui', 'BearingLifePage'),
     'weight': ('modules.weight.ui', 'WeightPage'),
     'iso_fits': ('modules.iso_fits.ui', 'IsoPage'),
     'geometric_tolerances': ('modules.geometric_tolerances.ui', 'GdtPage'),
@@ -67,6 +68,8 @@ MODULES = (
     ('tolerance_stack', 'Tolerans yığılması', 'MÜHENDİSLİK HESAPLARI'),
     ('bolt', 'Cıvata hesabı', 'MÜHENDİSLİK HESAPLARI'),
     ('bolt_torque', 'Hızlı tork hesabı', 'MÜHENDİSLİK HESAPLARI'),
+    ('weld', 'Kaynak dikişi hesabı', 'MÜHENDİSLİK HESAPLARI'),
+    ('bearing_life', 'Rulman ömrü', 'MÜHENDİSLİK HESAPLARI'),
     ('weight', 'Ağırlık hesabı', 'MÜHENDİSLİK HESAPLARI'),
     ('nesting', 'Nesting · Sac maliyeti', 'MÜHENDİSLİK HESAPLARI'),
     ('smart_splitting', 'Akıllı parça bölme', 'MÜHENDİSLİK HESAPLARI'),

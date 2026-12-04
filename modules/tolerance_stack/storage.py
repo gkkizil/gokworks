@@ -1,14 +1,13 @@
 """Atomic project files and conservative source revision detection."""
 
-from dataclasses import asdict
 import hashlib
 import json
 from pathlib import Path
 
 from modules.tolerance_stack.calculator import check_cancel
-from shared.files import atomic_write as _atomic_write
 from modules.tolerance_stack.chain import validate_dimension
 from modules.tolerance_stack.models import Dimension, Project, SourceStamp, Term, number, serializable
+from shared.files import atomic_write as _atomic_write
 
 
 def atomic_write(path, writer, *, overwrite=False, stop=None):

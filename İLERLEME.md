@@ -8,7 +8,30 @@ Test ortamı: Windows, `../gokworks/.venv`, `QT_QPA_PLATFORM=offscreen`,
 `pytest --timeout=120`. Bilinen ortam hatası:
 `test_native_windows_navigation_preserves_the_main_window_handle` (eski kodda da düşer).
 
-## Özet (3 Aralık 2026)
+## Codex teslim özeti · 3 Aralık 2026
+
+- **Tamamlanan 18 madde:** A1–A4, B1–B6, C1–C3 ve D1–D5. Değişiklikler
+  `agent/codex` dalında ayrı commitlerde.
+  [PR #161](https://github.com/gkkizil/gokworks/pull/161)
+- **Kullanıcı onayı bekleyen varsayılanlar:** karışık aktarımda toplam adedi
+  koruma ve uyarı (A1), boş delme süresi 0 sn (A3), üç stok yedeği (A4),
+  A4 3 × 8 etiket ve QR kapalı (D1), γM2 = 1,25 (D3), güvenilirlik %90
+  ve a1 = 1 (D4), αA = 1,6 (D5).
+- **Canlı SolidWorks:** Toolbox, IsWeldment ve özel özellikler, malzeme
+  eşleme, DXF listesi ve Nesting'e gönder, büküm katmanı ve UiBend sayısı,
+  yeni dosyalara Parça No yazımı, ANGLE1/ANGLE2 ve gönye.
+  [Adımlar ve sonuç tablosu](docs/live-checks-2026-12.md)
+- **Testler:** A aşamasında 5815 geçti, 91 atlandı, 17 hata görüldü.
+  B aşamasında Windows yerel tam turunda 5871 geçti, 91 atlandı, 8 hata
+  görüldü. B turundaki yedi hata yeniden çalıştırıldı ve altısı geçti.
+  Sembolik bağlantı testi bu Windows kullanıcısında gereken izni bulamadı.
+  Sparrow zaman aşımı testi yerel tekrar turunda başarısız oldu. B
+  aşamasının GitHub Windows doğrulaması üç parçada geçti. Linux Ruff ve
+  dar PDF kontrolleri iki GitHub turunda geçti.
+  [Windows denetimi](https://github.com/gkkizil/gokworks/actions/runs/47192932086) ·
+  [Linux denetimi](https://github.com/gkkizil/gokworks/actions/runs/47194686361)
+
+## Önceki çalışma özeti (3 Aralık 2026)
 
 - **Biten maddeler (18/18):** S1, M1, M2, S4, K2, K3, A2 · S3, S2, D1, B1 · K1, M3,
   T1, T2, B2, K4, P1. Hepsi main'de (Aşama 1–2 PR #156, Aşama 3 + P1 PR #159).
@@ -24,6 +47,294 @@ Test ortamı: Windows, `../gokworks/.venv`, `QT_QPA_PLATFORM=offscreen`,
 - **Risk notları:** T1 stok veritabanını şema 2'ye yükseltir (eski sürüm açamaz);
   Nesting/Profil kesim proje dosyaları takım/yedek veya fiyat tablosu
   kullanılınca sürüm 2 yazılır (kullanılmıyorsa sürüm 1 kalır).
+
+## Codex A1 · DXF aktarımında takım/yedeğin ikinci kez uygulanması — bitti
+- Dal / PR: `agent/codex`, görev tabanı `887b8ba`.
+- Değişen dosyalar: `shared/transfer_list.py`, `modules/dxf_dwg/exporter.py`
+  ve aktarım testleri; Nesting `transfer_import.py`, `batch_import.py`,
+  `models.py`, `storage.py`, `ui.py` ve aktarım testleri.
+- Davranış: aktarım listesi sürüm 1'de isteğe bağlı `order` yazar. Boş proje
+  ortak takım/yedek ayarını alır ve montaj adedini kullanır. Takım ayarı olan
+  proje kendi ayarını korur. Mevcut parçalı ve ayarsız projede gelen toplamlar
+  korunur. Eski listeler okunur ve bilinen toplam adetlerde uyarı verilir.
+  12 montaj adedi, 2 takım ve %10 yedekle 27 kalır. İçe aktarma sınırı üretim
+  adetleri üzerinden denetlenir.
+- Uygulanan varsayılan: karışık veya eksik takım/yedek satırları birbirine
+  karışmışsa listedeki toplamlar sabit kalır, proje ayarı korunur ve pencere
+  uyarır. **Varsayılan, kullanıcı onayı bekliyor.** Sabit adetli projeler
+  sürüm 3 kaydedilir. Sürüm 1 ve 2 okunmaya devam eder.
+- Testler: Windows ve Qt offscreen, aktarım, takım/yedek, büküm ve üç DXF
+  içe aktarma grubu birlikte 39 geçti. Karışık adetlerin kaydet/aç döngüsü doğrulandı.
+- Canlı SolidWorks doğrulaması: aktarım listesi yazımı sahte CAD nesneleriyle
+  doğrulandı. Gerçek sac parçasında DXF/DWG dışa aktarma ve Nesting'e gönder
+  akışı canlı SolidWorks'te ayrıca denenebilir.
+
+## Codex A2 · Nesting'de malzeme eş adı çakışması — bitti
+- Dal / PR: `agent/codex`.
+- Değişen dosyalar: `shared/materials.py`, Nesting `materials.py`,
+  `ui.py`, `stock_library.py` ve Nesting arayüzü ile stok testleri.
+- Davranış: otomatik yerleşimden önce eş adlar bulunur. Onayla birlikte servis
+  projedeki parça, sac, fiyat ve yeniden içe aktarma kayıtlarını tek malzeme
+  kimliğine taşır. Düzenle menüsünden, proje üzerinde sonraki bir değişiklik
+  yapılmadan birleştirme geri alınabilir. Stok kütüphanesindeki sac kimlikleri
+  korunur ve kesim onayında eş adlı sacın adedi doğru kayıttan düşer.
+- Çakışan kayıtlar: stoklu malzeme kaydı ve yoğunluğu önceliklidir. Aynı
+  malzeme/kalınlıktaki fiyat çakışmasında korunan malzemenin satırı, yoksa ilk
+  satır kullanılır. Onay penceresi bu davranışı gösterir.
+- Testler: onay, ret ve çakışmasız yerleşim 3 geçti. Malzeme kataloğu ve
+  eşleme, stok kütüphanesi, stok defteri ve fiyat tablosu toplam 33 geçti.
+- Canlı SolidWorks doğrulaması: gerekmez.
+
+## Codex A3 · Tahmini kesim süresine delme süresi — bitti
+- Dal / PR: `agent/codex`.
+- Değişen dosyalar: Nesting `models.py`, `accounting.py`, `price_table_ui.py`,
+  `report.py`, `pdf_report.py`, `storage.py` ve fiyat tablosu testleri.
+- Hesap: nominal kontur uzunluğu / kesim hızı + delme adedi × delme süresi.
+  Excel ve PDF açıklaması ivmelenmeyi ve boş hareketi kapsam dışı bırakır.
+  Örnekte iki plakanın süreleri 18 ve 30 sn, toplam 48 sn. Maliyet aynı kalır.
+- Uygulanan varsayılan: boş delme süresi 0 sn. **Varsayılan, kullanıcı onayı
+  bekliyor.** PR #160 ile yayımlanan `pierce_seconds` alanı ve sürüm 2
+  korunur. Codex dalının önceki sürüm 4 kayıtları da okunur. Eski fiyat
+  tabloları ve özetleri açılır.
+- Testler: Nesting fiyat, takım/yedek, büküm ve aktarım 25 geçti.
+  PDF testleri yerel Windows Qt eklentisiyle 3 geçti. Offscreen eklentisinde
+  iki PDF metin okuma testi boş sonuç verdi.
+- Canlı SolidWorks doğrulaması: gerekmez.
+
+## Codex A4 · Sac stok hareketleri ve şema yedeği — bitti
+- Dal / PR: `agent/codex`.
+- Değişen dosyalar: Nesting `stock_movements_ui.py`, `ui.py`, `sheet_ledger.py`,
+  `stock_library.py` ve stok testleri. Profil kesim `inventory/db.py`,
+  `inventory/repository.py` ve `reports.py`.
+- Davranış: stok penceresindeki Hareketler listesi, kesim çıkışı ve artık
+  girişini CSV/XLSX olarak verir. Ayarlardaki miktar defterle uyuşmuyorsa her
+  iki değer gösterilir. İlk kesimde defter, kesimden önceki stoktan başlatılır.
+  Ayarlar dosyası sac stoğunun kaynağı olmaya devam eder.
+- Her disk veritabanı şema yükseltmesinden önce SQLite yedekleme API'siyle
+  `profile_stock.v<eski>.bak.db` yazılır ve bütünlüğü denetlenir. Yedek
+  yayımlanamazsa şema değişmez. En fazla üç yedek tutulur. **Varsayılan,
+  kullanıcı onayı bekliyor.**
+- Testler: Nesting stok penceresi ve envanter 46 geçti. İlk kesim ve dışa
+  aktarımlar, adet farkı, WAL verisiyle açılabilen yedek, yedek sınırı ve
+  başarısız yedekte yükseltmenin durması doğrulandı.
+- Canlı SolidWorks doğrulaması: gerekmez.
+
+## Codex B1 · Tek atomik dosya yazıcısı — bitti
+- Dal / PR: `agent/codex`.
+- Değişen dosyalar: `shared/files.py`, `shared/settings.py`,
+  `gui_qt/projects.py`, tolerans ve sac açınımı `storage.py` dosyaları,
+  ağırlık ve hidrolik raporları, DXF/DWG dışa aktarımı, Nesting ve Profil
+  kesimde proje/rapor yazımı, stok veritabanı yedeği ve ortak yazıcı testleri.
+- Davranış: tek yazıcı hedefe kardeş geçici dosyayı tamamlayıp diske yazar,
+  iptali denetler ve sonucu atomik yayımlar. Üzerine yazma kapalıysa araya
+  giren dosya korunur. Mevcut çağrı imzaları ve iptal davranışları korunur.
+- Testler: proje, ayar, DXF, stok ve ortak yazıcı grubunda 141, yerel Windows
+  PDF ve ağırlık/hidrolik raporlarında 24 geçti. Yarım yazımın yeni hedef
+  oluşturmadığı ve var olan hedefi değiştirmediği doğrulandı.
+- Uygulanan varsayılanlar: yeni kullanıcı seçeneği eklenmedi.
+- Canlı SolidWorks doğrulaması: gerekmez. DXF yazıcı sınırı sahte CAD ile
+  doğrulandı.
+
+## Codex B2 · Ruff hata kuralları ve Linux doğrulaması — CI bekliyor
+- Dal / PR: `agent/codex`.
+- Değişen dosyalar: `ruff.toml`, `.github/workflows/linux-checks.yml` ve
+  Ruff uyarısı veren uygulama/test dosyaları. Agent integration akışı
+  değiştirilmedi.
+- Davranış: F821, F841, F811, F401, B023 ve E9 açık. Testlerde F811 kapalı.
+  Anında tüketilen kimi kapanışlar işaretlendi, saklanabilen kapanışlar ilgili
+  döngüye bağlandı. Dışarı açılan adlar ve pytest fixture'ları korundu.
+- Testler: tüm depo `ruff check .` temiz. Önceki büküm adımına ait örnekleme
+  işlevi sonradan çağrıldığında kendi adım ve fazını koruyor. Profil planının
+  stok/alım maliyeti testiyle birlikte 2 geçti. İlk Linux turunda 1883 test
+  geçti, 5 atlandı. Altı hata ayar testlerinin ortak yazıcıya taşınan yeniden
+  deneme bağlantısından ve paralel çalışan testlerdeki tanı nesnelerinden
+  kaynaklandı. Test bağlantıları ve tanı etiketleri güncellendi. Sonraki
+  GitHub Linux turunda Ruff, taşınabilir testler ve dar PDF kontrolleri geçti.
+- Uygulanan varsayılanlar: yeni kullanıcı seçeneği eklenmedi.
+- Canlı SolidWorks doğrulaması: gerekmez.
+
+## Codex B3 · Ekranda SolidWorks marka yazımı — bitti
+- Dal / PR: `agent/codex`.
+- Değişen dosyalar: `gui_qt/material_map.py`, `modules/weight/cad.py`,
+  `modules/dxf_dwg/ui.py`, `modules/shaft_generator/bridge.py` ve
+  `modules/shaft_generator/drawing/planner.py`.
+- Malzeme eşleme, ağırlık hatası, DXF araç ipucu ve mil çiziminde kullanıcıya
+  gösterilen dokuz mesajda marka adı SolidWorks olarak yazıldı.
+- Testler: ilgili arayüz, ağırlık, DXF ve mil çizimi gruplarında 106 geçti.
+  Canlı CAD veya kurulu interop gerektiren dört koşullu test atlandı.
+- Uygulanan varsayılanlar: yeni kullanıcı seçeneği eklenmedi.
+- Canlı SolidWorks doğrulaması: metin düzeltmeleri için gerekmez.
+
+## Codex B4 · PDF kaynak sütununda yatay taşma — bitti
+- Dal / PR: `agent/codex`.
+- Değişen dosyalar: `modules/pdf/ui.py`, PDF arayüz regresyonu ve
+  `.github/workflows/linux-checks.yml`.
+- Neden: geniş yazı tipinde 195 px olan seçenek, iki yandaki 20 px iç boşluk
+  ve 6 px dış boşlukla 220 px görünümde 221 px genişlik oluşturuyordu.
+  PDF kaynak sütununda yinelenen boşluk kaldırıldı, iç boşluk tasarım
+  sisteminin küçük aralığına çekildi.
+- Testler: Windows Qt'de 8 geçti. Aynı ölçülerle yeniden denemede yatay
+  kaydırma aralığı kapalı listede 1'den 0'a, açık listede 11'den 0'a indi.
+  Mevcut test eşikleri korunuyor. İki dar pencere testi Linux işine eklendi.
+- Uygulanan varsayılanlar: yeni kullanıcı seçeneği eklenmedi.
+- Canlı SolidWorks doğrulaması: gerekmez.
+
+## Codex B5 · Ortak sayı ayrıştırıcısı — bitti
+- Dal / PR: `agent/codex`.
+- Taşımadan önce adayların mevcut davranışı karşılaştırıldı. Tablo, kullanıcı
+  metni ile dosya protokolü ve biçimlendirme yollarını ayırır.
+
+| Aday | Mevcut davranış | Bu maddede |
+| --- | --- | --- |
+| `weight/rules.py` | Ondalık virgül/nokta, iç boşlukları kaldırır. `1.500,5` geçerli, `1.500` belirsiz diye reddedilir. | Belirsizlik ve hata mesajları korunur. |
+| `weight/cad.py` | CAD'den sayıya çevrilen değeri doğrular ve SolidWorks alan hatasını bildirir. | CAD sınırı korunur. |
+| `bolt_torque/rules.py` | Kenar boşlukları kırpılır, ondalık virgül/nokta geçerli, binlik gruplama kapalı, sonlu olmayan değer reddedilir. | Ortak varsayılanla aynı, taşınır. |
+| `dfm_analyzer/profiles` | JSON sayı türü ister. Pozitiflik ve sonluluk kuralları var. | Protokol korunur. |
+| `dfm_analyzer/ui.py` ve `reporting` | Sayı biçimlendirir. | Ayrıştırıcı bağlanmaz. |
+| `nesting/pdf_report.py` | Sayı biçimlendirir. | Ayrıştırıcı bağlanmaz. |
+| `nesting/packing_solver.py` | Sertifikada yalnız sonlu JSON sayısı kabul eder. | Protokol korunur. |
+| `profile_cutting/reports.py` | Defter metnini `Decimal` olarak dener. Sayım dosyasında adet ayrı okunur. | Her iki dosya davranışı korunur. |
+| `shaft_generator/drawing/ui.py` | Virgülü noktaya çevirir, geçersiz girdide `None` döner. | Formun mevcut hata akışı korunur. |
+
+- Değişen dosyalar: `shared/numbers.py`, `modules/bolt_torque/rules.py` ve
+  ortak ayrıştırıcı testleri. Noktayla binlik gruplama çağıran açıkça istediğinde
+  etkin olur. Tork girdileri önceki ondalık ve hata davranışını korur.
+- Testler: ortak ayrıştırıcı, tork ve ağırlıkta toplam 208 geçti.
+- Uygulanan varsayılanlar: yeni kullanıcı seçeneği eklenmedi.
+- Canlı SolidWorks doğrulaması: gerekmez.
+
+## Codex B6 · Büküm sırası ve eski teknik resim PDF'i — bitti
+- Dal / PR: `agent/codex`.
+- Değişen dosyalar: Abkant `sequence.py`, BOM `drawing_set.py` ve iki
+  modülün ilgili testleri.
+- Sekiz ve üzeri bükümde tek taşıma adayları her iyileşen sıranın çevresinde
+  yeniden aranır. En fazla 5040 farklı sıra puanlanır. Yedi ve altı büküm
+  tam taranır. Katı hareket kontrolü en iyi üç adayı kullanmayı sürdürür.
+- Teknik resim seti kapağında, aynı adlı teknik resimden önce kaydedilen PDF
+  için “PDF eski” görünür. Teknik resim model klasörlerinden veya PDF'nin
+  bulunduğu klasörden aranır. Eşit tarihli PDF'ye uyarı yazılmaz.
+- Testler: Abkant sıra, BOM seti ve montajdan resim bulma testlerinde 15
+  geçti. Dokuz bükümde tek taşıma grubundaki en iyi skordan daha düşük
+  skor bulundu. Eski, eşit tarihli ve teknik resmi bulunamayan PDF'ler sınandı.
+- Uygulanan varsayılanlar: yeni kullanıcı seçeneği eklenmedi.
+- Canlı SolidWorks doğrulaması: hesap ve kapak için gerekmez.
+
+## Codex C1 · Adım adım kullanım — bitti
+- Dal / PR: `agent/codex`.
+- Değişen dosyalar: `README.md`.
+- Ana montajdan gelen 12 braketin iki takım ve %10 yedekle 27 parçaya
+  dönüşmesi, aktarım önizlemesi, fiyat ve kesim stoğu tek akışta anlatıldı.
+  Çizim komutları, eski resim PDF'i, stok hareketleri ve hata raporu
+  adımları eklendi. Mevcut hesap, DFM, BOM, isimlendirme ve profil
+  gönye başlıkları bu akışı tamamlıyor.
+- Doğrulama: kullanılan menü adları kaynak kodundan, 27 adet örneği ortak
+  hesap ve aktarım testlerinden kontrol edildi. Yeni ekran görüntüsü eklenmedi.
+- Uygulanan varsayılanlar: örnekte boş Nesting projesi kullanılıyor.
+- Canlı SolidWorks doğrulaması: örnek akış C3 listesiyle canlı denenebilir.
+
+## Codex C2 · Sürüm notları — bitti
+- Dal / PR: `agent/codex`.
+- Değişen dosyalar: `CHANGELOG.md`, `gui_qt/about.py`, Windows
+  paketleme betiği ve Hakkında/paketleme testleri.
+- Türkçe notlar 1.0, 1.1 ve yayımlanmamış değişiklikleri kapsar.
+  **Hakkında → Bu sürümde yenilikler** aynı dosyayı kaydırılabilir,
+  salt okunur bir pencerede açar. Windows paketine dosya eklenir.
+- Testler: Hakkında, hata raporu ve paket verisi testlerinde 11 geçti.
+  Üç bölümün pencerede açıldığı doğrulandı.
+- Uygulanan varsayılanlar: notlar çevrimdışı açılır.
+- Canlı SolidWorks doğrulaması: gerekmez.
+
+## Codex C3 · Canlı SolidWorks deneme listesi — bitti
+- Dal / PR: `agent/codex`.
+- Değişen dosyalar: `docs/live-checks-2026-12.md`, deneme montajı
+  kılavuzu, README ve sürüm notu bağlantıları.
+- B1, S2, S3, S4/D1, M3, B2 ve T2 adımları ve beklenen sonuçlar aynı
+  tabloda. Sonuç hücreleri canlı deneme için boş bırakıldı.
+- Doğrulama: yedi satır, boş sonuç hücreleri, kaynak bağlantıları ve
+  adımlardaki alan adları denetlendi.
+- Uygulanan varsayılanlar: denemeler ayrı montaj kopyasında ve boş çıktı
+  klasöründe yürütülecek.
+- Canlı SolidWorks doğrulaması: senaryoların tamamı canlı deneme bekliyor.
+
+## Codex D1 · Nesting parça etiketi — bitti
+- Dal / PR: `agent/codex`.
+- Değişen dosyalar: Nesting `labels.py`, `labels_pdf.py`, `marking.py`,
+  DXF giriş/çıkış ve arayüz dosyaları, etiket testleri, bağımlılık ve lisans kaydı.
+- **Etiketli plaka DXF’i…** kodu, sıra/toplamı, malzemeyi, kalınlığı ve
+  proje adını `ETIKET` katmanında tek çizgiyle yazar. Kontur, delik ya
+  da mevcut markalamaya yaklaşan metin atlanır. Sonuç `ETIKETLER.csv`'de
+  parça başına görünür. Standart DXF içe aktarmada bu katman kesim sayılmaz.
+- **Parça etiketleri PDF** yerleşimdeki her örneği kendi hücresine basar.
+  QR kodu seçildiğinde aynı kimlik bilgileri Segno ile yazılır.
+- Uygulanan varsayılan: A4, 3 × 8, QR kapalı. **Varsayılan, kullanıcı onayı
+  bekliyor.** DXF yazı yüksekliği 2,5 mm, kesim konturundan ek pay 1 mm.
+- Testler: 37 geçti. Döndürülmüş ve delikli parçada kontur kesişimi,
+  sığmayan kayıt, DXF geri okuma, 25 etikette sayfa bölünmesi ve QR
+  kapalıyken Segno'nun içe aktarılmadığı doğrulandı.
+- Canlı SolidWorks doğrulaması: gerekmez.
+
+## Codex D3 · Kaynak dikişi hesabı — bitti
+- Dal / PR: `agent/codex`.
+- Değişen dosyalar: `modules/weld` hesap, arayüz ve testleri, menü kaydı,
+  Linux doğrulaması, README ve sürüm notları.
+- Hesaplar'daki bağımsız sayfa EN 1993-1-8:2005 §4.5 yönsel ve basit
+  yöntemlerini, ayrı dik çekme gerilmesi sınırını ve iki kullanım oranını
+  gösterir. S235JR, S275JR ve S355JR ortak katalogdan gelir. Etkin boy,
+  3 mm boğaz alt sınırı ve eş kollu kaynak üst sınırı ayrıntıda görünür.
+- Uygulanan varsayılan: γM2 = 1,25. **Varsayılan, kullanıcı onayı bekliyor.**
+  Sertifika değeri boşsa katalog alt sınırı alınır. Girilen boy etkin
+  dikiş boyudur. Sonuç ekranı ve CSV kapsamı açıkça gösterir.
+- Testler: 18 geçti. JRC Örnek 7'nin oda sıcaklığındaki 1570 N/mm
+  dayanımı, çekme sınırı, boğaz uyarıları, menü ve CSV doğrulandı.
+- Canlı SolidWorks doğrulaması: gerekmez.
+
+## Codex D4 · Rulman ömrü — bitti
+- Dal / PR: `agent/codex`.
+- Değişen dosyalar: `modules/bearing_life` hesap, arayüz ve testleri,
+  menü kaydı, Linux doğrulaması, README ve sürüm notları.
+- Hesaplar'daki sayfa ISO 281:2007 temel nominal ömrü milyon devir ve
+  saat olarak verir. Kullanıcının X/Y değerleriyle eşdeğer yük bulunur,
+  seçilen güvenilirliğe ait a1 çarpanı ayrıca gösterilir. Sonuç ve CSV
+  aISO'nun kapsam dışında olduğunu belirtir.
+- Uygulanan varsayılan: %90, a1 = 1. **Varsayılan, kullanıcı onayı
+  bekliyor.** Başlangıç yükleri NSK radyal örneğinden alınır.
+- Testler: 17 geçti. NSK 6208 radyal ve birleşik katalog örnekleri,
+  makaralı rulman üssü, P=0, n=0, güvenilirlik ve CSV denetlendi.
+- Canlı SolidWorks doğrulaması: gerekmez.
+
+## Codex D5 · Ön yük ve sıkma momenti — bitti
+- Dal / PR: `agent/codex`.
+- Değişen dosyalar: Cıvata `preload.py`, statik sayfanın isteğe bağlı
+  bölümü, Hızlı torkun ortak `T = K × F × d` işlevi, testler ve kılavuz.
+- Ön yükte montajın çekme ve diş burulması hesaba katılır. Diş ve baş
+  altı sürtünmeleri ayrı girilir. Sıkma faktörü aralığı montajın en düşük
+  ön yükünü sınırlar. Girilen oturma ve esneklikten tahmini kayıp
+  çıkarılır. Hızlı tork karşılaştırması aynı ön yükü kullanır.
+- Uygulanan varsayılan: αA = 1,6. **Varsayılan, kullanıcı onayı bekliyor.**
+  DKm boşsa mevcut çapta Bossard F.046 nominal geometrisi kullanılır.
+  Tam VDI 2230 bağlantı rijitliği ve yorulma ekran ve CSV kapsamı dışındadır.
+- Testler: 111 geçti. Bossard M8 ve M12 satırlarının hem ön yükü hem
+  momenti ±%3 içinde kaldı. Statik sonuç, CSV, oturma, αA ve Hızlı tork
+  eşdeğer K karşılaştırması doğrulandı.
+- Canlı SolidWorks doğrulaması: gerekmez.
+
+## Codex D2 · DXF giriş ve mikro bağlantı önerileri — bitti
+- Dal / PR: `agent/codex`.
+- Değişen dosyalar: Nesting `cut_advice.py`, DXF giriş/çıkış, arayüz,
+  geri içe aktarma testleri, README ve sürüm notları.
+- **Kesim önerili plaka DXF’i…** düz kenarın hurda tarafından giriş
+  çizgisi ve dış konturda seçilen sayıda mikro bağlantı önerisi üretir.
+  Düz kenarı olmayan konturda giriş atlanır. Uygun yer bulunamayan
+  öneri sayısı kesim notlarında görünür.
+- `GIRIS_ONERI` ile `MIKRO_BAGLANTI_ONERI` ayrı katmanlardadır.
+  Nominal kontur ve özgün DXF eğrileri eksiksiz yazılır. Geri içe
+  aktarmada iki öneri katmanı kesim geometrisine katılmaz.
+- Uygulanan varsayılan: standart DXF'te kapalı. Öneri komutunun başlangıcı
+  dış kontur başına 3 adaydır. İşaretlenen boşluk 1 mm'dir. CAM uygulamayı
+  ve süreç parametrelerini belirler.
+- Testler: 39 geçti. Dışta dış yaklaşım, delikte iç yaklaşım, düz kenar,
+  dairede giriş atlaması ve değişmeyen geri içe aktarım doğrulandı.
+- Canlı SolidWorks doğrulaması: gerekmez.
 
 ## S1 · Takım ve yedek adedi — bitti
 - Dal / PR: `agent/claude`

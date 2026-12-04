@@ -22,6 +22,7 @@ import time
 from pathlib import Path
 
 from PySide6.QtWidgets import QMessageBox, QWidget
+from shared.files import atomic_write
 
 SAVE, DISCARD, CANCEL = 'save', 'discard', 'cancel'
 RECOVERY_FORMAT, RECOVERY_VERSION = 'GOKWORKS-RECOVERY', 1
@@ -150,8 +151,7 @@ def guard(page, action, proceed):
 
 # ----------------------------------------------------------------------------- recovery
 def _atomic_write_text(path, text):
-    from shared.files import write_text_atomic
-    write_text_atomic(path, text)
+    atomic_write(path, lambda temporary: temporary.write_text(text, encoding='utf-8'), overwrite=True)
 
 
 class Recovery:
@@ -167,9 +167,9 @@ class Recovery:
         if not getattr(page, 'recovery_suffix', None):
             return False
         data = self.folder / f'{key}.recovery{page.recovery_suffix}'
-        from shared.files import atomic_write
-        # The module's own (validated) project writer, published only when complete.
-        atomic_write(data, lambda tmp: page.write_recovery(str(tmp)), overwrite=True, prefix=data.name + '.')
+        # Recovery still uses the module's validated project writer.
+        atomic_write(data, lambda temporary: page.write_recovery(str(temporary)),
+                     overwrite=True, prefix=data.name + '.')
         manifest = dict(format=RECOVERY_FORMAT, version=RECOVERY_VERSION, module=key, title=page.project_title,
                         file=data.name, saved_at=time.time(), digest=current_digest(page))
         _atomic_write_text(self._manifest(key), json.dumps(manifest, ensure_ascii=False))

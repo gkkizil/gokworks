@@ -18,7 +18,7 @@ def page(qtbot,tmp_path):
     for panel in p.family_panels.values():
         panel.canvas.pause();panel.timer.stop()
         if panel.mesh_view:
-            panel.mesh_view.timer.stop();panel.mesh_view.cancel_render();qtbot.waitUntil(lambda:panel.mesh_view.running is None,timeout=15000)
+            panel.mesh_view.timer.stop();panel.mesh_view.cancel_render();qtbot.waitUntil(lambda:panel.mesh_view.running is None,timeout=15000)  # noqa: B023
     if w.jobs.busy:w.jobs.cancel();qtbot.waitUntil(lambda:not w.jobs.busy,timeout=15000)
     w.close();w.deleteLater();QCoreApplication.sendPostedEvents(None,QEvent.DeferredDelete);gc.collect()
 

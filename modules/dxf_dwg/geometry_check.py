@@ -37,7 +37,7 @@ def validate_flat_geometry(path, stop=None, *, document=None):
                     raise ValueError('DXF BLOCK tekrar sınırı aşıldı.')
                 for insert in entity.multi_insert() if entity.mcount>1 else (entity,):
                     skipped=[]
-                    visit(insert.virtual_entities(skipped_entity_callback=lambda *args:skipped.append(True)),depth+1,layer)
+                    visit(insert.virtual_entities(skipped_entity_callback=lambda *args:skipped.append(True)),depth+1,layer)  # noqa: B023
                     if skipped:raise ValueError('DXF BLOCK geometrisi doğrulanamadı.')
             elif kind=='LINE':
                 a,b=point(entity.dxf.start),point(entity.dxf.end)

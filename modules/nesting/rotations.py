@@ -18,7 +18,7 @@ def minimum_span(geometry):
         length = hypot(dx, dy)
         if not length:
             continue
-        def area(vertex):
+        def area(vertex, *, a=a, dx=dx, dy=dy):
             x,y = points[vertex]
             return abs(dx*(y-a[1])-dy*(x-a[0]))
         support = area(opposite)

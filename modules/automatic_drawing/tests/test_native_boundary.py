@@ -302,7 +302,7 @@ def test_com_owner_thread_guard_fails_before_any_model_api_access():
 def test_dirty_or_unknown_source_status_never_autosaves_or_proceeds():
     session = Session()
     for dirty in (True, None):
-        model = RawDispatch('IModelDoc2', methods={'GetSaveFlag': lambda: dirty})
+        model = RawDispatch('IModelDoc2', methods={'GetSaveFlag': lambda *, dirty=dirty: dirty})
         with pytest.raises(ApiError, match='kaydet'):
             session.source_ready(model)
         assert [name for name, flags, args in model.calls] == ['GetSaveFlag']

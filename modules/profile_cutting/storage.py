@@ -5,8 +5,7 @@ from dataclasses import asdict
 import json
 from pathlib import Path
 
-from shared.files import atomic_write
-from shared.files import Cancelled as StorageCancelled
+from shared.files import AtomicWriteCancelled, atomic_write
 from .models import Demand, Project, Property, ScanResult, ScanRow, checkpoint, Cancelled, ORDER_KEYS
 
 # Version 2 stores sets and spares; projects without them stay version 1.
@@ -16,7 +15,7 @@ from .optimizer import validate_plan
 
 def publish(path, writer, stop):
     try: return atomic_write(path,writer,overwrite=True,stop=stop)
-    except StorageCancelled as error: raise Cancelled(str(error)) from None
+    except AtomicWriteCancelled as error: raise Cancelled(str(error)) from None
 
 
 def save(project, scan, path, *, stop=None):

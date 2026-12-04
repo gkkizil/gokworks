@@ -7,7 +7,7 @@ from PySide6.QtWidgets import QWidget, QToolTip
 
 from gui_qt.diagrams import palette
 from .patterns import patterns
-from .widgets import mm, bar_length
+from .widgets import mm
 
 ROW, GAP, LEFT, RIGHT = 46, 10, 190, 120
 

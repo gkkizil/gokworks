@@ -5,6 +5,7 @@ from dataclasses import replace
 
 from modules.nesting.dxf_import import read_dxf, MissingUnits
 from modules.nesting.import_plan import normalize_options
+from modules.nesting.models import Project
 
 
 class ContourReview(Exception):
@@ -12,10 +13,11 @@ class ContourReview(Exception):
         self.detail, self.signature = detail, signature
 
 
-def import_batch(entries, options, sink, stop, *, existing_quantity=0):
+def import_batch(entries, options, sink, stop, *, existing_quantity=0, order=None):
     """Emit each result immediately; imported CAD objects never cross this API."""
     summary = dict(selected=len(entries), ready=0, errors=0, cancelled=0, parts=0, reviews=0)
     total_quantity = existing_quantity
+    ordering = Project(order=order) if order is not None else Project()
     for index, entry in enumerate(entries, 1):
         source = entry['source']; key = entry['id']
         if stop.is_set():
@@ -48,6 +50,8 @@ def import_batch(entries, options, sink, stop, *, existing_quantity=0):
                           f"toplam {sum(p.quantity for p in parts)} kesim parçası. Adet dağılımını onaylamak veya "
                           'konturları tek grup yapmak için çift tıklayın. Delikler bu sayıya dahil değildir.')
                 raise ContourReview(detail,review)
+            fixed_total = entry.get('quantity_is_total', False) and not file_options['drawing_layout']
+            parts = [ordering.ordered(replace(p, quantity_is_total=fixed_total), p.quantity) for p in parts]
             next_total = total_quantity-entry.get('replace_quantity',0)+sum(p.quantity for p in parts)
             if next_total > 10000:
                 raise ValueError('Bir projede en fazla 10000 parça örneği desteklenir; bu dosyanın adetlerini azaltın.')

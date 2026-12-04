@@ -1,5 +1,4 @@
 """B1: custom properties, material and production type with evidence (COM doubles; live check needed)."""
-from pathlib import Path
 from types import SimpleNamespace
 
 from openpyxl import load_workbook

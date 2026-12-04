@@ -51,3 +51,20 @@ def parse_range(value, label='Değer', *, minimum=None, maximum=None, positive=F
     if maximum is not None and number > maximum:
         raise ValueError(f'{label} en fazla {maximum:g} olabilir.')
     return number
+
+
+def parse_number(value, title='Değer', *, allow_thousands=False):
+    """Read a decimal comma or point, with dot grouping when explicitly enabled."""
+    invalid = f'{title}: geçerli bir sayı girin.'
+    if isinstance(value, bool):
+        raise ValueError(invalid)
+    try:
+        text = str(value).strip()
+        if allow_thousands and (_GROUPED.fullmatch(text) or _GROUPED_DECIMAL.fullmatch(text)):
+            text = text.replace('.', '')
+        number = float(text.replace(',', '.'))
+    except (TypeError, ValueError, OverflowError):
+        raise ValueError(invalid) from None
+    if not math.isfinite(number):
+        raise ValueError(f'{title}: sonlu bir sayı girin.')
+    return number

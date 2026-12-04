@@ -6,9 +6,9 @@ material, thickness, quantity and SHA-256. Nesting prefers these values over
 the file name; an entry whose SHA-256 no longer matches the file is flagged.
 
 Schema: ``gokworks.sheet_export`` version 1. Paths are relative to the list
-folder with forward slashes. ``quantity`` is the production count (sets and
-spares applied), ``assembly_quantity`` the count before them and the optional
-``order`` the sets/spares that were applied, so Nesting does not apply them twice. Varsayılan, kullanıcı onayı bekliyor (dosya adı ve şema).
+folder with forward slashes. Entries may include the optional ``order`` data
+used to derive ``quantity`` from ``assembly_quantity``. Older readers ignore it.
+Varsayılan, kullanıcı onayı bekliyor (dosya adı ve şema).
 """
 
 from datetime import datetime, timezone
@@ -16,6 +16,8 @@ import hashlib
 import json
 import math
 from pathlib import Path
+
+from shared.order_quantity import OrderQuantity
 
 NAME = 'GOKWORKS-aktarim.json'
 SCHEMA = 'gokworks.sheet_export'
@@ -59,16 +61,19 @@ def _entry(raw):
     assembly = raw.get('assembly_quantity', quantity)
     if type(assembly) is not int or assembly < 0:
         raise ValueError('Aktarım listesinde montaj adedi geçersiz.')
-    order = raw.get('order')
-    if order is not None:
-        from shared.order_quantity import OrderQuantity
+    entry.update(thickness_mm=float(thickness), quantity=quantity, assembly_quantity=assembly,
+                 sha256=digest, bend_count=bends)
+    if raw.get('order') is not None:
         try:
-            order = OrderQuantity.from_data(order)
-        except (ValueError, TypeError):
+            order = OrderQuantity.from_data(raw['order'])
+        except (ValueError, TypeError, OverflowError):
             raise ValueError('Aktarım listesinde takım/yedek kaydı geçersiz.') from None
-        order = None if order.is_default else order.to_data()
-    return dict(entry, thickness_mm=float(thickness), quantity=quantity, assembly_quantity=assembly, sha256=digest,
-                bend_count=bends, order=order)
+        if 'assembly_quantity' not in raw or order.total(assembly) != quantity:
+            raise ValueError('Aktarım listesinde montaj adedi, takım/yedek ve toplam adet uyuşmuyor.')
+        entry['order'] = order.to_data()
+    elif 'order' in raw:
+        entry['order'] = None
+    return entry
 
 
 def read(folder):

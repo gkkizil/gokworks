@@ -64,7 +64,7 @@ def draw_sheet(painter, rectangle, project, result, key):
 
 
 def sheet_png(project, result, key):
-    from PySide6.QtCore import QBuffer, QByteArray, QIODevice, QRectF
+    from PySide6.QtCore import QBuffer, QIODevice, QRectF
     from PySide6.QtGui import QImage, QPainter
     image = QImage(1000, 700, QImage.Format_ARGB32); image.fill(0xffffffff)
     painter = QPainter(image); painter.setRenderHint(QPainter.Antialiasing)

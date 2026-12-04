@@ -152,7 +152,7 @@ def nest(project, *, deadline, initial=None, stop=None, progress=None, cardinal_
                 checkpoint()
                 a,b,c,d = contour(part).bounds
                 metrics[part.id] = ((c-a)*(d-b),max(c-a,d-b),min(c-a,d-b),0. if extend else rng.random())
-            def rank(item):
+            def rank(item, *, metrics=metrics, ordering=ordering):
                 area,long,short,noise = metrics[item[0].id]
                 return ((long,area) if ordering == 'long' else (short,area) if ordering == 'short'
                         else (area*(.75+.5*noise),long) if ordering == 'noise' else (area,long))
@@ -172,7 +172,7 @@ def nest(project, *, deadline, initial=None, stop=None, progress=None, cardinal_
                         opening = (sheet,free,point); break
                 if opening is None: continue
                 sheet,free,point = opening; counts[sheet.id] += 1
-                def add(part,instance,point):
+                def add(part,instance,point, *, counts=counts, rows=rows, sheet=sheet):
                     nonlocal free
                     _,x,y,angle,used = point
                     # Finish the free-space transaction before recording a pose.

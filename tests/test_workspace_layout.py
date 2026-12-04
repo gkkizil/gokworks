@@ -1,9 +1,6 @@
 """Native geometry checks for usable work areas independent of form scrolling."""
 
 import unittest
-from collections import Counter
-import time
-from unittest.mock import patch
 
 
 from shared.window_geometry import window_sizes

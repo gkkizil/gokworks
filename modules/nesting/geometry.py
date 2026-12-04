@@ -51,7 +51,7 @@ def convex_parts(g, checkpoint=lambda: None):
             # repeatedly intersecting every pair of triangles in a curved DXF.
             active = {}; boundaries = {}; owners = defaultdict(set)
             queue = deque(); scheduled = set(); serial = 0
-            def add(piece):
+            def add(piece, *, active=active, boundaries=boundaries, owners=owners, queue=queue, scheduled=scheduled):
                 nonlocal serial
                 checkpoint(); key=serial;serial+=1;active[key]=piece
                 points=list(piece.exterior.coords)
@@ -62,7 +62,7 @@ def convex_parts(g, checkpoint=lambda: None):
                         pair=(neighbor,key)
                         if pair not in scheduled:queue.append(pair);scheduled.add(pair)
                     owners[edge].add(key)
-            def remove(key):
+            def remove(key, *, active=active, boundaries=boundaries, owners=owners):
                 for edge in boundaries.pop(key):
                     owners[edge].remove(key)
                     if not owners[edge]:del owners[edge]

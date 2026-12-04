@@ -41,7 +41,7 @@ def test_transient_windows_lock_is_bounded_and_other_failures_are_not_retried(mo
                   OSError(28, 'no space'), directory_not_empty()):
         pauses.clear()
         with pytest.raises(type(error)) as raised:
-            sparrow_files.filesystem_call(lambda: (_ for _ in ()).throw(error))
+            sparrow_files.filesystem_call(lambda: (_ for _ in ()).throw(error))  # noqa: B023
         assert raised.value is error
         assert not pauses
 

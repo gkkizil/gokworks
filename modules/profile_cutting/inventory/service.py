@@ -8,7 +8,7 @@ from pathlib import Path
 import uuid
 
 from . import db as database, repository as repo
-from .models import (Profile, dec, text, estimate_kg_per_m, guess_kind, KINDS, SURFACES, PRICE_UNITS, MIN_UNITS,
+from .models import (dec, text, estimate_kg_per_m, guess_kind, KINDS, SURFACES, PRICE_UNITS, MIN_UNITS,
                      IN_STOCK, RESERVED, USED, SCRAPPED, ACTIVE, CUT, CANCELLED,
                      PURCHASE, CUT_OUT, OFFCUT_CREATED, SCRAP, COUNT, TRANSFER, RESERVE, RELEASE, REVERSAL)
 
@@ -500,7 +500,7 @@ class Inventory:
             p = self.find_profile(bar.label_profile, bar.label_material)
             length = Decimal(bar.stock_length or plan.stock_length)
             kg_m = Decimal(p.kg_per_m) if p and p.kg_per_m else None
-            def money(mm, unit_cost=''):
+            def money(mm, unit_cost='', *, kg_m=kg_m, length=length, p=p):
                 if unit_cost: return Decimal(unit_cost)*mm/length
                 if p is None or not p.price: return None
                 if p.price_unit == 'm': return Decimal(p.price)*mm/1000

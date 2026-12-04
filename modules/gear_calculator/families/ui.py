@@ -3,8 +3,7 @@ from gui_qt.components import fit_columns
 from math import cos,sin,pi,degrees
 from PySide6.QtCore import Qt,QTimer,QElapsedTimer,QRectF,Signal,QSignalBlocker
 from PySide6.QtGui import QPainterPath,QPen,QColor,QBrush,QPainter
-from PySide6.QtWidgets import (QWidget,QVBoxLayout,QHBoxLayout,QFormLayout,QDoubleSpinBox,QSpinBox,
-    QComboBox,QTableWidget,QTableWidgetItem,QHeaderView,QAbstractItemView,QTabWidget,
+from PySide6.QtWidgets import (QWidget,QVBoxLayout,QHBoxLayout,QFormLayout,QComboBox,QTableWidget,QTableWidgetItem,QAbstractItemView,QTabWidget,
     QGraphicsView,QGraphicsScene,QGraphicsPathItem,QGraphicsEllipseItem,QGraphicsItem,QCheckBox,QStackedWidget)
 from gui_qt.components import label,button,scroll
 from gui_qt.theme import COLORS

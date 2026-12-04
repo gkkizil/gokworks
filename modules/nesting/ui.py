@@ -5,12 +5,13 @@ from gui_qt.components import fit_columns
 from copy import deepcopy
 from dataclasses import asdict, replace
 from pathlib import Path
+from sqlite3 import Error as SqliteError
 
 from PySide6.QtCore import Qt, QTimer, QEvent, QItemSelectionModel, QSignalBlocker, QSize
 from PySide6.QtWidgets import (QWidget, QHBoxLayout, QVBoxLayout, QBoxLayout, QTabBar, QSplitter,
     QTableView, QLineEdit, QFileDialog, QDialog, QMenu,
     QAbstractItemView, QDialogButtonBox, QCheckBox, QApplication, QToolBar, QToolButton,
-    QSizePolicy, QTreeView, QStatusBar, QTabWidget, QFrame)
+    QSizePolicy, QTreeView, QStatusBar, QTabWidget, QFrame, QMessageBox, QInputDialog)
 
 from gui_qt.components import BasePage, card, label, button, scroll, configure_view, show_details, ValueForm, ElidedLabel
 from gui_qt.icons import icon
@@ -57,6 +58,8 @@ class NestingPage(BasePage):
         from .sheet_ledger import SheetLedger
         self.stock_library=StockLibrary(self.settings,ledger=lambda:SheetLedger.beside(self.settings));self.stock_load_error=''
         self.project = self.fresh_stock_project(); self.result = None; self.loading = False
+        self.material_merge_undo = None
+        self.preordered_import = False
         self.folder_import_pending=None;self.folder_import_cancelled=False
         self.jobs.finished.connect(self.resume_folder_import)
         self.setObjectName('nestingWorkspace')
@@ -283,8 +286,13 @@ class NestingPage(BasePage):
         self.details_button = button('Ayrıntılar'); self.details_button.setMenu(detail_menu); footer.addWidget(self.details_button)
         export_menu = QMenu(self)
         self.dxf_button = export_menu.addAction('Plakaları DXF olarak kaydet…',self.export_dxf)
+        export_menu.addAction('Etiketli plaka DXF’i…', lambda: self.export_dxf(labels=True))
+        export_menu.addAction('Kesim önerili plaka DXF’i…', self.export_cut_advice)
         self.excel_button = export_menu.addAction('Excel raporu…',lambda:self.export_report('excel'))
         self.pdf_button = export_menu.addAction('PDF raporu…',lambda:self.export_report('pdf'))
+        labels_menu = export_menu.addMenu('Parça etiketleri PDF')
+        labels_menu.addAction('A4 etiketler…', lambda: self.export_labels())
+        labels_menu.addAction('A4 etiketler ve QR kodu…', lambda: self.export_labels(qr=True))
         self.export_button = button('Dışa aktar'); self.export_button.setMenu(export_menu); footer.addWidget(self.export_button)
         footer.addStretch()
         self.results_toggle = button('Sonuç tablosu',flat=True); self.results_toggle.setCheckable(True)
@@ -343,6 +351,8 @@ class NestingPage(BasePage):
         edit.addSeparator(); action(edit,'Sac ekle…',lambda:self.edit_sheet(new=True))
         action(edit,'Sac ve fiyat yönetimi…',self.show_settings)
         action(edit,'Malzeme kütüphanesi…',self.show_materials)
+        self.undo_material_merge_action = action(edit,'Malzeme birleştirmesini geri al',self.undo_material_merge)
+        self.undo_material_merge_action.setEnabled(False)
         placement = self.command_menus['YERLEŞİM']
         self.nest_action = action(placement,'Otomatik yerleştir',self.start_nest,'play')
         self.stop_action = action(placement,'İşlemi durdur',self.jobs.cancel,'stop')
@@ -528,6 +538,7 @@ class NestingPage(BasePage):
         if not self.can_start(): return
         if hasattr(self,'inspector') and not self.inspector.apply_sheet(): return
         self.settings_error.setText(str(error)); self.settings_error.setVisible(bool(error))
+        self.refresh_stock_difference()
         if not self.settings_dialog.isVisible():
             bounds = self.screen().availableGeometry()
             self.settings_dialog.resize(min(1100,bounds.width()-40),min(740,bounds.height()-60))
@@ -687,6 +698,10 @@ class NestingPage(BasePage):
         self.nest_button.setEnabled(not self.busy and bool(self.project.parts))
         if hasattr(self,'nest_action'):
             self.nest_action.setEnabled(self.nest_button.isEnabled()); self.stop_action.setEnabled(self.busy)
+        if hasattr(self,'undo_material_merge_action'):
+            self.undo_material_merge_action.setEnabled(
+                not self.busy and self.material_merge_undo is not None
+                and self.project is self.material_merge_undo[0])
             self.results_action.setEnabled(ready)
         self.stop_button.setVisible(self.busy)
         self.sheet_tabs.setEnabled(bool(self.sheet_totals) or self.manual.active)
@@ -726,6 +741,8 @@ class NestingPage(BasePage):
             return False
         self.stock_save_notice.setText('Sac stoğu otomatik kaydedildi; yeni projelerde de kullanılacak.')
         if self.stock_library.ledger_error: self.set_status(self.stock_library.ledger_error,True)
+        if self.settings_dialog.isVisible():
+            self.refresh_stock_difference()
         return True
 
     def project_snapshot(self):
@@ -766,6 +783,8 @@ class NestingPage(BasePage):
 
     def _new_project(self):
         self.manual.reset()
+        self.material_merge_undo = None
+        self.preordered_import = False
         self.project = self.fresh_stock_project(); self.result = None; self.imports = []; self.sync_forms(); self.refresh(); self.invalidate()
         self.search.clear(); self.parts_toggle.setChecked(True)
         self.settings_dialog.reject()
@@ -787,12 +806,54 @@ class NestingPage(BasePage):
         layout.addLayout(row)
         self.stock_save_notice=label('Sac ekleme, düzenleme ve kaldırma işlemleri otomatik kaydedilir; stok yeni projelerde korunur.','muted')
         layout.addWidget(self.stock_save_notice)
+        self.stock_difference = label('', 'warning'); self.stock_difference.hide()
+        layout.addWidget(self.stock_difference)
         layout.addWidget(label('İlk plaka dolunca sıradakine geçilir. En fazla stok adedi kadar plaka kullanılır.', 'muted'))
         self.stock_hint = label('', 'muted'); layout.addWidget(self.stock_hint)
+        self.stock_movements_button = button('Hareketler…', self.show_stock_movements)
+        layout.addWidget(self.stock_movements_button)
         layout.addWidget(button('Malzeme kütüphanesi…',self.show_materials)); layout.addStretch()
         self.stock_layout.addWidget(panel,3)
         self.parameters = self.build_parameters(); self.stock_layout.addWidget(self.parameters,2)
         return scroll(widget)
+
+    def refresh_stock_difference(self):
+        message = detail = ''
+        try:
+            differences = self.stock_library.stock_discrepancies()
+        except (ValueError, OSError, RuntimeError, SqliteError) as error:
+            message = f'Sac stok defteri kontrol edilemedi. {error}'
+        else:
+            if differences:
+                lines = [f'{name} · ayarlarda {saved}, defterde {recorded}'
+                         for name, saved, recorded in differences]
+                message = 'Sac stok farkı: ' + ' · '.join(lines[:3])
+                if len(lines) > 3:
+                    message += f' · {len(lines)-3} sac daha'
+                detail = '\n'.join(lines)
+        self.stock_difference.setText(message)
+        self.stock_difference.setToolTip(detail)
+        self.stock_difference.setVisible(bool(message))
+        return message
+
+    def show_stock_movements(self):
+        if not self.can_start():
+            return
+        from .stock_movements_ui import StockMovementsDialog
+
+        warning = self.refresh_stock_difference()
+        try:
+            ledger = self.stock_library.ledger()
+            movements = ledger.movements() if ledger is not None else []
+        except (ValueError, OSError, RuntimeError, SqliteError) as error:
+            self.stock_difference.setText(f'Sac stok hareketleri okunamadı. {error}')
+            self.stock_difference.show()
+            return
+        dialog = StockMovementsDialog(self.settings_dialog, movements, warning)
+        try:
+            dialog.exec()
+        finally:
+            dialog.deleteLater()
 
     def show_materials(self):
         if not self.can_start(): return
@@ -1157,9 +1218,12 @@ class NestingPage(BasePage):
             f.text('spare_fixed','Yedek · adet',order.spare_fixed)
             f.form.addRow(label('Toplam adet = adet × takım + % yedek (yukarı yuvarlanır) + yedek adet. '
                                 'Parça listesindeki Adet değerleri değişmez; yerleşim toplam adetle yapılır.','muted'))
-            if getattr(self,'preordered_import',False):
-                f.form.addRow(label('Uyarı: DXF/DWG aktarımından gelen bazı adetlere takım/yedek zaten uygulanmış. '
-                                    'Burada tekrar girilirse o parçalar ikinci kez çarpılır.','warning'))
+            if any(part.quantity_is_total for part in self.project.parts):
+                f.form.addRow(label('DXF/DWG aktarımından toplam olarak alınan adetler korunur. '
+                                    'Bu ayar montaj veya talep adedi olan parçalara uygulanır.','muted'))
+            if self.preordered_import:
+                f.form.addRow(label('Eski DXF/DWG listesinde takım/yedek bilgisi yok. '
+                                    'Bu listedeki adetler zaten toplam olabilir.','warning'))
         def parse(f):
             value = OrderQuantity.parse(f.value('sets'),f.value('spare_percent'),f.value('spare_fixed'))
             trial = replace(self.project,parts=list(self.project.parts)); trial.apply_order(value)
@@ -1377,13 +1441,13 @@ class NestingPage(BasePage):
                         marking_layers=[s.strip() for s in f.value('marking_layers').split(';') if s.strip()],
                         grouped=f.value('grouped'),drawing_layout=f.value('drawing_layout'),bend_marking=f.value('bend_marking')))
         retained = {k:defaults[k] for k in ('thickness','quantity')} if entry else None
-        listed, adopt = {}, None
+        listed = {}
+        prepared = None
         if entry is None:
-            from .transfer_import import listed_values
+            from .transfer_import import prepare_listed_import
             from gui_qt.material_map import load as material_map
-            listed, notes, bends, adopt = listed_values(files, self.project, material_map(self.settings))
-            self.pending_bends = {**getattr(self,'pending_bends',{}), **bends}
-            if any('takım/yedek uygulanmış' in note for note in notes): self.preordered_import = True
+            prepared = prepare_listed_import(files, self.project, material_map(self.settings))
+            listed, notes = prepared.values, prepared.warnings
             if listed:
                 notes.insert(0, f'{len(listed)} dosyanın kalınlık, adet ve malzemesi aktarım listesinden (GOKWORKS-aktarim.json) alındı.')
             detail = ' '.join(filter(None, (detail, *notes)))
@@ -1391,12 +1455,20 @@ class NestingPage(BasePage):
                               review=entry.get('contour_review') if entry else None,detail=detail,listed=listed)
         try:
             if dialog.exec() == QDialog.Accepted:
-                if adopt is not None and self.project.order.is_default and not self.project.parts:
-                    self.project.apply_order(adopt)   # H1: list counts are assembly counts under its sets/spares
-                self.import_files(files,retry_id=retry_id,per_file=dialog.value)
+                transfer_order = None
+                if prepared is not None:
+                    self.pending_bends = {**getattr(self,'pending_bends',{}), **prepared.bends}
+                    if any(note.startswith('Eski aktarım listesinde') for note in prepared.warnings):
+                        self.preordered_import = True
+                    for plan in dialog.value:
+                        if plan['source'] not in listed or plan['options']['drawing_layout']:
+                            continue
+                        transfer_order = prepared.order
+                        plan['quantity_is_total'] = plan['source'] in prepared.fixed_totals
+                self.import_files(files,retry_id=retry_id,per_file=dialog.value,transfer_order=transfer_order)
         finally: dialog.deleteLater()
 
-    def import_files(self, files, *, retry_id=None, per_file=None, **options):
+    def import_files(self, files, *, retry_id=None, per_file=None, transfer_order=None, **options):
         if not self.can_start(): return
         from .import_plan import normalize_options
         files = list(files)
@@ -1428,29 +1500,36 @@ class NestingPage(BasePage):
                 file_options = normalize_options({**(entry['options'] if entry else {}),**options,**plan.get('options',{})})
                 draft = deepcopy(entry) if entry else dict(id=uid(),source=str(path))
                 draft.update(source=str(path),status='pending',detail='Okuma sırasında.',options=file_options)
-                for metadata_key in ('part_code','contour_approval'):
+                for metadata_key in ('part_code','contour_approval','quantity_is_total'):
                     if metadata_key in plan: draft[metadata_key] = deepcopy(plan[metadata_key])
                 # Preserve successful geometry until replacement has passed all checks.
                 if entry:
                     draft['part_ids'] = [p.id for p in parts_by_source.get(key,[])]
-                old_ids = set(draft.get('part_ids',[]))
-                draft['replace_quantity'] = sum(p.quantity for p in self.project.parts if p.id in old_ids)
                 entries.append(draft)
         except (ValueError,TypeError) as error: return self.set_status(error,True)
         # No live project mutation until every selection option has validated.
         if not entries:
             return self.set_status(f'{skipped} dosya zaten yüklü; tekrar eklenmedi.')
+        if transfer_order is not None and transfer_order != self.project.order:
+            try:
+                self.project.apply_order(transfer_order)
+            except ValueError as error:
+                return self.set_status(error,True)
+        order = self.project.order
+        quantities = {p.id: p.quantity for p in self.project.parts}
+        for draft in entries:
+            draft['replace_quantity'] = sum(quantities.get(key, 0) for key in draft.get('part_ids', []))
         self.search.clear(); self.invalidate(); self.parts_toggle.setChecked(True)
         for draft in entries:
             entry = next((e for e in self.imports if e['id']==draft['id']),None)
             saved = {k:v for k,v in deepcopy(draft).items() if k!='replace_quantity'}
             if entry is not None: entry.update(saved)
             else: self.imports.append(saved)
-        existing_quantity = sum(p.quantity for p in self.project.parts)
+        existing_quantity = sum(quantities.values())
         self.refresh()
         def operation(sink,stop):
             from modules.nesting.batch_import import import_batch
-            import_batch(entries,{},sink,stop,existing_quantity=existing_quantity)
+            import_batch(entries,{},sink,stop,existing_quantity=existing_quantity,order=order)
         self.jobs.start(self,operation)
         self.set_status(f'{len(entries)} DXF/DWG dosyası sıraya eklendi; konturlar okunuyor…'
                         +(f' {skipped} dosya zaten yüklü; tekrar eklenmedi.' if skipped else ''))
@@ -1461,20 +1540,44 @@ class NestingPage(BasePage):
                                   for s in self.project.sheets)})
 
     def merge_alias_materials(self):
-        """H2: offer to join project materials that are the same grade under two names."""
-        from modules.nesting.materials import alias_groups, merge_materials
-        from PySide6.QtWidgets import QMessageBox
-        for group in alias_groups(self.project):
-            keep, others = group[0], group[1:]
-            names = ', '.join(f"'{m.name}'" for m in group)
-            density = '' if len({m.density for m in group}) == 1 else f' Yoğunluk {keep.density:g} kg/m³ kullanılır.'
-            answer = QMessageBox.question(self,'Aynı malzeme',
-                f'{names} aynı malzeme görünüyor. Ayrı kaldıkça bu parçalar öbür malzemenin saclarına yerleşmez. '
-                f"Hepsi '{keep.name}' altında birleştirilsin mi?{density}")
-            if answer == QMessageBox.Yes:
-                merge_materials(self.project,keep.id,[m.id for m in others])
-                self.invalidate(); self.refresh()
-                self.set_status(f"Malzemeler '{keep.name}' altında birleştirildi.")
+        from .materials import alias_groups, merge_aliases
+
+        groups = alias_groups(self.project)
+        if not groups:
+            return
+        replacements = {material.id: group[0].id for group in groups for material in group[1:]}
+        merges = '\n'.join(', '.join(repr(m.name) for m in group)
+                           + f' → {group[0].name} · Yoğunluk {group[0].density:g} kg/m³' for group in groups)
+        message = ('Bu malzemeler aynı görünüyor, birleştirilsin mi?\n\n'
+                   f'{merges}\n\n'
+                   'Aynı kalınlıkta birden fazla fiyat varsa korunan malzemenin satırı, '
+                   'o yoksa listedeki ilk satır kullanılır. Birleştirmeyi Düzenle menüsünden geri alabilirsiniz.')
+        if QMessageBox.question(self, 'Eş adlı malzemeler', message,
+                                QMessageBox.Yes | QMessageBox.No, QMessageBox.No) != QMessageBox.Yes:
+            return
+
+        previous_project, previous_imports = self.project, deepcopy(self.imports)
+        project, imports = merge_aliases(previous_project, self.imports, replacements)
+        self.material_merge_undo = (project, project.fingerprint(), deepcopy(imports),
+                                    previous_project, previous_imports)
+        self.project, self.imports = project, imports
+        self.invalidate()
+        self.refresh()
+        self.update_price_table_button()
+
+    def undo_material_merge(self):
+        if not self.can_start() or self.material_merge_undo is None:
+            return
+        project, fingerprint, imports, previous_project, previous_imports = self.material_merge_undo
+        self.material_merge_undo = None
+        if self.project is not project or self.project.fingerprint() != fingerprint or self.imports != imports:
+            self.update_buttons()
+            return self.set_status('Birleştirmeden sonra proje değişti. Sonraki düzenlemeler korunuyor.', True)
+        self.project, self.imports = previous_project, previous_imports
+        self.invalidate()
+        self.refresh()
+        self.update_price_table_button()
+        self.set_status('Malzeme birleştirmesi geri alındı.')
 
     def start_nest(self):
         if not self.can_start(): return
@@ -1648,15 +1751,43 @@ class NestingPage(BasePage):
             sink.put(('nest_message','Rapor kaydedildi: '+str(path)))
         self.jobs.start(self,operation)
 
-    def export_dxf(self):
+    def export_labels(self, *, qr=False):
+        if not self.can_export():
+            return
+        path, _ = QFileDialog.getSaveFileName(self, 'Parça etiketlerini kaydet',
+                                              'Parça etiketleri.pdf', 'PDF (*.pdf)')
+        if not path:
+            return
+        project, result = deepcopy(self.project), deepcopy(self.result)
+
+        def operation(sink, stop):
+            from modules.nesting.labels_pdf import export_labels_pdf
+            export_labels_pdf(project, result, path, qr=qr, overwrite=True, stop=stop)
+            sink.put(('nest_message', f'Parça etiketleri kaydedildi: {path}'))
+
+        self.jobs.start(self, operation)
+
+    def export_cut_advice(self):
+        if not self.can_export():
+            return
+        from modules.nesting.cut_advice import DEFAULT_TABS, MAX_TABS
+
+        count, accepted = QInputDialog.getInt(self, 'DXF kesim önerileri',
+                                             'Dış kontur başına mikro bağlantı adedi',
+                                             DEFAULT_TABS, 1, MAX_TABS)
+        if accepted:
+            self.export_dxf(advice_tabs=count)
+
+    def export_dxf(self, *, labels=False, advice_tabs=0):
         if not self.can_export(): return
         folder = QFileDialog.getExistingDirectory(self,'DXF çıktısının kaydedileceği ana klasör')
         if not folder: return
         target = Path(folder)/('GOKWORKS-Nesting-'+uid()[:8]); project,result = deepcopy(self.project),deepcopy(self.result)
         def operation(sink,stop):
             from modules.nesting.dxf_export import export_dxf
-            paths = export_dxf(project,result,target,stop=stop)
-            sink.put(('nest_message',f'{len(paths)} levha DXF olarak kaydedildi: {target}'))
+            paths = export_dxf(project, result, target, stop=stop, labels=labels, advice_tabs=advice_tabs)
+            report = ' · Etiket durumları ETIKETLER.csv dosyasında.' if labels else ''
+            sink.put(('nest_message', f'{len(paths)} levha DXF olarak kaydedildi: {target}{report}'))
         self.jobs.start(self,operation)
 
     def prepare_cut_stock(self):
@@ -1767,8 +1898,6 @@ class NestingPage(BasePage):
                     if value['parts']:
                         old_ids = set(entry.get('part_ids',[]))
                         self.project.parts = [p for p in self.project.parts if p.id not in old_ids]
-                        # File-name counts are demand counts; sets and spares apply to them.
-                        value['parts'] = [self.project.ordered(p,p.quantity) for p in value['parts']]
                         bends = getattr(self,'pending_bends',{}).get(entry['source'])
                         if bends is not None:
                             value['parts'] = [replace(p,bend_count=bends) for p in value['parts']]
@@ -1796,6 +1925,8 @@ class NestingPage(BasePage):
                 self.select_browser_sheet(item.index())
             elif kind == 'nest_project':
                 self.manual.reset()
+                self.material_merge_undo = None
+                self.preordered_import = False
                 self.price_candidate = None; self.price_timer.stop()
                 self.project,result,self.imports,totals = value
                 self.result = None; self.sheet_totals = []; self.totals = None

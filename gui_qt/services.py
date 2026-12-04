@@ -1,6 +1,5 @@
 """Small worker entry points around unchanged automation services."""
 
-from pathlib import Path
 from solidworks import diagnostics
 
 

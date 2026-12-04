@@ -1463,7 +1463,7 @@ class NativeDrawing:
                         note_handles[str(call(note, 'GetName'))] = note
                 handles, tables = {}, []
 
-                def bom_tables(owner):
+                def bom_tables(owner, *, tables=tables):
                     for table in values(call(owner, 'GetTableAnnotations')):
                         generic = self.session.named_interface(table, 'ITableAnnotation')
                         if int(get(generic, 'Type')) == self.session.c('swTableAnnotation_BillOfMaterials'):

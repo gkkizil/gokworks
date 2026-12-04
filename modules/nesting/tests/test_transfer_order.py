@@ -70,17 +70,19 @@ def test_project_with_parts_keeps_the_total_and_warns(tmp_path):
     assert any('ayrıca takım/yedek girmeyin' in w for w in warnings)
 
 
-def test_nesting_import_takes_the_order_from_the_list(window, tmp_path, monkeypatch):
+def test_nesting_import_takes_the_order_from_the_list(window, qtbot, tmp_path, monkeypatch):
     part = export(tmp_path/'cikti')
     window.navigate('nesting'); page = window.pages['nesting']
     seen = {}
 
     def accept(dialog):
         seen['quantity'] = dialog.drafts[0].options(dialog.preview_model.defaults)['quantity']
-        dialog.value = {}
-        return QDialog.Accepted
+        dialog.submit()
+        assert dialog.result() == QDialog.Accepted
+        return dialog.result()
     monkeypatch.setattr(ImportDialog, 'exec', accept)
-    monkeypatch.setattr(page, 'import_files', lambda *a, **k: seen.setdefault('imported', True))
     page.project.parts = []
     page.configure_import([part])
-    assert seen == {'quantity': 3, 'imported': True} and page.project.order == ORDER
+    qtbot.waitUntil(lambda: not window.jobs.busy, timeout=10000)
+    assert seen == {'quantity': 3} and page.project.order == ORDER
+    assert [part.quantity for part in page.project.parts] == [7]

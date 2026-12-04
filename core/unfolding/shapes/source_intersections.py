@@ -217,7 +217,7 @@ def multi_pipe_parts(m,n,material,options,token):
     out=[];residual=0.;surface_residual=0.
     for j,axis in enumerate(axes):
         axis,rx,ry=basis(axis);profile=circle(D)
-        def lower(x,y):
+        def lower(x,y, *, axis=axis, j=j, rx=rx, ry=ry):
             nonlocal surface_residual
             radial=add(mul(rx,x),mul(ry,y));limits=[]
             if trunk:

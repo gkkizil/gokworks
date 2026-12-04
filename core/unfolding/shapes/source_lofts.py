@@ -73,11 +73,11 @@ def build_sections(m,n,material,options,token,bottom,top,a,b):
     breakpoints.extend(i/helpers for i in range(-helpers,3*helpers+1))
     result=[];error=0.;edge_error=0.
     for level in range(levels):
-        lo=lambda t:tuple((1-level/levels)*aa+level/levels*bb for aa,bb in zip(bottom(t),top(t)))
-        hi=lambda t:tuple((1-(level+1)/levels)*aa+(level+1)/levels*bb for aa,bb in zip(bottom(t),top(t)))
+        lo=lambda t, *, level=level:tuple((1-level/levels)*aa+level/levels*bb for aa,bb in zip(bottom(t),top(t)))
+        hi=lambda t, *, level=level:tuple((1-(level+1)/levels)*aa+(level+1)/levels*bb for aa,bb in zip(bottom(t),top(t)))
         for j in range(cuts):
             check_cancel(token);start=bounds[j];end=bounds[j+1]
-            samples,e=adaptive(lambda t:lo(t)+hi(t),start,end,options.chord_error_mm,options.max_samples,breakpoints,token)
+            samples,e=adaptive(lambda t:lo(t)+hi(t),start,end,options.chord_error_mm,options.max_samples,breakpoints,token)  # noqa: B023
             lower=[v[:3] for t,v in samples];upper=[v[3:] for t,v in samples]
             if any(math.dist(v,w)<options.geometry_tolerance_mm for v,w in zip(lower,upper)):raise ValueError('Geçişte sıfır boylu üreteç veya kesişen ağızlar var.')
             part,ee=ribbon(f'{m["source_id"]}-L{level+1:02}-P{j+1:02}',lower,upper,n,material,options,token,p.get('diagonal',1))

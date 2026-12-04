@@ -3,6 +3,7 @@ from dataclasses import replace
 from types import SimpleNamespace
 
 from modules.press_brake.demo import load_demo
+from modules.press_brake import sequence
 from modules.press_brake.sequence import screen, score, suggest, describe, orders, TOP
 from .test_workbench import window, finish  # noqa: F401
 
@@ -28,6 +29,24 @@ def test_screening_ranks_all_orders_and_prefers_fewer_tool_changes():
     together = score(mixed, ('B01', 'B03', 'B04', 'B02'))
     split = score(mixed, ('B01', 'B02', 'B03', 'B04'))
     assert together < split
+
+
+def test_nine_bends_rescreen_the_best_neighbours_until_tools_are_grouped(monkeypatch):
+    current = tuple(f'B{i}' for i in range(9))
+    bends = tuple(SimpleNamespace(id=bend, parent='base', child=f'F{i}')
+                  for i, bend in enumerate(current))
+    steps = tuple(SimpleNamespace(bend=bend, punch=f'P{i % 2}', die='D', channel='V16', orientation=0)
+                  for i, bend in enumerate(current))
+    plan = SimpleNamespace(steps=steps, part=SimpleNamespace(bends=bends))
+    one_move = min(score(plan, order) for order in sequence._single_moves(current))
+    ranked = screen(plan)
+    assert ranked[0].score == 10 < one_move < score(plan, current) == 80
+    assert len(ranked) == len({candidate.order for candidate in ranked}) <= sequence.MAX_ORDERS
+
+    monkeypatch.setattr(sequence, 'MAX_ORDERS', 20)
+    bounded = screen(plan)
+    assert len(bounded) == 20
+    assert current in {candidate.order for candidate in bounded}
 
 
 def test_only_the_best_three_get_the_solid_check_and_the_first_clear_one_wins():

@@ -5,7 +5,6 @@ from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen, QBrush, QFont, Q
 from PySide6.QtWidgets import QGraphicsView, QGraphicsScene, QGraphicsSimpleTextItem, QGraphicsEllipseItem
 
 from gui_qt.theme import COLORS
-from ..models import ERROR, WARNING
 
 
 class DfmView(QGraphicsView):

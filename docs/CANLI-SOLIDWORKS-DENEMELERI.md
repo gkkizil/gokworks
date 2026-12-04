@@ -5,9 +5,10 @@ SolidWorks'te bir kez denemek içindir. Hepsi tek bir deneme montajıyla 1–2
 saatte bitirilebilir. Bulduğunuz farkı "Sonuç" sütununa yazın; kod tarafında
 düzeltme gerekirse bu sayfa ile birlikte bildirin.
 
-**Kaynak dosyaları korumak için:** Denemeleri montajın bir **kopyası**
-üzerinde yapın. GOKWORKS kaynak SolidWorks dosyalarını kaydetmez; yalnız Pack
-and Go ile oluşturulan yeni paket dosyalarına ve seçilen çıktı klasörüne yazar.
+Denemeleri montajın bağımsız bir **kopyasında** yapın. DXF/DWG önizleme ve
+aktarma işlemi değiştirilmiş açık SolidWorks belgelerini kaydedebilir.
+
+[Aralık 2026 adım ve sonuç tablosu](live-checks-2026-12.md)
 
 ## 1. Deneme montajı
 

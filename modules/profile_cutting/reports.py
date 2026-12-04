@@ -9,7 +9,8 @@ from decimal import Decimal
 from pathlib import Path
 
 from .inventory.models import IN_STOCK, RESERVED
-from shared.report_style import day, drop_empty, table
+from shared.files import atomic_output
+from shared.report_style import day, drop_empty, local_time, table
 
 
 def _number(value):
@@ -31,23 +32,22 @@ def _write(path, title, headers, rows, *, formats=None, totals=(), keep=(), hidd
     path = Path(path)
     headers, rows, used = drop_empty(headers, rows, keep)
     totals = [[t[i] if i < len(t) else None for i in used] for t in totals]
-    if path.suffix.lower() == '.xlsx':
-        from openpyxl import Workbook
-        from openpyxl.utils import get_column_letter
-        book = Workbook(); sheet = book.active; sheet.title = title[:31]
-        table(sheet, headers, rows, formats=formats, totals=totals, title=title)
-        for name in hidden:
-            if name in headers:
-                sheet.column_dimensions[get_column_letter(headers.index(name) + 1)].hidden = True
-        temporary = path.with_suffix('.tmp.xlsx'); book.save(temporary); temporary.replace(path)
-    else:
-        temporary = path.with_suffix(path.suffix+'.tmp')
-        with open(temporary, 'w', newline='', encoding='utf-8-sig') as handle:
-            writer = csv.writer(handle, delimiter=';')
-            writer.writerow(headers)
-            for row in [*rows, *totals]:
-                writer.writerow([_csv_value(v) for v in row])
-        temporary.replace(path)
+    with atomic_output(path, overwrite=True) as temporary:
+        if path.suffix.lower() == '.xlsx':
+            from openpyxl import Workbook
+            from openpyxl.utils import get_column_letter
+            book = Workbook(); sheet = book.active; sheet.title = title[:31]
+            table(sheet, headers, rows, formats=formats, totals=totals, title=title)
+            for name in hidden:
+                if name in headers:
+                    sheet.column_dimensions[get_column_letter(headers.index(name) + 1)].hidden = True
+            book.save(temporary)
+        else:
+            with temporary.open('w', newline='', encoding='utf-8-sig') as handle:
+                writer = csv.writer(handle, delimiter=';')
+                writer.writerow(headers)
+                for row in [*rows, *totals]:
+                    writer.writerow([_csv_value(v) for v in row])
     return path
 
 
@@ -98,6 +98,22 @@ def ledger(inventory, path, start=None, end=None):
     return _write(path, 'Hareket defteri', ['Tarih', 'Kullanıcı', 'Hareket', 'Proje / iş emri', 'Profil', 'Boy mm',
                                             'Miktar', 'Açıklama'], rows, formats={'Boy mm': 'length'})
 
+
+SHEET_LEDGER_COLUMNS = (('Tarih', 'time'), ('Kullanıcı', 'user'), ('Hareket', 'kind'),
+                        ('Proje / iş emri', 'project'), ('Miktar · adet', 'quantity'), ('Açıklama', 'description'))
+
+
+def sheet_ledger_rows(movements):
+    return [dict(time=local_time(m.time), user=m.user, kind=m.kind, project=m.project,
+                 quantity=_number(m.quantity), description=m.description) for m in movements]
+
+
+def export_sheet_ledger(path, rows):
+    """Export the sheet movements shown in Nesting using the stock report formats."""
+    headings = [title for title, _ in SHEET_LEDGER_COLUMNS]
+    return _write(path, 'Sac stok hareketleri', headings,
+                  [[row[key] for _, key in SHEET_LEDGER_COLUMNS] for row in rows],
+                  formats={'Miktar · adet': 'int'}, keep=headings)
 
 def purchase_needs(inventory, path, plan=None):
     """Bars to buy for the current plan plus profiles below their minimum stock."""

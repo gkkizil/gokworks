@@ -4,7 +4,7 @@ from gui_qt.components import fit_columns
 from gui_qt.components import NumberSpinBox, turkish_locale
 from PySide6.QtCore import Qt,QTimer,QSignalBlocker
 from PySide6.QtWidgets import (QWidget,QVBoxLayout,QHBoxLayout,QFormLayout,QComboBox,QSpinBox,QCheckBox,QTabWidget,QStackedWidget,QTableWidget,QTableWidgetItem,
-    QHeaderView,QFileDialog,QAbstractItemView)
+    QFileDialog,QAbstractItemView)
 from gui_qt.components import BasePage,button,label,scroll
 from .models import GearSpecification,GearPairSpecification,LoadSpecification
 from .calculation import calculate_pair

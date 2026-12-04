@@ -6,7 +6,7 @@ from PySide6.QtWidgets import QApplication
 
 from gui_qt.app import MainWindow, create_application
 from modules.geometric_tolerances.catalog import CATALOG
-from modules.geometric_tolerances.catalog_view import LEGACY_GROUP, symbol_icon
+from modules.geometric_tolerances.catalog_view import symbol_icon
 
 
 @pytest.fixture

@@ -6,7 +6,6 @@ import threading
 
 import pytest
 from PySide6.QtCore import Qt, QCoreApplication, QEvent
-from PySide6.QtWidgets import QAbstractItemView
 
 from gui_qt.app import MainWindow, create_application
 from modules.cad_converter.models import Source

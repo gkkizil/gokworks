@@ -6,7 +6,7 @@ from pathlib import PureWindowsPath
 
 from PySide6.QtCore import Qt, QTimer, QPersistentModelIndex
 from PySide6.QtWidgets import (QVBoxLayout, QWidget, QLineEdit, QTabWidget,
-    QTableView, QTreeView, QFileDialog, QApplication, QToolButton, QMenu, QHeaderView)
+    QTableView, QTreeView, QFileDialog, QApplication, QToolButton, QMenu)
 
 from gui_qt.models import Column, TableModel, TreeModel, FilterProxy
 from gui_qt.components import (BasePage, ValueForm, Disclosure, label, button, configure_view,

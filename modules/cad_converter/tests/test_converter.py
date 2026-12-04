@@ -15,7 +15,7 @@ from modules.cad_converter.models import Options, Source
 from modules.cad_converter.naming import safe_name
 from modules.cad_converter.scanner import scan
 from modules.cad_converter.validation import validate_output
-from .fakes import App, FakeSession, Events, C, Component, content
+from .fakes import App, FakeSession, Events, C, Component
 
 
 @pytest.fixture

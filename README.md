@@ -97,7 +97,7 @@ yazılıdır.
 
 ## Neler yapabilirsiniz?
 
-Kaynak kodda sol menüde dört grupta 23 araç bulunur. Bir aracı açmak için sol
+Kaynak kodda sol menüde dört grupta 25 araç bulunur. Bir aracı açmak için sol
 menüden seçin ya da `Ctrl+K` ile adını yazın.
 
 ### 📦 Aktarım ve Montaj
@@ -120,6 +120,8 @@ menüden seçin ya da `Ctrl+K` ile adını yazın.
 | **Tolerans yığılması** | Ölçü zincirinin toplam toleransını ve her ölçünün katkısını hesaplar. | Resimden okuma için |
 | **Cıvata hesabı** | Cıvatalı bağlantının statik dayanımını ve emniyetini kontrol eder. | — |
 | **Hızlı tork hesabı** | Sıkma torkunu ve ön yükü hesaplar. | — |
+| **Kaynak dikişi hesabı** | Köşe kaynağını yönsel ve basitleştirilmiş yöntemle ön boyutlandırır. | — |
+| **Rulman ömrü** | Bilyalı ve makaralı rulmanlarda nominal ömrü ve güvenilirlik etkisini hesaplar. | — |
 | **Ağırlık hesabı** | Kesit ve malzemeden toplam ağırlığı verir. | — |
 | **Nesting · Sac maliyeti** | DXF/DWG parçalarını levhalara yerleştirir; fire, maliyet, DXF, Excel ve PDF çıktısı verir. | — |
 | **Akıllı parça bölme** | Levhaya sığmayan flanş ve halkaları delikleri koruyarak segmentlere böler. | — |
@@ -170,23 +172,28 @@ menüden seçin ya da `Ctrl+K` ile adını yazın.
 Her başlığa tıklayarak açın.
 
 <details>
-<summary><b>🔗 Sac hattı: montajdan Nesting maliyetine</b></summary>
+<summary><b>Sac hattı: DXF'ten Nesting'e</b></summary>
 
-Adet, malzeme, kalınlık ve büküm bilgisi araçlar arasında elle yeniden
-girilmeden taşınır:
+Örnekte ana montajda 1,5 mm S235JR braketten 12 adet var. Sipariş için iki
+takım ve %10 yedek gerekiyor.
 
-1. **K faktörü / yarıçap:** Atölyede ölçtüğünüz K, R ve yaylanma değerlerini
-   **Atölye tablosuna yaz** ile kaydedin (bir kez).
-2. **DXF / DWG:** Ana montajı tarayın; *Takım adedi* ve *Yedek* girin,
-   **Malzeme eşleme…** ile SolidWorks malzeme adlarını katalog adlarına bağlayın
-   ve aktarın. Çıktı klasörüne DXF'ler ve `GOKWORKS-aktarim.json` yazılır.
-3. **Nesting:** Çıktı klasörünü içe aktarın; kalınlık, adet, malzeme, takım/yedek
-   ve büküm sayısı listeden gelir. **Kalınlığa göre kesim fiyatları…** ve büküm fiyatını girip
-   **Yerleştir**'e basın.
-4. **Dışa aktar:** PDF/Excel raporunda plaka maliyeti, kesim süresi tahmini ve
-   parça birim fiyatları bulunur. Kesim onaylanınca levha stoğu güncellenir.
-5. **Abkant simülasyonu:** Aynı parçanın tonajını, yaylanmasını ve önerilen
-   büküm sırasını kontrol edin.
+1. **DXF / DWG → Aktif montajı tara** ile parçayı bulun. **Malzeme eşleme…**
+   penceresinde SolidWorks adını doğrulanmış katalog malzemesine bağlayın.
+   *Takım adedi* alanına 2, *Yedek · %* alanına 10 yazın. Tabloda montaj
+   adedi 12, yuvarlanmış üretim adedi 27 görünür.
+2. **Seçili parçaları dışa aktar** ile DXF ve `GOKWORKS-aktarim.json`
+   dosyalarını aynı çıktı ağacına kaydedin. Ardından çıktı klasörünü boş bir
+   Nesting projesine içe aktarın. İçe aktarma önizlemesini onayladıktan
+   sonra parça listesinde *Adet* 12 ve *Toplam* 27 görünür.
+3. **Sac ve fiyat yönetimi…** menüsünde 1,5 mm S235JR levhayı ve stok adedini
+   seçin. **Kalınlığa göre kesim fiyatları…** tablosuna levhanın metre ve
+   delme fiyatlarını, varsa kesim hızını ve delme süresini yazın.
+4. **Yerleştir** ile plakaları oluşturun. **Dışa aktar** menüsünden Excel veya
+   PDF alın ve parça birim fiyatı ile tahmini plaka kesim süresini inceleyin.
+   Fiziksel kesim tamamlanınca **Kesimi stoğa işle…** ile levha çıkışını ve
+   artık girişini kaydedin. **Hareketler…** penceresinden defteri kontrol edin.
+
+[Canlı SolidWorks deneme listesi](docs/live-checks-2026-12.md)
 
 </details>
 
@@ -352,10 +359,11 @@ küçük parçalar deliklerin içine de yerleştirilir. Çerçeveli toplu çizim
 parçalar ve adetler çizimden okunur. Nesting çıktısı doğrudan makine programı
 değildir; CAM hazırlığında kontrol edin.
 
-- **Takım / yedek…** bütün parçaların adedini takım ve yedekle çarpar; *Adet*
-  talep adedi olarak kalır, yerleşim *Toplam* ile yapılır. DXF/DWG aktarım
-  listesiyle gelen parçalarda takım/yedek ikinci kez uygulanmaz: boş projede
-  listedeki ayar alınır, aksi durumda uyarı verilir.
+- **Takım / yedek…** talep adedinden üretim adedini hesaplar. *Adet* talebi,
+  *Toplam* yerleştirilecek miktarı gösterir. Ortak ayar içeren bir DXF/DWG
+  listesi boş projede bu ayarı kurar. Mevcut proje farklı ayar kullanıyorsa
+  uygulama uyarı gösterir. Listede birden fazla ayar varsa gelen toplamlar
+  sabit adet olarak alınır.
 - **Kalınlığa göre kesim fiyatları…** her malzeme–kalınlık için TL/m, TL/delme,
   kesim hızı ve isteğe bağlı delme süresi (sn) tutar. Satırı olmayan parça tek
   fiyatı kullanır ve raporda belirtilir. Hız girilince plaka başına tahmini
@@ -365,13 +373,25 @@ değildir; CAM hazırlığında kontrol edin.
   parçalara büküm maliyeti eklenir. Raporda her parçanın birim fiyatı vardır;
   parça fiyatları kuruşu kuruşuna proje toplamını verir.
 - Aynı malzeme iki adla (ör. *304* ve *AISI 304*) projede kalmışsa **Yerleştir**
-  öncesinde birleştirmeyi önerir.
-- **Çizim** sekmesinde komut satırıyla (`L`, `C`, `A`, `REC`, `F`, `@mesafe<açı`)
-  parça çizilir; **F3** nesne yakalama, **F8** Ortho, **F12** dinamik giriştir.
-  Komut satırına `?` yazınca bütün komutlar listelenir. **Elle** ile parçalar
-  plakada fareyle taşınabilir.
-- Levha ve artık stoku profil kesimle aynı stok veritabanında tutulur; kesim
-  onaylanınca kullanılan levhalar ve kalan artıklar deftere işlenir.
+  öncesinde birleştirmeyi önerir. Birleştirmeyi projede sonraki değişiklikten
+  önce **Düzenle** menüsünden geri alabilirsiniz.
+- **Çizim** sekmesinde `L` çizgi, `C` daire, `A` yay, `REC` dikdörtgen
+  ve `F` radyüs komutudur. Noktalar `X,Y`, `@X,Y` veya `@mesafe<açı`
+  olarak girilebilir. **F3** nesne yakalamayı, **F8** Ortho'yu, **F12** dinamik
+  girişi açıp kapatır. **Ctrl+Z / Ctrl+Y** geri alır ve yineler. Komut
+  satırında `?` ile kılavuzu açın, kapalı konturu **Nesting’e aktar** ile
+  parça listesine ekleyin.
+- **Kesimi stoğa işle…** kullanılan levhaları ve kalan artıkları deftere yazar.
+  **Sac ve fiyat yönetimi… → Hareketler…** defteri CSV veya Excel olarak verir.
+  Ayarlardaki stok ile defter bakiyesi farklıysa iki miktar da gösterilir.
+- **Etiketli plaka DXF’i…** parça kodu, sıra/toplam, malzeme, kalınlık ve
+  proje adını `ETIKET` markalama katmanına yazar. Sığmayan etiketler
+  `ETIKETLER.csv` dosyasında görünür. **Parça etiketleri PDF → A4 etiketler…**
+  aynı bilgileri 3 sütun × 8 satır olarak basar. QR kodu için ayrı komut vardır.
+- **Kesim önerili plaka DXF’i…** düz kenara giriş çizgisi ve seçilen sayıda
+  mikro bağlantı işareti ekler. Öneri katmanları `GIRIS_ONERI` ve
+  `MIKRO_BAGLANTI_ONERI` adını taşır. Kesim konturları açık boşluk olmadan
+  yazılır. Önerileri CAM'de kontrol edip uygulayın.
 
 </details>
 
@@ -557,7 +577,14 @@ olarak kaydedilir. Sonuçlar ön boyutlandırma içindir.
 - **ISO geçme:** Nominal çap ve delik/mil sınıflarını seçin; limitleri ve geçme aralığını okuyun.
 - **Geometrik toleranslar:** Özelliği, değeri ve datumları girin; çerçeveyi ve açıklamayı inceleyin.
 - **Cıvata hesabı:** Çap, sınıf, adet ve yükleri girin; emniyet sonuçlarını inceleyin.
+  **Ön yük ve sıkma momenti** bölümünde sürtünme, sıkma faktörü ve oturma
+  girdileriyle montaj ön yükünü ve momenti tahmin edin.
 - **Hızlı tork:** Çap, sınıf, diş tipi ve bağlantı koşullarını seçin; tork ve ön yükü okuyun.
+- **Kaynak dikişi:** Etkin boğaz ölçüsünü, dikiş boyunu, malzemeyi ve kuvvet
+  bileşenlerini girin. İki yöntemin kullanım oranını ve sınır uyarılarını görün.
+- **Rulman ömrü:** Dinamik yük kapasitesini, radyal/eksenel yükleri, üreticinin
+  X/Y katsayılarını ve devri girin. Nominal ömrü ve seçilen güvenilirlikteki
+  ömrü okuyun.
 - **Ağırlık:** Malzeme, kesit, ölçü ve adedi girin.
 
 </details>
@@ -565,6 +592,17 @@ olarak kaydedilir. Sonuçlar ön boyutlandırma içindir.
 > ⚠️ **Önemli:** Hesap ve CAD çıktıları ön boyutlandırma ve kontrol içindir.
 > Ölçüleri, birimleri ve kabulleri üretimden önce kontrol edin; cıvata ve tork
 > hesaplarında üretici şartnamelerini, kesim çıktılarında CAM hazırlığını esas alın.
+
+<details>
+<summary><b>Hata raporu ZIP'i</b></summary>
+
+1. Sorunun yaşandığı sayfa açıkken **Hakkında** penceresini açın.
+2. **Hata raporu oluştur…** ile ZIP dosyasını kaydedin. Kullanıcı adı ve
+   dosya yollarını maskeleyen seçenek başlangıçta açıktır.
+3. ZIP, uygulama sürümünü, açık sayfayı ve son günlükleri içerir. Bildirime
+   sorunu yeniden oluşturmak için izlediğiniz adımları ekleyin.
+
+</details>
 
 ## Projeler ve kaydedilen tercihler
 
@@ -593,8 +631,6 @@ Windows hata günlükleri `%LOCALAPPDATA%\GOKWORKS\logs` klasöründedir.
 Hata bildirirken modülü, **Hakkında** ekranındaki sürümü, yaptığınız işlemi ve
 **Ayrıntı / Günlük** metnini [e-postayla](mailto:orhangokkizilwork@gmail.com)
 gönderin.
-**Hakkında → Hata raporu oluştur…** sürüm, açık sayfa, son günlük metni ve günlük dosyalarını tek
-ZIP dosyasında toplar; yollar ve kullanıcı adı varsayılan olarak gizlenir.
 
 ## Kaynak koddan çalıştırma
 
@@ -667,6 +703,7 @@ ekranından okunabilir ve dışa aktarılabilir; depoda
 | ezdxf | 1.4.3 | MIT | DXF okuma/yazma |
 | Shapely / GEOS | 2.1.2 | BSD-3-Clause / LGPL-2.1 | Geometri, nesting, bölme |
 | openpyxl | 3.1.5 | MIT | Excel raporları |
+| [Segno](https://pypi.org/project/segno/1.6.6/) | 1.6.6 | BSD-3-Clause | Nesting etiket PDF'inde isteğe bağlı QR kodu |
 | Pillow | 13.0.0 | MIT-CMU | Görseller |
 | pywin32 | 312 | PSF tarzı | SOLIDWORKS COM bağlantısı |
 | cadquery-ocp-novtk / OCCT | 8.0.1.1.0 / 8.0.1 | Apache-2.0 / LGPL-2.1 + OCCT istisnası | STEP ve katı model işlemleri |

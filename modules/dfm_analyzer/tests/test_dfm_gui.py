@@ -1,6 +1,5 @@
 """DFM page: menu reachable, background analysis, finding selection, filters and reports."""
 
-import json
 
 import pytest
 from PySide6.QtCore import QCoreApplication, QEvent, Qt

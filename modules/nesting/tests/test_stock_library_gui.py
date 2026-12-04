@@ -121,9 +121,12 @@ def test_remnant_stock_dialog_imports_persists_and_previews_the_void(window,qtbo
     assert not boundary.path().contains(QPointF(15,-15))
 
 
-def test_completed_cut_command_requires_confirmation_and_updates_next_job(window,qtbot,monkeypatch):
-    from PySide6.QtWidgets import QCheckBox, QDialogButtonBox
+def test_completed_cut_command_requires_confirmation_and_updates_next_job(window,qtbot,monkeypatch,tmp_path):
+    import csv
+    from openpyxl import load_workbook
+    from PySide6.QtWidgets import QCheckBox, QDialogButtonBox, QFileDialog
     from modules.nesting.remnant_dialog import RemnantDialog
+    from modules.nesting.stock_movements_ui import StockMovementsDialog
     from .test_recover_stock import cut_order
 
     page = window.pages['nesting']
@@ -155,3 +158,35 @@ def test_completed_cut_command_requires_confirmation_and_updates_next_job(window
     assert next_order.sheet(source.id).stock==0
     remnant, = [sheet for sheet in next_order.sheets if sheet.stock>0]
     assert remnant.stock==1 and remnant.polygon.interiors
+
+    ledger = page.stock_library.ledger()
+    ledger.db.execute('UPDATE sheets SET stock = 2 WHERE sheet_key = ?', (remnant.id,))
+    page.show_settings()
+    assert page.stock_difference.isVisible()
+    assert 'ayarlarda 1, defterde 2' in page.stock_difference.text()
+
+    csv_path, xlsx_path = tmp_path/'hareketler.csv', tmp_path/'hareketler.xlsx'
+    choices = iter([(str(csv_path), 'CSV (*.csv)'), (str(xlsx_path), 'Excel (*.xlsx)')])
+    monkeypatch.setattr(QFileDialog, 'getSaveFileName', lambda *args: next(choices))
+
+    def export_moves(dialog):
+        assert 'Çıkış (kesim)' in {row['kind'] for row in dialog.model.rows}
+        assert 'Artık oluşumu' in {row['kind'] for row in dialog.model.rows}
+        dialog.export_button.click()
+        dialog.export_button.click()
+        return dialog.result()
+
+    monkeypatch.setattr(StockMovementsDialog, 'exec', export_moves)
+    page.stock_movements_button.click()
+    page.settings_dialog.reject()
+    assert page.stock_library.read().sheet(remnant.id).stock == 1
+    with csv_path.open(encoding='utf-8-sig', newline='') as stream:
+        assert any(row['Hareket'] == 'Çıkış (kesim)' and row['Miktar · adet'] == '-1'
+                   for row in csv.DictReader(stream, delimiter=';'))
+    book = load_workbook(xlsx_path, read_only=True)
+    try:
+        headers, *rows = list(book.active.values)
+        assert any(row[headers.index('Hareket')] == 'Çıkış (kesim)' and row[headers.index('Miktar · adet')] == -1
+                   for row in rows)
+    finally:
+        book.close()

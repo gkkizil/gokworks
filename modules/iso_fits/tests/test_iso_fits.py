@@ -1,14 +1,11 @@
-import csv
 import json
 import unittest
 from decimal import Decimal
 from pathlib import Path
-from unittest.mock import patch
 
 
-from shared.theme import INPUT
 from modules.iso_fits import rules
-from modules.iso_fits.ui import SAMPLES, VIEWS, SECTION_HELP
+from modules.iso_fits.ui import SAMPLES
 
 
 class IsoRulesTests(unittest.TestCase):

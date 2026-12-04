@@ -1,0 +1,9 @@
+target-version = "py313"
+
+[lint]
+select = ["F821", "F841", "F811", "F401", "B023", "E9"]
+
+[lint.per-file-ignores]
+"**/tests/**" = ["F811"]
+"**/test_*.py" = ["F811"]
+"**/conftest.py" = ["F811"]

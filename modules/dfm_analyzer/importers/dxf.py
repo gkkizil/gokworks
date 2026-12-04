@@ -64,7 +64,7 @@ def read(path, *, unit=None, tolerance=.01, excluded_layers=(), stop=None):
             if kind == 'INSERT':
                 skipped = []
                 for insert in (entity.multi_insert() if entity.mcount > 1 else [entity]):
-                    virtual = list(insert.virtual_entities(skipped_entity_callback=lambda e, reason: skipped.append(reason)))
+                    virtual = list(insert.virtual_entities(skipped_entity_callback=lambda e, reason: skipped.append(reason)))  # noqa: B023
                     for reason in skipped:
                         key = ('INSERT', layer, reason)
                         unsupported[key] = unsupported.get(key, 0) + 1

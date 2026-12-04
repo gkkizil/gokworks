@@ -10,7 +10,7 @@ SCHEMA='gokworks.unfolding.project'
 
 def atomic_write(path,writer,overwrite=False):
     from shared.files import atomic_write as publish
-    return publish(path,writer,overwrite=overwrite,prefix='.gokworks-unfold-',
+    return publish(path, writer, overwrite=overwrite, prefix='.gokworks-unfold-',
                    exists_message='Çıktı zaten var; üzerine yazma açık değil.')
 
 

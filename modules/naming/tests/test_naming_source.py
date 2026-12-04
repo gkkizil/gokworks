@@ -371,10 +371,10 @@ class NamingSourceTests(unittest.TestCase):
                 desc = (207, (), ((16384 | result_type, 2 | 8),), 1, 1, 4, 0, 40, (3, 0), 0)
                 entry = SimpleNamespace(dispid=207, names=('GetPackAndGo',), desc=desc)
                 table = SimpleNamespace(mapFuncs={'GetPackAndGo': entry}, propMapGet={}, _AddFunc_=Mock())
-                self.client.build = SimpleNamespace(DispatchItem=lambda: table)
-                info = SimpleNamespace(GetTypeComp=lambda: SimpleNamespace(Bind=lambda *args: (1, desc)),
+                self.client.build = SimpleNamespace(DispatchItem=lambda *, table=table: table)
+                info = SimpleNamespace(GetTypeComp=lambda *, description=desc: SimpleNamespace(Bind=lambda *args: (1, description)),
                                        GetDocumentation=lambda member: ('IModelDocExtension',))
-                result = naming._pack_signature(SimpleNamespace(GetTypeInfo=lambda: info), 207)
+                result = naming._pack_signature(SimpleNamespace(GetTypeInfo=lambda *, info=info: info), 207)
                 self.assertEqual(result[:3], (1, (result_type, 0), ()))
 
     def test_member_binding_preserves_live_property_get_invocation(self):

@@ -1,8 +1,6 @@
 """S1: sets and spares multiply the DXF/DWG file-name count; the table keeps both counts."""
 import csv
-from pathlib import Path
 
-import pytest
 from PySide6.QtCore import Qt
 
 from modules.dxf_dwg.inventory import plan_destinations

@@ -3,9 +3,9 @@ from html import escape
 
 from PySide6.QtCore import Qt,QUrl
 from PySide6.QtGui import QDesktopServices
-from PySide6.QtWidgets import QDialog,QVBoxLayout,QHBoxLayout,QFormLayout,QWidget,QCheckBox,QFileDialog
+from PySide6.QtWidgets import QDialog,QVBoxLayout,QHBoxLayout,QFormLayout,QWidget,QCheckBox,QFileDialog,QTextBrowser
 
-from shared.app_info import AUTHOR,GITHUB_URL,EMAIL,LINKEDIN_URL,COPYRIGHT,DISCLAIMER,version_text,revision_text
+from shared.app_info import AUTHOR,GITHUB_URL,EMAIL,LINKEDIN_URL,COPYRIGHT,DISCLAIMER,ROOT,version_text,revision_text
 from .components import button,label,scroll
 
 
@@ -36,6 +36,8 @@ class AboutDialog(QDialog):
         self.github=link('github.com/gkkizil/gokworks',GITHUB_URL)
         fields.addRow('Geliştirici',self.developer);fields.addRow('Sürüm',self.version);fields.addRow('GitHub',self.github)
         body.addLayout(fields)
+        self.release_notes_button = button('Bu sürümde yenilikler', self.show_release_notes)
+        body.addWidget(self.release_notes_button, alignment=Qt.AlignLeft)
         body.addWidget(label('Sorumluluk reddi','section'))
         self.disclaimer=label(DISCLAIMER);self.disclaimer.setTextFormat(Qt.PlainText)
         self.disclaimer.setTextInteractionFlags(Qt.TextSelectableByMouse);body.addWidget(self.disclaimer)
@@ -49,6 +51,28 @@ class AboutDialog(QDialog):
         actions.addWidget(self.report_button);actions.addWidget(self.mask_report)
         actions.addStretch();actions.addWidget(button('Kapat',self.accept))
         outer.addWidget(self.report_status);outer.addLayout(actions)
+
+    def show_release_notes(self):
+        dialog = QDialog(self)
+        dialog.setWindowTitle('Bu sürümde yenilikler')
+        available = dialog.screen().availableGeometry()
+        dialog.resize(min(680, available.width()-40), min(540, available.height()-60))
+        layout = QVBoxLayout(dialog)
+        notes = QTextBrowser(dialog)
+        notes.setAccessibleName('Sürüm notları')
+        notes.setOpenLinks(False)
+        repository = QUrl(f'{GITHUB_URL}/blob/main/')
+        notes.anchorClicked.connect(lambda url: QDesktopServices.openUrl(repository.resolved(url)))
+        try:
+            notes.setMarkdown((ROOT/'CHANGELOG.md').read_text(encoding='utf-8'))
+        except (OSError, UnicodeError):
+            notes.setPlainText('Sürüm notları dosyası açılamadı.')
+        layout.addWidget(notes)
+        layout.addWidget(button('Kapat', dialog.accept), alignment=Qt.AlignRight)
+        try:
+            dialog.exec()
+        finally:
+            dialog.deleteLater()
 
     def report_context(self):
         """Open page, its title and its status/log text from the main window (if any)."""

@@ -8,7 +8,6 @@ from contextlib import contextmanager
 import math
 from pathlib import Path
 
-from .models import checkpoint
 from .scanner import path_key
 
 MODEL_IID = '{B90793FB-EF3D-4B80-A5C4-99959CDB6CEB}'

@@ -71,12 +71,12 @@ def extrusion_patches(profile, geometry, start=0., *, origin=(0.,0.,0.), axis=(0
                 rings=[tuple(r.coords)[:-1] for r in (area.exterior,*area.interiors)]
                 if segment.kind=='arc':
                     center=add(origin,add(mul(radial_x,segment.center[0]),mul(radial_y,segment.center[1])))
-                    uv=lambda q:(segment.start_angle+(q[0]-a)/segment.radius_mm,q[1])
+                    uv=lambda q, *, a=a, segment=segment:(segment.start_angle+(q[0]-a)/segment.radius_mm,q[1])
                     out.append(SurfacePatch('trimmed_cylinder',FrozenMap(dict(
                         origin=center,axis=axis,radial_x=radial_x,radius=segment.radius_mm,
                         outer=[uv(q) for q in rings[0]],holes=[[uv(q) for q in h] for h in rings[1:]]))))
                 else:
-                    def point(q):
+                    def point(q, *, a=a, b=b, segment=segment):
                         f=(q[0]-a)/(b-a)
                         x,y=(v+f*(w-v) for v,w in zip(segment.start,segment.end))
                         return add(origin,add(add(mul(radial_x,x),mul(radial_y,y)),mul(axis,q[1])))

@@ -1,6 +1,4 @@
 """Stock on hand: offcuts first, then stock bars, then bars to buy; cutting updates the stock."""
-from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QMessageBox
 
 from modules.profile_cutting.models import Demand, Project
 from modules.profile_cutting.optimizer import BUY, optimize, validate_plan
