@@ -338,3 +338,26 @@ def test_relative_angle_line_by_mouse(window, qtbot):
     edge = sketch.entities[-1]
     assert edge.start == approx((20., 0.)) and edge.end == approx((30., 20*3**.5/2))
 
+
+
+def test_bisector_number_divides_the_angle_into_equal_parts(window, qtbot):
+    from math import atan2, degrees
+    from modules.nesting.sketch_construction import bisector_lines
+    lines = bisector_lines(Line((0, 0), (10, 0)), (5, 0), Line((0, 0), (0, 10)), (0, 5), 10, 2)
+    assert [round(degrees(atan2(line.end[1], line.end[0])), 9) for line in lines] == [30, 60]
+    clockwise = bisector_lines(Line((0, 0), (0, 10)), (0, 5), Line((0, 0), (10, 0)), (5, 0), 10, 3)
+    assert [round(degrees(atan2(line.end[1], line.end[0])), 9) for line in clockwise] == [67.5, 45, 22.5]
+    corner = (Line((0., 0.), (60., 0.)), Line((0., 0.), (0., 60.)))
+    sketch = start(qtbot, window, corner)
+    send_command(qtbot, sketch, 'BI')
+    assert sketch.bisector_count.isVisibleTo(sketch) and sketch.line_length.isVisibleTo(sketch)
+    sketch.bisector_count.setValue(2)
+    send_command(qtbot, sketch, '20')                             # typed length
+    click(qtbot, sketch, (30., 0.))
+    click(qtbot, sketch, (0., 30.))
+    added = sketch.entities[2:]
+    assert len(added) == 2 and all(line.start == approx((0., 0.)) for line in added)
+    assert added[0].end == approx((20*3**.5/2, 10.)) and added[1].end == approx((10., 20*3**.5/2))
+    sketch.undo()
+    assert sketch.entities == list(corner)
+    sketch.bisector_count.setValue(1)

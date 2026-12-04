@@ -19,7 +19,7 @@ from shared.numbers import parse
 from .sketch import Arc, Circle, Curve, Line, distance, distance_to_entity, drawn_part, fillet, save_sketch_dxf
 from .sketch_blocks import LAYERS, insert_block, layer_named, layer_of, make_block
 from .sketch_polyline import delete_between, delete_node, join, offset_chain, trim_segments
-from .sketch_construction import METHODS, bisector_line, circle_with_radius, line_construction, orthogonal_line, relative_line, tangent_arc, tangent_between, tangent_from_point,\
+from .sketch_construction import METHODS, bisector_lines, circle_with_radius, line_construction, orthogonal_line, relative_line, tangent_arc, tangent_between, tangent_from_point,\
      circle_by_arc, construction, coordinate, fillet_pair, tangent_circle_through, position, scalar, tangent_circle
 from .sketch_annotation import GUIDE_LAYER, AngularDimension, Guide, Hatch, Leader, Mark, Note, RadialDimension, angular_dimension, guide_segment, guide_through, hatch_at, layout, leader, linear_dimension, nearest_annotation
 from .sketch_properties import properties, with_properties
@@ -943,6 +943,10 @@ class SketchPage(QWidget):
         self.block_name.setMaximumWidth(150)
         self.block_name_label = field('Blok',self.block_name)
         self.block_name.currentTextChanged.connect(self.update_preview)
+        self.bisector_count = QSpinBox()
+        self.bisector_count.setRange(1,200)
+        self.bisector_count_label = field('Sayı',self.bisector_count)
+        self.bisector_count.setToolTip('Açıyı sayı+1 eşit parçaya bölen çizgi sayısı (LibreCAD açıortay "Number").')
         self.sides = QSpinBox()
         self.sides.setRange(3,360)
         self.sides.setValue(6)
@@ -970,6 +974,7 @@ class SketchPage(QWidget):
             'close':(self.close_line,),
             'arc':(self.polyline_arc,),
             'sides':(self.sides_label,self.sides),
+            'count':(self.bisector_count_label,self.bisector_count),
             'height':(self.text_height_label,self.text_height),
             'angle':(self.line_angle_label,self.line_angle),
             'angle2':(self.second_angle_label,self.second_angle),
@@ -981,7 +986,7 @@ class SketchPage(QWidget):
         }
         box.setMinimumHeight(self.radius.sizeHint().height())
         for control in (self.radius,self.amount,self.offset_distance,self.bevel_first,self.bevel_second,
-                        self.copies,self.sides,self.text_height,self.text_angle,self.line_angle,self.second_angle,self.line_length):
+                        self.copies,self.sides,self.bisector_count,self.text_height,self.text_angle,self.line_angle,self.second_angle,self.line_length):
             control.valueChanged.connect(self.update_preview)
         self.keep_original.toggled.connect(self.update_preview)
         self.bevel_trim.toggled.connect(self.update_preview)
@@ -992,7 +997,7 @@ class SketchPage(QWidget):
     def visible_options(self):
         key,method = self.active_tool,self.method
         if key=='line':
-            return {'chain':{'close'},'polyline':{'close','arc'},'angle':{'angle'},'bisector':{'length'},
+            return {'chain':{'close'},'polyline':{'close','arc'},'angle':{'angle'},'bisector':{'length','count'},
                     'relative':{'angle','length'}}.get(method,set())
         if key=='polygon':
             return {'sides'}
@@ -2158,8 +2163,9 @@ class SketchPage(QWidget):
             return offset(self.entities,index,gap,point,number=number)[0]
         first,first_pick = self.first_target
         if method=='bisector':
-            edge = bisector_line(self.entities[first],first_pick,self.entities[hit],point,self.line_length.value())
-            return [*self.entities,edge]
+            edges = bisector_lines(self.entities[first],first_pick,self.entities[hit],point,self.line_length.value(),
+                                   self.bisector_count.value())
+            return [*self.entities,*edges]
         if method=='bevel':
             return bevel(self.entities,first,first_pick,hit,point,self.bevel_first.value(),
                          self.bevel_second.value(),trim=self.bevel_trim.isChecked())

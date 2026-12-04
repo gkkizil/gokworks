@@ -85,7 +85,7 @@ Geometri türleri: Ç = çizgi, Y = yay, D = daire.
 | Line 2 points (`l`, `li`, `line`) | Çizgi › İki nokta (zincir) (`L`) | Tamam | Zincir, `C` ile kapatma, `@X,Y`, `@d<a`, uzunluk yazma, Ortho. |
 | Angle (`aline`), horizontal (`lh`), vertical (`lv`) | Çizgi › Açılı, Yatay, Dikey | Tamam | Açı alanı; ikinci noktada uzunluk yazılabilir. `test_sketch_modify_ui` |
 | Orthogonal (`or`, `lo`) | Çizgi › Çizgiye dik | Tamam | Noktadan seçilen çizgiye (uzantısına) dik. |
-| Bisector (`bi`) | Çizgi › Açıortay | Kısmi | Uzunluk alanı; LibreCAD'deki çoklu açıortay sayısı yok. |
+| Bisector (`bi`) | Çizgi › Açıortay (`BI`) | Tamam | Uzunluk ve Sayı alanı: sayı N ise açı N+1 eşit parçaya bölünür (LibreCAD "Number"). Uzunluk komut satırından da yazılır; geri alınabilir. `test_sketch_modify_ui`, `test_sketch_transform` |
 | Tangent point–circle (`lt`) | Çizgi › Noktadan daireye teğet | Tamam | Tıklanan taraf seçilir; yayda teğet noktası yay üzerinde olmalı. |
 | Rectangle (`re`, `rect`) | Dikdörtgen (`REC`) › Karşılıklı köşeler, Döndürülmüş | Tamam | |
 | Parallel (`pa`, `ll`, `lineoff`) | Ötele | Tamam | |

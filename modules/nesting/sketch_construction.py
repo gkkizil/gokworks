@@ -46,7 +46,7 @@ METHODS = {
             'Çizginin temel çizgi üzerindeki başlangıç yerini tıklayın.',
         )),
         'bisector': Method('Açıortay', (
-            'Uzunluğu ayarlayın. Birinci çizginin açı içindeki tarafını seçin.',
+            'Uzunluğu ve sayıyı ayarlayın. Birinci çizginin açı içindeki tarafını seçin.',
             'İkinci çizginin açı içindeki tarafını seçin.',
         )),
         'tangent_point': Method('Noktadan daireye teğet', (
@@ -501,6 +501,23 @@ def bisector_line(first, first_pick, second, second_pick, length):
     if size <= EPS:
         raise ValueError('Seçilen taraflar zıt yönde; açıortay tanımsız.')
     return Line(corner, (corner[0]+bx/size*length, corner[1]+by/size*length))
+
+
+def bisector_lines(first, first_pick, second, second_pick, length, number=1):
+    """LibreCAD açıortay "Number": ``number`` lines dividing the picked angle into number+1 equal parts."""
+    if not isinstance(number, int) or not 1 <= number <= 200:
+        raise ValueError('Açıortay sayısı 1 ile 200 arasında olmalı.')
+    middle = bisector_line(first, first_pick, second, second_pick, length)
+    if number == 1:
+        return [middle]
+    corner = middle.start
+    heading = atan2(middle.end[1]-corner[1], middle.end[0]-corner[0])
+    from .sketch_transform import _kept_end
+    far = _kept_end(first, first_pick, corner)
+    start = atan2(far[1]-corner[1], far[0]-corner[0])
+    half = (heading-start+pi) % (2*pi)-pi                # signed half angle, first side → bisector
+    return [Line(corner, (corner[0]+length*cos(start+2*half*k/(number+1)),
+                          corner[1]+length*sin(start+2*half*k/(number+1)))) for k in range(1, number+1)]
 
 
 def tangent_from_point(point, curve, pick):
