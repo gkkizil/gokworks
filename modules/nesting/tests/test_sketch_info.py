@@ -55,3 +55,38 @@ def test_info_tool_by_mouse_and_command_line(window, qtbot):
     send_command(qtbot, sketch, 'ESC')
     assert not sketch.pending
     assert sketch.entities == list(square) and len(sketch.past) == history     # measuring never changes the drawing
+
+
+def test_point_to_entity_distance_by_mouse_and_command_line(window, qtbot):
+    from modules.nesting.sketch_info import entity_distance
+    detail, near = entity_distance(Circle((0, 0), 10), (30, 40))
+    assert detail == 'Öğeye en kısa mesafe 40 mm · En yakın nokta 6; 8' and near == pytest.approx((6, 8))
+    plate = (Line((0., 0.), (40., 0.)), Circle((20., 15.), 5.))
+    sketch = start(qtbot, window, plate)
+    history = len(sketch.past)
+    send_command(qtbot, sketch, 'IP')
+    click(qtbot, sketch, (20., 0.))                               # mouse: pick the line
+    assert sketch.first_target is not None
+    send_command(qtbot, sketch, '10,-8')                          # typed point
+    assert sketch.note.text().startswith('Öğeye en kısa mesafe 8 mm · En yakın nokta 10; 0')
+    send_command(qtbot, sketch, 'IP')
+    click(qtbot, sketch, (25., 15.))                              # the circle
+    send_command(qtbot, sketch, '20,30')
+    assert sketch.note.text().startswith('Öğeye en kısa mesafe 10 mm · En yakın nokta 20; 20')
+    send_command(qtbot, sketch, 'IP')
+    click(qtbot, sketch, (20., 0.))
+    send_command(qtbot, sketch, 'ESC')
+    assert sketch.first_target is None
+    assert sketch.entities == list(plate) and len(sketch.past) == history
+
+
+def test_ii_with_a_selection_reports_the_total_length(window, qtbot):
+    from math import pi
+    from modules.nesting.sketch_info import total_length
+    assert total_length([Line((0, 0), (30, 40)), Circle((0, 0), 1)]) == f'Toplam uzunluk {50+2*pi:.3f} mm · 2 öğe'.replace('.', ',')
+    plate = (Line((0., 0.), (40., 0.)), Line((40., 0.), (40., 30.)), Circle((20., 15.), 5.))
+    sketch = start(qtbot, window, plate)
+    send_command(qtbot, sketch, 'SA')
+    send_command(qtbot, sketch, 'II')
+    assert sketch.note.text() == f'Toplam uzunluk {70+10*pi:.3f} mm · 3 öğe'.replace('.', ',')
+    assert sketch.active_tool == 'select' and len(sketch.selection.indices) == 3

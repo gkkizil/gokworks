@@ -23,7 +23,7 @@ from .sketch_construction import METHODS, bisector_line, circle_with_radius, lin
      circle_by_arc, construction, coordinate, fillet_pair, tangent_circle_through, position, scalar, tangent_circle
 from .sketch_annotation import GUIDE_LAYER, AngularDimension, Guide, Hatch, Leader, Mark, Note, RadialDimension, angular_dimension, guide_segment, guide_through, hatch_at, layout, leader, linear_dimension, nearest_annotation
 from .sketch_properties import properties, with_properties
-from .sketch_info import entity_length, line_angle, point_distance, polygon_area
+from .sketch_info import entity_distance, entity_length, line_angle, point_distance, polygon_area, total_length
 from .sketch_modify import extend, length, lengthen, reversed_entity, trim, trim_two
 from .sketch_transform import (bevel, distance_to_support, divide, mirror_copy, move_copy, move_rotate_copy, offset,
                                rotate_copy, rotate_two_copy,
@@ -437,6 +437,7 @@ class SketchPage(QWidget):
         'dist':('info','distance'),'distance':('info','distance'),'mesafe':('info','distance'),'bilgi':('info','distance'),
         'len':('info','length'),'uzunluk':('info','length'),'ang':('info','angle'),'açıölç':('info','angle'),
         'area':('info','area'),'alan':('info','area'),
+        'ip':('info','point_entity'),'dpe':('info','point_entity'),'öğemesafe':('info','point_entity'),
         'id':('info','distance'),'ii':('info','length'),'ia':('info','angle'),'aa':('info','area'),
         'ea':('curve','ellipse_axes'),'ellipsec2p':('curve','ellipse_axes'),'el':('curve','ellipse_axes'),'elips':('curve','ellipse_axes'),
         'ae':('curve','ellipse_arc'),'arcellc2ax':('curve','ellipse_arc'),'eliptikyay':('curve','ellipse_arc'),
@@ -475,7 +476,7 @@ class SketchPage(QWidget):
 
     HELP = ('Komutlar: L çizgi · PL çoklu çizgi (Yay kutusu) · C daire · 2P/3P/TTR daire yöntemleri · A yay · AT teğet yay · PO nokta · REC dikdörtgen · F radyüs · '
             'TM kırp · T2 iki öğeyi kırp · EX uzat · LE boy değiştir (eksi kısaltır) · BOYT toplam uzunluk · '
-            'EA elips · AE eliptik yay · EI kutuya elips · SPL/SP spline · ALINE açılı, LH/LV yatay/dikey, BI açıortay, LT teğet, LC iki daireye teğet, OR dik çizgi, LR çizgiye göre açılı, XL yardımcı çizgi · PP/PV/P2 çokgen (sayı: kenar) · DA/DH/DV/DR/DD/DG ölçü · TX yazı · LD kılavuz · ID/DIST mesafe · II uzunluk · IA açı · AA alan · MV taşı · MR taşı ve döndür · R2 iki merkezli döndür · RO döndür · SZ ölçekle · MI aynala · SS gerdir · MO ötele · CH pah · DI böl · '
+            'EA elips · AE eliptik yay · EI kutuya elips · SPL/SP spline · ALINE açılı, LH/LV yatay/dikey, BI açıortay, LT teğet, LC iki daireye teğet, OR dik çizgi, LR çizgiye göre açılı, XL yardımcı çizgi · PP/PV/P2 çokgen (sayı: kenar) · DA/DH/DV/DR/DD/DG ölçü · TX yazı · LD kılavuz · ID/DIST mesafe · IP nokta-öğe mesafesi · II uzunluk (seçimde toplam) · IA açı · AA alan · MV taşı · MR taşı ve döndür · R2 iki merkezli döndür · RO döndür · SZ ölçekle · MI aynala · SS gerdir · MO ötele · CH pah · DI böl · '
             'N sayı kopya · ER sil · MD yön çevir (seçime) · SA tümünü seç · MP özellikler · IS seçimi ters çevir · '
             'SEÇ seçim · C (çizgide) konturu kapat · U geri al · YİNELE · ESC iptal. '
             'Nokta: X,Y · @X,Y göreli · @mesafe<açı · RZ X,Y göreli sıfır, RZL kilitle. Daire/radyüs: R değer, D değer (çap). '
@@ -1164,6 +1165,10 @@ class SketchPage(QWidget):
             return True
         if text in self.SELECTION_COMMANDS:
             self.selection_command(self.SELECTION_COMMANDS[text])
+            return True
+        if text in ('ii','len','uzunluk') and self.active_tool=='select' and self.selection.indices:
+            # LibreCAD: total length of the selected entities; the selection stays.
+            self.note.setText(total_length([self.entities[i] for i in sorted(self.selection.indices)]))
             return True
         if text in ('c','close','kapat') and self.chaining() and self.pending:
             if self.line_steps<2:
@@ -1990,6 +1995,15 @@ class SketchPage(QWidget):
     def accept_info(self,point):
         """Bilgi: measure and report in the status line; the drawing does not change."""
         method = self.method
+        if method=='point_entity':
+            if self.first_target is not None:
+                return self.report(entity_distance(self.entities[self.first_target[0]],point)[0])
+            hit = self.target_at(point)
+            if hit is None:
+                raise ValueError('Ölçülecek öğeyi tıklayın.')
+            self.first_target = hit,point
+            self.view.set_selection((self.entities[hit],),())
+            return self.update_tools()
         if method in self.INFO_TARGETS:
             hit = self.target_at(point)
             if hit is None:
@@ -2021,6 +2035,13 @@ class SketchPage(QWidget):
 
     def info_preview(self,point):
         method = self.method
+        if method=='point_entity':
+            if self.first_target is None:
+                hit = self.target_at(point)
+                return (),(() if hit is None else (self.entities[hit],)),None
+            entity = self.entities[self.first_target[0]]
+            detail,near = entity_distance(entity,point)
+            return (),((entity,Line(near,point)) if distance(near,point)>1e-7 else (entity,)),detail
         if method in self.INFO_TARGETS:
             hit = self.target_at(point)
             if hit is None:
@@ -2053,7 +2074,7 @@ class SketchPage(QWidget):
         if self.active_tool=='offset' and self.method=='through' and self.first_target is not None:
             return False
         if self.active_tool=='info':
-            return self.method in self.INFO_TARGETS
+            return self.method in self.INFO_TARGETS or (self.method=='point_entity' and self.first_target is None)
         if self.active_tool=='arc' and self.method=='tangential':
             return self.first_target is None
         if self.active_tool=='line':
@@ -2077,13 +2098,13 @@ class SketchPage(QWidget):
 
     def target_at(self,point):
         excluded = self.first_target[0] if self.first_target is not None else None
-        any_kind = (self.method in ('tangent','length','tangential') or self.active_tool in self.TARGET_TOOLS
+        any_kind = (self.method in ('tangent','length','tangential','point_entity') or self.active_tool in self.TARGET_TOOLS
                     or (self.active_tool,self.method)==('fillet','two_lines')
                     or self.gathering())
         radial = ((self.active_tool=='dimension' and self.method!='angular')
                   or self.method in ('tangent_point','tangent_circles'))
         # Ellipses and splines are only selected, used as a trim/extend boundary or measured.
-        curves = (self.gathering() or self.method=='length'
+        curves = (self.gathering() or self.method in ('length','point_entity')
                   or (self.keeps_limit() and self.first_target is None))
         candidates = ((distance_to_entity(entity,point),i) for i,entity in enumerate(self.entities)
                       if i!=excluded and (curves if isinstance(entity,Curve) else

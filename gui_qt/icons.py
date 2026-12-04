@@ -59,6 +59,10 @@ def _info_icon(painter, method, markers):
     if method=='distance':
         _dashed(painter,8,36,40,12)
         markers((8,36),(40,12))
+    elif method=='point_entity':
+        painter.drawLine(6,40,42,40)
+        _dashed(painter,24,12,24,40)
+        markers((24,12))
     elif method=='length':
         painter.drawLine(8,34,40,34)
         painter.drawLine(8,28,8,40); painter.drawLine(40,28,40,40)

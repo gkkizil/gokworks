@@ -336,6 +336,10 @@ METHODS = {
             'İlk noktayı tıklayın.',
             'İkinci noktayı tıklayın; mesafe, ΔX, ΔY ve açı gösterilir.',
         )),
+        'point_entity': Method('Nokta ile öğe arası mesafe', (
+            'Çizgi, yay, daire veya eğriyi tıklayın.',
+            'Noktayı tıklayın veya X,Y girin; en kısa mesafe ve en yakın nokta gösterilir.',
+        )),
         'length': Method('Öğe uzunluğu', (
             'Ölçülecek çizgi, yay veya daireyi tıklayın.',
         )),
