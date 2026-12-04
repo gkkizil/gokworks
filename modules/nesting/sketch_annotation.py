@@ -283,6 +283,13 @@ def write_annotations(space, annotations):
             space.add_point(item.position, dxfattribs={'layer': POINT_LAYER})
             continue
         if isinstance(item, Note):
+            if '\n' in item.text:                       # LibreCAD mtext: lines joined with \P
+                turn = radians(item.angle)
+                top = (item.position[0]-sin(turn)*item.height, item.position[1]+cos(turn)*item.height)
+                space.add_mtext(item.text.replace('\n', '\\P'), dxfattribs={
+                    'layer': TEXT_LAYER, 'char_height': item.height, 'insert': top,
+                    'rotation': item.angle, 'attachment_point': 1})
+                continue
             text = space.add_text(item.text, height=item.height,
                                   dxfattribs={'layer': TEXT_LAYER, 'rotation': item.angle})
             text.set_placement(item.position)

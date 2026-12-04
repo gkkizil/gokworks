@@ -70,7 +70,8 @@ def annotation_paths(annotations):
             lines.moveTo(start[0],-start[1])
             lines.lineTo(end[0],-end[1])
         glyphs = QPainterPath()
-        glyphs.addText(0,0,font,content)
+        for row,line in enumerate(content.split('\n')):       # multi-line notes: rows 1,6 × height apart
+            glyphs.addText(0,row*cap*1.6,font,line)
         width = glyphs.boundingRect().width()
         centred = not isinstance(item,(Note,Leader))
         transform = QTransform()
@@ -1512,7 +1513,7 @@ class SketchPage(QWidget):
         if (key,method)==('text','leader'):
             return None
         if key=='text':
-            text = self.note_text.text().strip()
+            text = self.note_text.text().strip().replace('\\P','\n').replace('\\p','\n')
             if not text:
                 raise ValueError('Önce yazıyı alana veya komut satırına yazın.')
             return Note(point,text,height)

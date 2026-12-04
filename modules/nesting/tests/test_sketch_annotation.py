@@ -188,3 +188,22 @@ def test_construction_lines_snap_but_never_reach_the_cut_or_the_fit(window, qtbo
     sketch.transfer()
     transferred = window.pages['nesting'].project.parts[-1]
     assert transferred.polygon.bounds == approx((0, 0, 100, 60))
+
+
+def test_multi_line_note_is_written_as_mtext_and_typed_with_backslash_p(window, qtbot, tmp_path):
+    import ezdxf
+    from modules.nesting.sketch import save_sketch_dxf
+    from modules.nesting.sketch_annotation import Note
+    from .test_sketch_drafting import send_command as typed
+    from .test_sketch_trim_ui import start as begin
+    sketch = begin(qtbot, window, [Line((0., 0.), (100., 0.)), Line((100., 0.), (100., 60.)),
+                                   Line((100., 60.), (0., 60.)), Line((0., 60.), (0., 0.))])
+    typed(qtbot, sketch, 'tx')
+    sketch.note_text.setText(r'S235 2 mm\PAdet 4')
+    typed(qtbot, sketch, '10,30')
+    note = sketch.annotations[-1]
+    assert isinstance(note, Note) and note.text == 'S235 2 mm\nAdet 4'
+    path = tmp_path/'yazi.dxf'
+    save_sketch_dxf(sketch.entities, path, annotations=sketch.annotations)
+    [mtext] = ezdxf.readfile(path).modelspace().query('MTEXT')
+    assert mtext.text == r'S235 2 mm\PAdet 4' and mtext.dxf.layer == 'GOKWORKS-YAZI'
