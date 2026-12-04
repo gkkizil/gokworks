@@ -266,3 +266,23 @@ def test_tangent_arc_from_a_line_end(window, qtbot):
     assert isinstance(curve, Arc) and curve.start == (40., 0.) and curve.center == approx((40., 20.))
     assert curve.radius == approx(20.) and curve.sweep == approx(90.)
 
+
+
+def test_relative_zero_can_be_set_and_locked(window, qtbot):
+    sketch = start(qtbot, window, ())
+    send_command(qtbot, sketch, 'RZ 100,50')
+    assert sketch.last_point == (100., 50.) and sketch.view.relative_zero == ((100., 50.), False)
+    send_command(qtbot, sketch, 'L')
+    send_command(qtbot, sketch, '@10,0')
+    send_command(qtbot, sketch, '@0,10')                          # follows the last point while unlocked
+    assert ends(sketch.entities[-1]) == [110, 50, 110, 60]
+    send_command(qtbot, sketch, '')
+    send_command(qtbot, sketch, 'RZ 0,0')
+    send_command(qtbot, sketch, 'RZL')
+    assert sketch.relative_locked and 'kilitlendi' in sketch.note.text()
+    send_command(qtbot, sketch, '@10,10')
+    send_command(qtbot, sketch, '@20,10')                         # still measured from the locked zero
+    assert ends(sketch.entities[-1]) == [10, 10, 20, 10]
+    assert sketch.view.relative_zero == ((0., 0.), True)
+    send_command(qtbot, sketch, 'RZL')
+    assert not sketch.relative_locked

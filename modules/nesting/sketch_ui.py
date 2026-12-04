@@ -4,7 +4,7 @@ from math import atan2, ceil, degrees, floor, isfinite
 from pathlib import Path
 import re
 
-from PySide6.QtCore import QEvent, QLineF, QPoint, QRect, QRectF, QSize, Qt, Signal
+from PySide6.QtCore import QEvent, QLineF, QPoint, QPointF, QRect, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QActionGroup, QColor, QFont, QFontMetricsF, QKeySequence, QTransform, QPainter, QPainterPath, QPainterPathStroker, QPen, QShortcut
 from PySide6.QtWidgets import (
     QButtonGroup, QCheckBox, QComboBox, QDialog, QDoubleSpinBox, QFileDialog, QFrame,
@@ -112,6 +112,7 @@ class SketchView(QGraphicsView):
         self.selection_window = None
         self.edit_preview = False
         self.snap_marker = None
+        self.relative_zero = ((0.,0.),False)          # LibreCAD relative zero: point, locked
         self.outline = self.scene().addPath(QPainterPath(),self.pen('text'))
         self.selected = self.scene().addPath(QPainterPath(),self.pen('accent',width=2.7))
         self.preview = self.scene().addPath(QPainterPath(),self.pen('accent',Qt.DashLine))
@@ -267,6 +268,13 @@ class SketchView(QGraphicsView):
             painter.setBrush(QColor(self.colors['accent']))
             for x, y in self.grips:
                 painter.drawRect(QRectF(x-half,-y-half,2*half,2*half))
+        (zx,zy),locked = self.relative_zero
+        size = 6 / self.transform().m11()
+        painter.setPen(self.pen('accent' if locked else 'muted',width=1.))
+        painter.setBrush(Qt.NoBrush)
+        painter.drawEllipse(QPointF(zx,-zy),size,size)
+        painter.drawLine(QPointF(zx-1.6*size,-zy),QPointF(zx+1.6*size,-zy))
+        painter.drawLine(QPointF(zx,-zy-1.6*size),QPointF(zx,-zy+1.6*size))
         if self.snap_marker is not None:
             x,y = self.snap_marker.point
             half = 8 / self.transform().m11()
@@ -421,7 +429,7 @@ class SketchPage(QWidget):
             'ALINE açılı, LH/LV yatay/dikey, BI açıortay, LT teğet, LC iki daireye teğet, OR dik çizgi · PP/PV/P2 çokgen (sayı: kenar) · DA/DH/DV/DR/DD ölçü · TX yazı · ID/DIST mesafe · II uzunluk · IA açı · AA alan · MV taşı · MR taşı ve döndür · RO döndür · SZ ölçekle · MI aynala · SS gerdir · MO ötele · CH pah · DI böl · '
             'N sayı kopya · ER sil · MD yön çevir (seçime) · SA tümünü seç · IS seçimi ters çevir · '
             'SEÇ seçim · C (çizgide) konturu kapat · U geri al · YİNELE · ESC iptal. '
-            'Nokta: X,Y · @X,Y göreli · @mesafe<açı. Daire/radyüs: R değer, D değer (çap). '
+            'Nokta: X,Y · @X,Y göreli · @mesafe<açı · RZ X,Y göreli sıfır, RZL kilitle. Daire/radyüs: R değer, D değer (çap). '
             'Tuşlar: F3 nesne yakalama · F8 Ortho · F12 dinamik giriş · Ctrl+Z / Ctrl+Y.')
 
     def __init__(self, nesting):
@@ -431,7 +439,8 @@ class SketchPage(QWidget):
         self.entities, self.past, self.future = [],[],[]
         self.annotations = []                     # dimensions and text, never cut
         self.pending = []
-        self.last_point = (0.,0.)
+        self.last_point = (0.,0.)                 # relative zero for @ coordinates
+        self.relative_locked = False
         self.first_target = None
         self.modify_indices, self.modify_ready = set(), False
         self.method_ids = {tool:next(iter(methods)) for tool,methods in METHODS.items()}
@@ -1040,6 +1049,18 @@ class SketchPage(QWidget):
                 raise ValueError('Konturu kapatmak için en az iki kenar çizin.')
             self.close_contour()
             return True
+        option,_,argument = text.partition(' ')
+        if option in ('rz','sıfır'):
+            if argument.strip():
+                self.set_relative_zero(coordinate(original.partition(' ')[2],self.last_point))
+            x,y = self.last_point
+            state = ' (kilitli)' if self.relative_locked else ''
+            self.note.setText(f'Göreli sıfır{state}: {measurement(x)} ; {measurement(y)} mm · @ girişleri buradan ölçülür.')
+            return True
+        if text in ('rzl','sıfırkilit'):
+            self.set_relative_zero(self.last_point,not self.relative_locked)
+            self.note.setText('Göreli sıfır kilitlendi.' if self.relative_locked else 'Göreli sıfır her noktayı izler.')
+            return True
         if text in ('?','yardım','help'):
             self.note.setText(self.HELP)
             return True
@@ -1103,7 +1124,7 @@ class SketchPage(QWidget):
                 return self.apply_scalar(number)
         if self.active_tool=='select':
             raise ValueError('Bir çizim komutu seçin. Örneğin LINE, CIRCLE, ARC veya RECTANG.')
-        reference = self.pending[-1] if self.pending else self.last_point
+        reference = self.pending[-1] if self.pending and not self.relative_locked else self.last_point
         return self.accept_point(*coordinate(original,reference))
 
     def typed_option(self,original):
@@ -1552,8 +1573,17 @@ class SketchPage(QWidget):
         except ValueError as error:
             self.note.setText(str(error))
             return False
-        self.last_point = point
+        if not self.relative_locked:
+            self.set_relative_zero(point)
         return True
+
+    def set_relative_zero(self,point,locked=None):
+        """LibreCAD relative zero: @X,Y and @d<a start here; it follows each point unless locked."""
+        if locked is not None:
+            self.relative_locked = locked
+        self.last_point = point
+        self.view.relative_zero = (point,self.relative_locked)
+        self.view.viewport().update()
 
     def extend_line(self,point):
         if distance(self.pending[-1],point)<=1e-7:
