@@ -3,6 +3,7 @@
 
 import pytest
 from PySide6.QtCore import QCoreApplication, QEvent, Qt
+from PySide6.QtCore import QUrl
 from PySide6.QtWidgets import QFileDialog
 
 from gui_qt.app import MainWindow, create_application, MODULES
@@ -35,10 +36,17 @@ def run(qtbot, page, path, thickness=2):
     qtbot.waitUntil(lambda: not page.jobs.busy, timeout=20000)
 
 
+def select_example(page):
+    page.profile.setCurrentIndex(page.profile.findData('laser_generic'))
+
+
 def test_page_is_in_the_menu_and_analysis_runs_in_the_background(qtbot, window, tmp_path, monkeypatch):
-    assert any(key == 'dfm_analyzer' for key, *_ in MODULES)
+    assert any(key == 'dfm_analyzer' and title == 'İmalat uygunluğu' for key, title, *_ in MODULES)
     window.navigate('dfm_analyzer'); assert window.mode == 'dfm_analyzer'
     page = window.pages['dfm_analyzer']
+    assert page.profile.currentData() == 'geometry_basic' and page.thickness.isHidden()
+    assert page.advanced.isHidden()
+    select_example(page)
     source = plate(tmp_path); before = source.read_bytes()
     run(qtbot, page, source)
     assert page.result is not None and source.read_bytes() == before
@@ -48,11 +56,17 @@ def test_page_is_in_the_menu_and_analysis_runs_in_the_background(qtbot, window, 
     assert page.proxy.index(0, 0).data() == 'Hata'                    # errors sort first
 
     # Selecting a row highlights that finding and zooms to it.
-    row = next(r for r in range(page.proxy.rowCount()) if page.proxy.index(r, 1).data() == 'DFM-LAS-001')
+    row = next(r for r in range(page.proxy.rowCount()) if page.proxy.index(r, 1).data().startswith('DFM-LAS-001 '))
     page.table.selectRow(row)
     index = page.proxy.index(row, 0).data(Qt.UserRole)
     assert page.view.selected == index and page.view.marker_items[index]
-    assert 'Ø1,5' in page.details.toPlainText() or '1,5' in page.details.toPlainText()
+    assert 'Ölçülen: 1,5 mm' in page.details.toPlainText()
+    assert 'Örnek sınırlar' in page.result_info.text()
+    page.details.anchorClicked.emit(QUrl('check'))
+    assert page.tabs.currentIndex() == 1
+    details = page.outcome_details.toPlainText()
+    assert 'Girilen sac kalınlığı: 2 mm' in details
+    assert '1 × sac kalınlığı' in details and 'doğrulanmamış' in details
     visible = page.view.mapToScene(page.view.viewport().rect()).boundingRect()
     assert visible.width() < 60                                        # zoomed in on the 1.5 mm hole
 
@@ -68,6 +82,8 @@ def test_page_is_in_the_menu_and_analysis_runs_in_the_background(qtbot, window, 
     page.severity.setCurrentIndex(0)
     assert page.proxy.rowCount() == sum(f.rule_id.startswith('DFM-LAS') for f in page.result.findings)
     page.search.clear()
+    page.thickness.setValue(3)
+    assert not page.input_notice.isHidden()
 
     # JSON and CSV reports.
     for kind in ('json', 'csv'):
@@ -81,6 +97,7 @@ def test_page_is_in_the_menu_and_analysis_runs_in_the_background(qtbot, window, 
 
 def test_missing_units_asks_for_a_unit_and_inch_scales(qtbot, window, tmp_path):
     page = window.pages['dfm_analyzer']
+    select_example(page)
     path = dxf(tmp_path / 'nounits.dxf', lambda doc, msp: rect(msp, 0, 0, 4, 2), units=0)
     run(qtbot, page, path, thickness=0)
     assert page.result is None and 'birim' in page.status_text.casefold()
@@ -94,6 +111,7 @@ def test_missing_units_asks_for_a_unit_and_inch_scales(qtbot, window, tmp_path):
 
 def test_disabled_rules_are_not_run_and_theme_change_keeps_the_result(qtbot, window, tmp_path):
     page = window.pages['dfm_analyzer']
+    select_example(page)
     for i in range(page.rule_list.count()):
         item = page.rule_list.item(i)
         if item.data(Qt.UserRole) != 'DFM-LAS-001':
@@ -105,4 +123,17 @@ def test_disabled_rules_are_not_run_and_theme_change_keeps_the_result(qtbot, win
     for i in range(page.rule_list.count()):
         page.rule_list.item(i).setCheckState(Qt.Unchecked)
     page.start()
-    assert 'en az bir kural' in page.status_text.casefold()
+    assert 'en az bir kontrol' in page.status_text.casefold()
+
+
+def test_only_unavailable_check_is_not_presented_as_success(qtbot, window, tmp_path):
+    window.navigate('dfm_analyzer')
+    page = window.pages['dfm_analyzer']
+    select_example(page)
+    for i in range(page.rule_list.count()):
+        item = page.rule_list.item(i)
+        item.setCheckState(Qt.Checked if item.data(Qt.UserRole) == 'DFM-BUK-002' else Qt.Unchecked)
+    run(qtbot, page, plate(tmp_path))
+    assert page.summary.text() == 'Kontrol yapılamadı.'
+    assert page.tabs.currentIndex() == 1
+    assert 'büküm çizgisi' in page.outcome_details.toPlainText()

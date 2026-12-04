@@ -40,6 +40,23 @@ def test_bend_line_is_kept_out_of_the_cut_geometry(tmp_path, profile):
     assert all(c['layer'] != 'BEND_LINES' for c in result.contours)
 
 
+@pytest.mark.parametrize('bend', [((110, 0), (110, 50)), ((0, 0), (100, 0))])
+def test_off_part_or_boundary_only_bend_does_not_pass(tmp_path, profile, bend):
+    path = bent(tmp_path, 'outside.dxf', lambda msp: rect(msp, 0, 0, 100, 50), [bend])
+    result = analyze(path, profile, thickness=2)
+    for rid in ('DFM-BUK-001', 'DFM-BUK-002', 'DFM-BUK-003'):
+        assert outcome(result, rid).status == NOT_EVALUATED
+
+
+def test_partial_bend_inside_hole_reports_zero_clearance_without_assuming_a_flange(tmp_path, profile):
+    path = bent(tmp_path, 'inside.dxf', lambda msp: rect(msp, 0, 0, 100, 50), [((39, 25), (41, 25))],
+                lambda msp: msp.add_circle((40, 25), 4))
+    result = analyze(path, profile, thickness=2)
+    [contact] = findings(result, 'DFM-BUK-001')
+    assert contact.measured == 0 and contact.marks[0].kind == 'point'
+    assert outcome(result, 'DFM-BUK-002').status == NOT_EVALUATED
+
+
 @pytest.mark.parametrize('x, failed', [(45, True), (46, False), (50, False)])
 def test_hole_to_bend_distance_at_the_limit(tmp_path, profile, x, failed):
     # Limit max(2 mm, 2.5 × 2 mm) = 5 mm; hole centre x + 1, radius 2 → edge at x − 1, bend at x = 40

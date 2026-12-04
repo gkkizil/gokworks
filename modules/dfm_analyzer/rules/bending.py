@@ -11,7 +11,8 @@ from shapely.ops import nearest_points, split
 
 from .base import rule, Mark, NotEvaluated, WARNING
 
-NO_BENDS = 'DXF’te büküm çizgisi (BEND/BÜKÜM katmanı) yok; kontrol edilemedi.'
+NO_BENDS = 'DXF’te tanınan bir büküm çizgisi (BEND/BÜKÜM katmanı) yok.'
+PROFILE_LIMIT = 'Mesafe sınırı seçilen ayarlardan alınır. Kalıp V açıklığı, iç yarıçap ve büküm açısı DXF düz açınımından hesaplanmaz.'
 EPS = 1e-6
 
 
@@ -19,78 +20,97 @@ def _fmt(value):
     return f'{value:.3f}'.rstrip('0').rstrip('.').replace('.', ',')
 
 
-def _bends(ctx):
-    lines = []
-    for bend in getattr(ctx.drawing, 'bend_lines', ()):
-        points = bend['points']
-        if len(points) >= 2 and LineString(points).length > EPS:
-            lines.append((bend, LineString(points)))
-    if not lines:
+def _part_bends(ctx):
+    if not ctx.drawing.bend_lines:
         raise NotEvaluated(NO_BENDS)
-    return lines
+    for bend in ctx.drawing.bend_lines:
+        ctx.checkpoint()
+        points = bend['points']
+        if len(points) < 2 or Point(points[0]).distance(Point(points[-1])) <= EPS:
+            raise NotEvaluated('Geçerli bir ekseni olmayan büküm çizgisi var.')
+        drawn = LineString(points)
+        axis = LineString([points[0], points[-1]])
+        if drawn.hausdorff_distance(axis) > ctx.accuracy:
+            raise NotEvaluated('Büküm katmanında eğri bir çizgi var. Düz büküm eksenini kontrol edin.')
+        matched = []
+        for part in ctx.topology.parts:
+            if part.island:
+                continue
+            outline = part.outline.polygon
+            inside = outline.intersection(axis).length - outline.boundary.intersection(axis).length
+            if inside > EPS:
+                matched.append(part)
+        if len(matched) != 1:
+            raise NotEvaluated('Bir büküm çizgisi tek bir parçanın içinden geçmiyor. Çizginin konumunu kontrol edin.')
+        yield bend, axis, matched[0]
 
 
-def _parts_with(ctx, line):
-    """Parts whose outline the bend line runs across (within the measurement accuracy)."""
-    return [part for part in ctx.topology.parts if not part.island
-            and part.outline.polygon.buffer(max(ctx.accuracy, EPS)).intersects(line)]
+def _flange_extent(coords, line):
+    (x0, y0), (x1, y1) = line.coords
+    ux, uy = (x1 - x0) / line.length, (y1 - y0) / line.length
+
+    def offset(point):
+        return abs(ux * (point[1] - y0) - uy * (point[0] - x0))
+
+    far = max(coords, key=offset)
+    along = (far[0] - x0) * ux + (far[1] - y0) * uy
+    return offset(far), far, (x0 + along * ux, y0 + along * uy)
 
 
-@rule('DFM-BUK-001', 'Delik – büküm mesafesi', 'bending', severity=WARNING,
-      description='Delik kenarı büküm çizgisine profil sınırından yakın; büküm deliği bozabilir.',
-      uses='İç konturlar (delikler) ve büküm çizgileri',
-      reference='Profil değeri; yaygın atölye pratiği, standart değeri değildir.',
-      assumptions='Mesafe delik kenarından büküm çizgisine en kısa düzlem mesafesidir; iç R ayrıca eklenmez.')
+@rule('DFM-BUK-001', 'Delikle büküm çizgisi arasındaki mesafe', 'bending', severity=WARNING,
+      description='Düz açınımda deliğin büküm çizgisine en yakın noktası ölçülür.',
+      uses='Delikler ve büküm çizgileri', reference=PROFILE_LIMIT,
+      assumptions='En kısa düzlem mesafesi ölçülür. Çizgi deliğe değiyor veya içinden geçiyorsa mesafe sıfırdır.',
+      inputs=('bends', 'accuracy'), requires_parts=True)
 def hole_to_bend(ctx, r, limit):
     found = []
-    for bend, line in _bends(ctx):
-        for part in _parts_with(ctx, line):
-            for hole in part.holes:
-                ctx.checkpoint()
-                distance = hole.polygon.exterior.distance(line)
-                if distance + ctx.accuracy < limit:
-                    a, b = nearest_points(hole.polygon.exterior, line)
-                    found.append(ctx.finding(
-                        r, f'Delik büküm çizgisine {_fmt(distance)} mm; en az {_fmt(limit)} mm olmalı.',
-                        'Deliği bükümden uzaklaştırın veya bükümden sonra delin.', measured=distance, limit=limit,
-                        marks=[Mark('line', [a.coords[0], b.coords[0]], f'{_fmt(distance)} mm'),
-                               Mark('path', list(hole.polygon.exterior.coords), 'Delik')],
-                        entities=[bend['handle']], part=part.name))
+    for bend, line, part in _part_bends(ctx):
+        for hole in part.holes:
+            ctx.checkpoint()
+            distance = hole.polygon.distance(line)
+            if distance <= EPS or distance + ctx.accuracy < limit:
+                a, b = nearest_points(hole.polygon, line)
+                mark = (Mark('point', [a.coords[0]], 'Temas') if distance <= EPS
+                        else Mark('line', [a.coords[0], b.coords[0]], f'{_fmt(distance)} mm'))
+                message = ('Büküm çizgisi deliğe değiyor veya içinden geçiyor.' if distance <= EPS
+                           else f'Delik büküm çizgisine {_fmt(distance)} mm uzaklıkta.')
+                found.append(ctx.finding(
+                    r, message, 'Deliğin konumunu veya büküm sonrası delme seçeneğini değerlendirin.',
+                    measured=distance, limit=limit,
+                    marks=[mark, Mark('path', list(hole.polygon.exterior.coords), 'Delik')],
+                    entities=[bend['handle'], *hole.handles], part=part.name))
     return found
 
 
 @rule('DFM-BUK-002', 'Kısa flanş', 'bending', severity=WARNING,
-      description='Büküm çizgisiyle parça kenarı arasındaki flanş profil sınırından kısa; kalıpta tutmaz.',
-      uses='Dış kontur ve büküm çizgileri',
-      reference='Profil değeri; yaygın atölye pratiği, standart değeri değildir.',
-      assumptions='Flanş boyu, büküm çizgisinin ayırdığı bölgenin çizgiye en uzak noktasının mesafesidir.')
+      description='Büküm çizgisinin iki yanında dış kenara kadar uzanan flanş boylarına bakılır.',
+      uses='Kapalı dış hat ve iki ucu dış kenara ulaşan büküm çizgileri', reference=PROFILE_LIMIT,
+      assumptions='Büküm ekseninin ayırdığı bölgelerde eksenden en uzak noktaya olan dik mesafe ölçülür. '
+                  'Bu değer düz açınımdaki flanş boyudur. Yerel daralmalar ve kalıp desteği ayrıca değerlendirilir.',
+      inputs=('bends', 'accuracy'), requires_parts=True)
 def short_flange(ctx, r, limit):
     found = []
-    for bend, line in _bends(ctx):
-        for part in _parts_with(ctx, line):
-            ctx.checkpoint()
-            polygon = part.outline.polygon
-            minx, miny, maxx, maxy = polygon.bounds
-            span = 4*max(maxx-minx, maxy-miny, 1.)
-            (x0, y0), (x1, y1) = line.coords[0], line.coords[-1]
-            length = line.length
-            dx, dy = (x1-x0)/length, (y1-y0)/length
-            # The bend axis runs across the whole flat: extend the segment both ways.
-            axis = LineString([(x0-dx*span, y0-dy*span), (x1+dx*span, y1+dy*span)])
-            pieces = [g for g in split(polygon, axis).geoms if g.area > EPS]
-            if len(pieces) < 2:
-                continue
-            for piece in pieces:
-                flange = max(Point(c).distance(axis) for c in piece.exterior.coords)
-                if flange + ctx.accuracy < limit:
-                    far = max(piece.exterior.coords, key=lambda c: Point(c).distance(axis))
-                    foot = nearest_points(Point(far), axis)[1].coords[0]
-                    found.append(ctx.finding(
-                        r, f'Flanş boyu {_fmt(flange)} mm; en az {_fmt(limit)} mm olmalı.',
-                        'Flanşı uzatın veya bu bükümü kalıp seçimine göre kontrol edin.',
-                        measured=flange, limit=limit,
-                        marks=[Mark('line', [foot, far], f'{_fmt(flange)} mm'), Mark('area', list(piece.exterior.coords))],
-                        entities=[bend['handle']], part=part.name))
+    for bend, line, part in _part_bends(ctx):
+        polygon = part.outline.polygon
+        if any(polygon.exterior.distance(Point(end)) > ctx.accuracy for end in line.coords):
+            raise NotEvaluated('Büküm çizgisinin iki ucu dış kenara ulaşmadığı için flanş boyu çıkarılamadı.')
+        # Only extend by the tolerance, to cover small endpoint snap errors.
+        (x0, y0), (x1, y1) = line.coords
+        dx = (x1 - x0) * ctx.accuracy / line.length
+        dy = (y1 - y0) * ctx.accuracy / line.length
+        axis = LineString([(x0-dx, y0-dy), (x1+dx, y1+dy)])
+        pieces = [piece for piece in split(polygon, axis).geoms if piece.area > EPS]
+        if len(pieces) < 2:
+            raise NotEvaluated('Büküm çizgisi dış hattı iki bölgeye ayırmadı. Flanş boyu çıkarılamadı.')
+        for piece in pieces:
+            flange, far, foot = _flange_extent(piece.exterior.coords, line)
+            if flange + ctx.accuracy < limit:
+                found.append(ctx.finding(
+                    r, f'Düz açınımda flanş boyu {_fmt(flange)} mm.',
+                    'Kalıbın destekleyebildiği en küçük flanş boyunu kontrol edin.',
+                    measured=flange, limit=limit,
+                    marks=[Mark('line', [foot, far], f'{_fmt(flange)} mm'), Mark('area', list(piece.exterior.coords))],
+                    entities=[bend['handle']], part=part.name))
     return found
 
 
@@ -106,29 +126,27 @@ def _concave_vertices(polygon):
     return result
 
 
-@rule('DFM-BUK-003', 'Rahatlatma kesiği', 'bending', severity=WARNING,
-      description='Büküm çizgisi dış konturun iç köşesinde bitiyor; rahatlatma kesiği yok, köşe yırtılabilir.',
-      uses='Büküm çizgisi uçları ve dış konturun iç (konkav) köşeleri',
-      reference='Profil değeri; yaygın atölye pratiği, standart değeri değildir.',
-      assumptions='Uç, sınırdan daha yakın bir iç köşede bitiyorsa kesik yok veya yetersiz sayılır; kesik biçimi ölçülmez.')
+@rule('DFM-BUK-003', 'Büküm ucuna yakın içbükey kenar', 'bending', severity=WARNING,
+      description='Dış kenarda biten büküm çizgisi, içe dönen bir kenara yakınsa incelenmesi için işaretlenir.',
+      uses='Büküm çizgisi uçları ve düzleştirilmiş dış hattın içbükey dönüşleri', reference=PROFILE_LIMIT,
+      assumptions='Dış kenarda biten büküm ucundan en yakın içbükey dönüş noktasına mesafe ölçülür. '
+                  'Rahatlatma kesiğinin boyu ve şekli ayrı değerlendirilir.',
+      inputs=('bends', 'accuracy'), requires_parts=True)
 def bend_relief(ctx, r, limit):
     found = []
-    for bend, line in _bends(ctx):
-        for part in _parts_with(ctx, line):
-            corners = _concave_vertices(part.outline.polygon)
-            for end in (line.coords[0], line.coords[-1]):
-                ctx.checkpoint()
-                point = Point(end)
-                if part.outline.polygon.exterior.distance(point) > max(ctx.accuracy, .05):
-                    continue          # the bend stops inside the flat: no corner to tear
-                near = [c for c in corners if Point(c).distance(point) + ctx.accuracy < limit]
-                if not near:
-                    continue
-                corner = min(near, key=lambda c: Point(c).distance(point))
-                distance = Point(corner).distance(point)
+    for bend, line, part in _part_bends(ctx):
+        outline = part.outline.polygon
+        corners = _concave_vertices(outline)
+        for end in line.coords:
+            ctx.checkpoint()
+            point = Point(end)
+            if not corners or outline.exterior.distance(point) > ctx.accuracy:
+                continue
+            distance, corner = min((Point(c).distance(point), c) for c in corners)
+            if distance <= EPS or distance + ctx.accuracy < limit:
                 found.append(ctx.finding(
-                    r, f'Büküm ucu iç köşeye {_fmt(distance)} mm; rahatlatma kesiği en az {_fmt(limit)} mm olmalı.',
-                    'Büküm ucuna sac kalınlığı genişliğinde ve büküm bölgesini aşan bir rahatlatma kesiği ekleyin.',
+                    r, f'Büküm ucu içbükey kenara {_fmt(distance)} mm uzaklıkta.',
+                    'Bu noktada büküm rahatlatması gerekip gerekmediğini takım ve malzeme ile değerlendirin.',
                     measured=distance, limit=limit,
                     marks=[Mark('point', [end], 'Büküm ucu'), Mark('line', [end, corner], f'{_fmt(distance)} mm')],
                     entities=[bend['handle']], part=part.name))

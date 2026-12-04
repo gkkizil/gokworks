@@ -56,6 +56,39 @@ def test_narrow_slot_width_is_its_inscribed_circle_diameter(tmp_path, laser):
     assert not findings(result, 'DFM-LAS-001')        # a slot is not a round hole
 
 
+def test_wide_opening_with_a_narrow_neck_is_flagged_without_inventing_a_width(tmp_path, laser):
+    def dogbone(msp):
+        msp.add_lwpolyline([(20, 20), (30, 20), (30, 24.5), (40, 24.5), (40, 20), (50, 20),
+                            (50, 30), (40, 30), (40, 25.5), (30, 25.5), (30, 30), (20, 30)], close=True)
+    result = analyze(plate(tmp_path, 'neck.dxf', dogbone), laser, thickness=2)
+    [finding] = findings(result, 'DFM-LAS-002')
+    assert finding.measured is None and finding.limit == pytest.approx(2)
+    assert 'dar geçit' in finding.message
+
+
+def test_part_checks_are_unavailable_without_a_closed_part(tmp_path, laser):
+    path = dxf(tmp_path / 'open.dxf', lambda doc, msp: msp.add_line((0, 0), (100, 0)))
+    result = analyze(path, laser, thickness=2)
+    for rule_id in ('DFM-LAS-001', 'DFM-LAS-002', 'DFM-LAS-008', 'DFM-BUK-002'):
+        check = outcome(result, rule_id)
+        assert check.status == NOT_EVALUATED and 'Kapalı parça' in check.reason
+
+
+def test_material_scope_gates_profile_limits_but_does_not_gate_table_size(tmp_path, laser):
+    laser.materials = ['S235JR']
+    path = plate(tmp_path, 'material.dxf', lambda msp: msp.add_circle((20, 20), .75))
+    missing = analyze(path, laser, thickness=2)
+    wrong = analyze(path, laser, material='Alüminyum', thickness=2)
+    valid = analyze(path, laser, material=' s235jr ', thickness=2)
+    assert outcome(missing, 'DFM-LAS-007').status == NOT_EVALUATED
+    assert outcome(wrong, 'DFM-LAS-007').status == FAILED
+    for result in (missing, wrong):
+        assert outcome(result, 'DFM-LAS-001').status == NOT_EVALUATED
+        assert outcome(result, 'DFM-LAS-008').status == PASSED
+    assert outcome(valid, 'DFM-LAS-007').status == PASSED
+    assert outcome(valid, 'DFM-LAS-001').status == FAILED
+
+
 def test_thin_tongue_and_narrow_notch(tmp_path, laser):
     def build(doc, msp):
         # 100 x 50 plate with a 1.5 mm wide, 20 mm long tongue on top and a 1 mm notch, 10 mm deep, at the bottom.
@@ -85,6 +118,7 @@ def test_without_thickness_the_thickness_rules_are_not_evaluated(tmp_path, laser
 def test_thickness_outside_the_profile_and_part_larger_than_the_table(tmp_path, laser):
     result = analyze(dxf(tmp_path / 'big.dxf', lambda doc, msp: rect(msp, 0, 0, 4000, 100)), laser, thickness=30)
     assert outcome(result, 'DFM-LAS-007').status == FAILED and outcome(result, 'DFM-LAS-008').status == FAILED
+    assert outcome(result, 'DFM-LAS-001').status == NOT_EVALUATED
 
 
 def test_user_profile_with_absolute_limit_and_error_severity(tmp_path):

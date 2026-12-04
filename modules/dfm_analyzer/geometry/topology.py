@@ -265,8 +265,7 @@ def _self_touch_points(line):
 
 
 def hole_width(loop, accuracy=.01):
-    """Round hole: exact diameter. Otherwise the narrowest passage of the opening:
-    twice the radius of its largest inscribed circle (accuracy in mm)."""
+    """Circle diameter or diameter of the largest circle that fits in the opening."""
     if loop.circle:
         return 2 * loop.circle[2], [(loop.circle[0] - loop.circle[2], loop.circle[1]),
                                     (loop.circle[0] + loop.circle[2], loop.circle[1])]

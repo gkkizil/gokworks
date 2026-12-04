@@ -58,6 +58,8 @@ def parse(data, path=''):
             raise ValueError(f'{rid}: önem ERROR, WARNING veya INFO olmalı.')
         if 'enabled' in cfg and not isinstance(cfg['enabled'], bool):
             raise ValueError(f'{rid}: enabled doğru/yanlış olmalı.')
+        if 'reference' in cfg and not isinstance(cfg['reference'], str):
+            raise ValueError(f'{rid}: reference bir kaynak açıklaması olmalı.')
         for key in ('min_mm', 'factor_t'):
             if key in cfg:
                 cfg[key] = _number(cfg[key], f'{rid}.{key}')

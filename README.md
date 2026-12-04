@@ -133,7 +133,7 @@ menüden seçin ya da `Ctrl+K` ile adını yazın.
 | Araç | Ne işe yarar? | SOLIDWORKS |
 | --- | --- | :---: |
 | **Parametrik mil** | Kademeli mili kama, segman, pah ve radyüsüyle tasarlayıp katı modelini çizer. | Katı model için |
-| **DFM · İmalat uygunluğu** | DXF kesim geometrisini lazer kesim kurallarına göre denetler. | — |
+| **İmalat uygunluğu** | DXF çizim hatalarını ve seçilen ayarlara göre kesim ile büküm ölçülerini kontrol eder. | — |
 | **Sac açınımı** | Silindir, koni, redüksiyon, dirsek, kanal gibi şekillerin açınımını hesaplar. | — |
 | **Abkant simülasyonu** | Büküm sırasını, takımları ve hareket çarpışmalarını 3B olarak inceler. | Aktif parça için |
 | **Otomatik teknik resim** | Parça veya montajdan ölçülü, düzenlenebilir SLDDRW üretir. | ✔ |
@@ -514,17 +514,29 @@ sıranız değişmez.
 <details>
 <summary><b>🔍 DFM ve imalat uygunluğu</b></summary>
 
-![DFM · İmalat uygunluğu](docs/readme/dfm_analyzer.png)
+![İmalat uygunluğu](docs/readme/dfm_analyzer.png)
 
-1. Kontrol edilecek DXF'i seçin.
-2. Kural profilini ve sac kalınlığını seçip analizi başlatın.
-3. HATA / UYARI / BİLGİ bulgularını çizim üzerinde inceleyin; JSON/CSV rapor alın.
+1. DXF'i seçin. Dosya birim içermiyorsa **Birim yoksa** alanından belirtin.
+2. **Çizim hataları** ile başlayın. Kesim ve büküm ölçülerini görmek için örnek
+   ayarları seçin veya **Ayrıntılı ayarlar** bölümünden atölyenizin JSON ayarlarını açın.
+3. **Kontrol et** ile başlayın. Bir bulgu seçip ölçülen yeri, kullanılan sınırı ve
+   ölçüm yöntemini inceleyin. **Kontroller** sekmesinde eksik veri nedeniyle
+   yapılamayan kontrolleri görün. Sonucu JSON veya CSV olarak kaydedebilirsiniz.
 
-DXF'te büküm katmanı varsa (adında `BEND`/`BÜKÜM` geçen) büküm çizgileri kesim
-konturu sayılmaz; DFM-BUK-001…003 kuralları büküme yakın deliği, kısa flanşı ve
-rahatlatma kesiğini denetler. Sınırlar varsayılandır ve atölyenize göre değiştirilmelidir.
+- **Çizim** açık, kopya, üst üste binen ve kesişen hatları arar. Kısa çizgi ve
+  kontrol sırasında birleştirilen uçlar için seçili ayarlardaki mesafeleri gösterir.
+- **Kesim** yuvarlak delik çapını, iç boşlukları, kenara ve diğer deliklere en kısa
+  mesafeleri, ince çıkıntıları, dar çentikleri ve tablaya sığmayı kontrol eder.
+  Malzeme listesi ve kalınlık aralığı varsa girilen bilgilerle karşılaştırılır.
+- **Büküm** `BEND` / `BÜKÜM` katmanındaki geçerli düz büküm çizgilerini kullanır.
+  Deliğe olan en kısa mesafeyi, düz açınımdaki flanş boyunu ve büküm ucuna yakın
+  içbükey kenarları ölçer. Kalıp V açıklığı, iç yarıçap, malzeme ve büküm açısı
+  üretim öncesinde ayrıca değerlendirilir.
 
-Bu bir 2B geometri kontrolüdür; üretime uygunluk onayı değildir.
+`min_mm` sabit alt sınırı, `factor_t` sac kalınlığıyla çarpılan katsayıyı belirtir.
+İkisi birlikte tanımlıysa büyük değer kullanılır. `reference` alanı sınırın
+kaynağını gösterir. Paketteki örnek sınırlar ve tabla ölçüsü kontrolün nasıl
+çalıştığını gösterir. Üretim kararı için makine, takım ve malzemeye ait sınırlar gerekir.
 
 </details>
 
