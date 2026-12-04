@@ -117,7 +117,7 @@ Geometri türleri: Ç = çizgi, Y = yay, D = daire.
 | --- | --- | --- | --- |
 | Tekli/çoklu seçim, pencere | Seç: tıklama, Ctrl, seçim kutusu, çift tıkla kontur | Tamam | |
 | Select all (`sa`), invert (`is`) | `SA`, Ctrl+A, `IS` | Tamam | `test_sketch_modify_ui` |
-| Kesişen/kontur seçimi (diğer seçim komutları) | Çift tıkla kontur | Kısmi | |
+| Kesişen/kontur seçimi (diğer seçim komutları) | Çift tıkla kontur, `SI` çizginin kestiklerini seç, `TN` seçimi kaldır, sağdan sola kutu çapraz seçim | Tamam | `SI`: iki nokta (tıklama veya X,Y, yakalamalı, önizlemeli) bir çizgi tanımlar; onu kesen öğeler mevcut seçime eklenir. Esc iptal eder. Ctrl+tık seçimden çıkarır; LibreCAD'in ayrı "seçimden çıkar" pencere/kesişen komutları yerine Ctrl kullanılır. `test_sketch_modify_ui` |
 | Nesne yakalama: uç, orta, merkez, kesişim, dik, teğet, en yakın, çeyrek | F3 menüsü | Tamam | `test_sketch_snap` |
 | Göreli sıfır (relative zero), kilit | `RZ X,Y` taşı, `RZL` kilitle/aç; tuvalde işaret | Tamam | Kilitsizken her noktayı izler; kilitliyken `@` girişleri sabit noktadan ölçülür. `test_sketch_modify_ui` |
 | Eksen kısıtları | Ortho (F8), Shift ile geçici | Tamam | |

@@ -76,6 +76,8 @@ Kaynak: `7793f30` sonrası `main`.
 - Köşe yuvarlatma yay ve dairelerle de çalışır; `JO` doğrusal çizgileri ve aynı çemberdeki yayları birleştirir.
 - Yazıya açı alanı; Bilgi'de nokta–öğe mesafesi (`IP`) ve seçimde toplam uzunluk (`II`);
   açıortayda çizgi sayısı (açıyı eşit parçalara böler).
+- Seçimde `SI` (çizginin kestiği öğeleri seç) ve `TN` (seçimi kaldır); sola dönük kılavuzda
+  yazı sağa hizalı.
 - Hidrolik ünitede faz basıncı, pompa/yağ dengesi ve sayısal taşma düzeltmeleri.
 - Kullanıcı sayıları için tek kural (`shared/numbers.py`; ağırlık aracı kullanıyor).
 - Dosya yazımı tek ortak atomik yazıcıda toplandı; ekrandaki "SOLIDWORKS"

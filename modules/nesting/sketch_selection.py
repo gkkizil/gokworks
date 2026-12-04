@@ -79,6 +79,12 @@ class SketchSelection:
         if self.gesture is not None:
             self.cancel()
         point = self.view.world_at(pos)
+        if self.page.crossing_points is not None:          # SI: the clicks define the crossing line
+            try:
+                self.page.accept_crossing(self.page.acquire_snap(point, self.entities))
+            except ValueError as error:
+                self.page.note.setText(str(error))
+            return
         additive = bool(modifiers & Qt.ControlModifier)
         handle = None if additive else self.handle(point)
         hit = self.hit(point) if handle is None else None
@@ -128,6 +134,12 @@ class SketchSelection:
     def move(self, pos, modifiers):
         self.pointer = pos, modifiers
         point = self.view.world_at(pos)
+        if self.gesture is None and self.page.crossing_points:
+            point = self.page.acquire_snap(point, self.entities)
+            self.page.show_coordinates(point)
+            if distance(self.page.crossing_points[0], point) > 1e-9:
+                self.view.show_edit_preview((Line(self.page.crossing_points[0], point),))
+            return
         if self.gesture is None:
             self.page.clear_snap()
             self.page.show_coordinates(point)

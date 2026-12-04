@@ -24,7 +24,7 @@ from .sketch_construction import METHODS, bisector_lines, circle_with_radius, li
 from .sketch_annotation import GUIDE_LAYER, AngularDimension, Guide, Hatch, Leader, Mark, Note, RadialDimension, angular_dimension, guide_segment, guide_through, hatch_at, layout, leader, leader_points_left, linear_dimension, nearest_annotation
 from .sketch_properties import properties, with_properties
 from .sketch_info import entity_distance, entity_length, line_angle, point_distance, polygon_area, total_length
-from .sketch_modify import extend, length, lengthen, reversed_entity, trim, trim_two
+from .sketch_modify import crossed_by, extend, length, lengthen, reversed_entity, trim, trim_two
 from .sketch_transform import (bevel, distance_to_support, divide, mirror_copy, move_copy, move_rotate_copy, offset,
                                rotate_copy, rotate_two_copy,
                                scale_copy, stretch)
@@ -469,6 +469,7 @@ class SketchPage(QWidget):
                           'md':'revert','rev':'revert','revert':'revert','yönçevir':'revert',
                           'jo':'join','join':'join','pj':'join','plinejoin':'join','birleştir':'join',
                           'sa':'all','tümü':'all','is':'invert','tersseç':'invert',
+                          'tn':'none','ds':'none','seçimikaldır':'none','si':'crossing','kesişenseç':'crossing',
                           'mp':'properties','properties':'properties','özellik':'properties','ozellik':'properties'}
     TARGET_TOOLS = ('trim','extend','offset','divide')
     # Circle methods that pick entities, then points: (entities, points).
@@ -478,7 +479,7 @@ class SketchPage(QWidget):
     HELP = ('Komutlar: L çizgi · PL çoklu çizgi (Yay kutusu) · C daire · 2P/3P/TTR daire yöntemleri · A yay · AT teğet yay · PO nokta · REC dikdörtgen · F radyüs · '
             'TM kırp · T2 iki öğeyi kırp · EX uzat · LE boy değiştir (eksi kısaltır) · BOYT toplam uzunluk · '
             'EA elips · AE eliptik yay · EI kutuya elips · SPL/SP spline · ALINE açılı, LH/LV yatay/dikey, BI açıortay, LT teğet, LC iki daireye teğet, OR dik çizgi, LR çizgiye göre açılı, XL yardımcı çizgi · PP/PV/P2 çokgen (sayı: kenar) · DA/DH/DV/DR/DD/DG ölçü · TX yazı · LD kılavuz · ID/DIST mesafe · IP nokta-öğe mesafesi · II uzunluk (seçimde toplam) · IA açı · AA alan · MV taşı · MR taşı ve döndür · R2 iki merkezli döndür · RO döndür · SZ ölçekle · MI aynala · SS gerdir · MO ötele · CH pah · DI böl · '
-            'N sayı kopya · ER sil · MD yön çevir (seçime) · SA tümünü seç · MP özellikler · IS seçimi ters çevir · '
+            'N sayı kopya · ER sil · MD yön çevir (seçime) · SA tümünü seç · TN seçimi kaldır · SI çizginin kestiklerini seç · MP özellikler · IS seçimi ters çevir · '
             'SEÇ seçim · C (çizgide) konturu kapat · U geri al · YİNELE · ESC iptal. '
             'Nokta: X,Y · @X,Y göreli · @mesafe<açı · RZ X,Y göreli sıfır, RZL kilitle. Daire/radyüs: R değer, D değer (çap). '
             'Tuşlar: F3 nesne yakalama · F8 Ortho · F12 dinamik giriş · Ctrl+Z / Ctrl+Y.')
@@ -492,6 +493,7 @@ class SketchPage(QWidget):
         self.pending = []
         self.last_point = (0.,0.)                 # relative zero for @ coordinates
         self.relative_locked = False
+        self.crossing_points = None               # Seç › kesişenleri seç (SI): points of the line
         self.first_target = None
         self.dimension_lines = []                 # lines picked for an angular dimension
         self.modify_indices, self.modify_ready = set(), False
@@ -1084,6 +1086,7 @@ class SketchPage(QWidget):
             self.modify_ready = bool(self.modify_indices)
         self.selection.cancel()
         self.selection.sync(())
+        self.crossing_points = None
         self.active_tool = key
         selecting = key=='select'
         self.view.set_selecting(selecting)
@@ -1269,7 +1272,7 @@ class SketchPage(QWidget):
                 number = None
             if number is not None:
                 return self.apply_scalar(number)
-        if self.active_tool=='select':
+        if self.active_tool=='select' and self.crossing_points is None:
             raise ValueError('Bir çizim komutu seçin. Örneğin LINE, CIRCLE, ARC veya RECTANG.')
         reference = self.pending[-1] if self.pending and not self.relative_locked else self.last_point
         return self.accept_point(*coordinate(original,reference))
@@ -1456,7 +1459,9 @@ class SketchPage(QWidget):
         self.coordinate_button.setEnabled(key!='select' or selected)
         self.delete_button.setEnabled(selected)
         if key=='select':
-            self.note.setText(self.selection.note())
+            self.note.setText(self.selection.note() if self.crossing_points is None else
+                              'Kesişim çizgisinin '+('ilk' if not self.crossing_points else 'ikinci')
+                              +' noktasını tıklayın veya X,Y girin.')
             return
         if self.chaining():
             self.note.setText('Başlangıç noktasını belirtin.' if not self.pending
@@ -1798,7 +1803,7 @@ class SketchPage(QWidget):
     def accept_point(self,x,y):
         key = self.active_tool
         if key=='select':
-            return False
+            return self.accept_crossing((x,y)) if self.crossing_points is not None else False
         point = (x,y)
         try:
             if not all(isfinite(value) and abs(value)<=100000. for value in point):
@@ -2261,6 +2266,18 @@ class SketchPage(QWidget):
             self.finish_construction([*self.entities,*self.build(self.pending)])
 
     def selection_command(self,name):
+        if name=='crossing':
+            # LibreCAD "Select intersected entities": two points of a line; whatever it crosses is added.
+            kept = set(self.selection.indices) if self.active_tool=='select' else set()
+            self.activate_tool('select')
+            self.selection.select(kept)
+            self.crossing_points = []
+            self.note.setText('Kesişim çizgisinin ilk noktasını tıklayın veya X,Y girin.')
+            return
+        if name=='none':
+            self.activate_tool('select')
+            self.selection.select(set())
+            return
         if name in ('all','invert'):
             # LibreCAD sa / is: (invert) select every entity, then edit it with the Seç tool.
             current = set(self.selection.indices) if self.active_tool=='select' else set()
@@ -2360,7 +2377,25 @@ class SketchPage(QWidget):
         self.view.show_annotation_preview(())
         self.update_tools()
 
+    def accept_crossing(self,point):
+        points = [*self.crossing_points,point]
+        if len(points)<2:
+            self.crossing_points = points
+            self.note.setText('Kesişim çizgisinin ikinci noktasını tıklayın veya X,Y girin.')
+            return True
+        crossed = crossed_by(self.entities,*points)
+        self.crossing_points = None
+        self.view.clear_edit_preview()
+        self.selection.select(set(self.selection.indices)|crossed)
+        self.note.setText(f'Çizgiyi kesen {len(crossed)} öğe seçime eklendi. '+self.selection.note())
+        return True
+
     def escape(self):
+        if self.crossing_points is not None:
+            self.crossing_points = None
+            self.view.clear_edit_preview()
+            self.update_tools()
+            return
         if self.active_tool=='select':
             if not self.selection.cancel():
                 self.selection.select(())

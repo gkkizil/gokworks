@@ -361,3 +361,29 @@ def test_bisector_number_divides_the_angle_into_equal_parts(window, qtbot):
     sketch.undo()
     assert sketch.entities == list(corner)
     sketch.bisector_count.setValue(1)
+
+
+def test_select_intersected_entities_and_deselect_all(window, qtbot):
+    from modules.nesting.sketch_modify import crossed_by
+    shapes = (*SQUARE, Circle((20., 20.), 5.), Line((60., 0.), (60., 40.)))
+    assert crossed_by(shapes, (-5., 20.), (30., 20.)) == {3, 4}           # left edge and the circle
+    assert crossed_by(shapes, (-5., 20.), (100., 20.)) == {1, 3, 4, 5}
+    with pytest.raises(ValueError, match='iki farklı'):
+        crossed_by(shapes, (1., 1.), (1., 1.))
+    sketch = start(qtbot, window, shapes)
+    send_command(qtbot, sketch, 'SI')                                    # typed points
+    assert sketch.active_tool == 'select' and 'ilk noktasını' in sketch.note.text()
+    send_command(qtbot, sketch, '-5,20')
+    assert 'ikinci noktasını' in sketch.note.text()
+    send_command(qtbot, sketch, '30,20')
+    assert sketch.selection.indices == {3, 4} and sketch.crossing_points is None
+    send_command(qtbot, sketch, 'SI')                                    # mouse; adds to the selection
+    click(qtbot, sketch, (50., 30.))
+    click(qtbot, sketch, (70., 30.))
+    assert sketch.selection.indices == {3, 4, 5}
+    send_command(qtbot, sketch, 'TN')
+    assert not sketch.selection.indices
+    send_command(qtbot, sketch, 'SI')
+    send_command(qtbot, sketch, '0,0')
+    send_command(qtbot, sketch, 'ESC')
+    assert sketch.crossing_points is None and sketch.entities == list(shapes)
