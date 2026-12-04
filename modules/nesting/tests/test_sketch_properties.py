@@ -55,3 +55,20 @@ def test_mp_edits_the_selected_entity_with_undo(window, qtbot):
     sketch.selection.select([0, 1])
     typed(qtbot, sketch, 'MP')
     assert 'tek bir öğe' in sketch.note.text()
+
+
+def test_ellipse_properties_round_trip_and_edit():
+    from math import pi
+    from pytest import approx
+    from modules.nesting.sketch import ellipse, spline_through
+    from modules.nesting.sketch_properties import properties, with_properties
+    curve = ellipse((10, 5), (40, 5), (10, 15))
+    values = {key: value for key, _label, value in properties(curve)}
+    assert values == {'cx': approx(10), 'cy': approx(5), 'rx': approx(30), 'ry': approx(10), 'turn': approx(0)}
+    turned = with_properties(curve, {'turn': 90, 'rx': 20})
+    assert turned.definition == (approx((10, 5)), approx((10, 25)), approx((0, 5)))
+    arc = ellipse((0, 0), (30, 0), (0, 10), (0., pi/2))
+    assert with_properties(arc, {'end': 180}).end == approx((-30, 0))
+    import pytest
+    with pytest.raises(ValueError, match='Spline'):
+        properties(spline_through([(0, 0), (5, 5), (10, 0)]))

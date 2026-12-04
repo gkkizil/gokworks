@@ -58,6 +58,7 @@ def triangle():
 def test_t3_by_mouse_and_command_line_match_and_escape_cancels(window, qtbot):
     sketch = start(qtbot, window, triangle())
     send_command(qtbot, sketch, 't3')
+    assert not sketch.radius.isVisible()                  # only the steps' own options are shown
     click(qtbot, sketch, (20, 0))
     click(qtbot, sketch, (20, 15))
     qtbot.keyClick(sketch.view.viewport(), __import__('PySide6.QtCore').QtCore.Qt.Key_Escape)

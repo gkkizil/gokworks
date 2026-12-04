@@ -4,9 +4,9 @@
 ``with_properties`` builds the edited entity, checking that it stays valid.
 """
 
-from math import cos, radians, sin
+from math import atan2, cos, degrees, pi, radians, sin
 
-from .sketch import EPS, Arc, Circle, Curve, Line, distance
+from .sketch import EPS, Arc, Circle, Curve, Line, distance, ellipse
 
 LIMIT = 100000.
 
@@ -14,7 +14,16 @@ LIMIT = 100000.
 def properties(entity):
     """[(key, Turkish label, value)] in the order they are shown."""
     if isinstance(entity, Curve):
-        raise ValueError('Elips ve spline özellikleri düzenlenemez; Taşı, Döndür veya Ölçekle kullanın.')
+        if entity.kind != 'ellipse':
+            raise ValueError('Spline özellikleri düzenlenemez; Taşı, Döndür veya Ölçekle kullanın.')
+        (cx, cy), major, minor = entity.definition
+        rows = [('cx', 'Merkez X', cx), ('cy', 'Merkez Y', cy), ('rx', 'Ana yarı eksen', distance((cx, cy), major)),
+                ('ry', 'Yan yarı eksen', distance((cx, cy), minor)),
+                ('turn', 'Eksen açısı (°)', degrees(atan2(major[1]-cy, major[0]-cx)))]
+        if not entity.closed:
+            rows += [('start', 'Başlangıç parametresi (°)', degrees(entity.params[0])),
+                     ('end', 'Bitiş parametresi (°)', degrees(entity.params[1]))]
+        return rows
     if isinstance(entity, Line):
         (x1, y1), (x2, y2) = entity.start, entity.end
         return [('x1', 'Başlangıç X', x1), ('y1', 'Başlangıç Y', y1), ('x2', 'Bitiş X', x2), ('y2', 'Bitiş Y', y2)]
@@ -34,6 +43,14 @@ def with_properties(entity, values):
     merged = {**current, **values}
     if any(not abs(value) <= LIMIT for value in merged.values()):
         raise ValueError('Değerler ±100.000 aralığında olmalı.')
+    if isinstance(entity, Curve):
+        center, turn = (merged['cx'], merged['cy']), radians(merged['turn'])
+        if not (merged['rx'] > EPS and merged['ry'] > EPS):
+            raise ValueError('Yarı eksenler sıfırdan büyük olmalı.')
+        major = center[0]+merged['rx']*cos(turn), center[1]+merged['rx']*sin(turn)
+        minor = center[0]-merged['ry']*sin(turn), center[1]+merged['ry']*cos(turn)
+        params = (0., 2*pi) if entity.closed else (radians(merged['start']), radians(merged['end']))
+        return ellipse(center, major, minor, params)
     if isinstance(entity, Line):
         start, end = (merged['x1'], merged['y1']), (merged['x2'], merged['y2'])
         if distance(start, end) <= EPS:

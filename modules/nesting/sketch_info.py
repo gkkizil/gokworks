@@ -1,13 +1,13 @@
 """Bilgi (LibreCAD Info) for the drawing tab, without Qt.
 
-Distance between two points, the length of an entity, the angle between two
+Distance between two points, from a point to an entity, the length of an entity, the angle between two
 lines and the area / perimeter of a clicked polygon. Results are text only:
 nothing is added to the drawing.
 """
 
 from math import atan2, degrees, hypot, pi
 
-from .sketch import EPS, Arc, Circle, Curve, Line, distance
+from .sketch import EPS, Arc, Circle, Curve, Line, distance, nearest_on_entity
 from .sketch_modify import length
 
 
@@ -27,6 +27,13 @@ def point_distance(start, end):
             f'Açı {_number(_direction(start, end))}°')
 
 
+def entity_distance(entity, point):
+    """LibreCAD "Distance entity to point": shortest distance and the nearest point on the entity."""
+    near = nearest_on_entity(entity, point)
+    return (f'Öğeye en kısa mesafe {_number(distance(near, point))} mm · '
+            f'En yakın nokta {_number(near[0])}; {_number(near[1])}'), near
+
+
 def entity_length(entity):
     """LibreCAD "Total length of selected entities" for one entity."""
     if isinstance(entity, Circle):
@@ -42,6 +49,12 @@ def entity_length(entity):
     if isinstance(entity, Arc):
         return f'Yay {text} · R {_number(entity.radius)} · Açı {_number(abs(entity.sweep))}°'
     return f'Çizgi {text} · Yön {_number(_direction(entity.start, entity.end))}°'
+
+
+def total_length(entities):
+    """LibreCAD "Total length of selected entities" (``ii`` with a selection)."""
+    total = sum(2*pi*entity.radius if isinstance(entity, Circle) else length(entity) for entity in entities)
+    return f'Toplam uzunluk {_number(total)} mm · {len(entities)} öğe'
 
 
 def line_angle(first, second):

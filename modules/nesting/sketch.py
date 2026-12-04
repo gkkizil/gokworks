@@ -91,7 +91,28 @@ def ellipse(center, major, minor, params=(0., 2*pi)):
     return _ellipse_curve(((cx, cy), (mx, my), (cx+nx, cy+ny)), (t0, t1))
 
 
+def _principal(definition, params):
+    """The same ellipse on its perpendicular axes, the major one first (DXF needs ratio ≤ 1).
+
+    Any pair of conjugate half axes A, B works for p(t) = c + cos t·A + sin t·B; an
+    affine map (X/Y scale) keeps them conjugate but not perpendicular.
+    """
+    (cx, cy), (mx, my), (nx, ny) = definition
+    ax, ay, bx, by = mx-cx, my-cy, nx-cx, ny-cy
+    t0, t1 = params
+    turn = atan2(2*(ax*bx+ay*by), ax*ax+ay*ay-bx*bx-by*by)/2
+    if abs(turn) > 1e-12:
+        c, s = cos(turn), sin(turn)
+        ax, ay, bx, by = ax*c+bx*s, ay*c+by*s, -ax*s+bx*c, -ay*s+by*c
+        t0, t1 = t0-turn, t1-turn
+    if hypot(bx, by) > hypot(ax, ay)+EPS:
+        ax, ay, bx, by = bx, by, -ax, -ay
+        t0, t1 = t0-pi/2, t1-pi/2
+    return ((cx, cy), (cx+ax, cy+ay), (cx+bx, cy+by)), (t0, t1)
+
+
 def _ellipse_curve(definition, params):
+    definition, params = _principal(definition, params)
     (cx, cy), (mx, my), (nx, ny) = definition
     t0, t1 = params
     count = max(8, int(CURVE_SEGMENTS*abs(t1-t0)/(2*pi)))
@@ -366,34 +387,49 @@ def write_curve(space, curve):
     space.add_ellipse((cx, cy), (ax, ay), hypot(bx, by)/hypot(ax, ay), t0, t1)
 
 
-def sketch_document(entities, annotations=()):
-    """Cutting geometry on layer 0; dimensions and text (if any) on their own layers."""
+def write_entity(space, entity):
+    """One exact LINE / CIRCLE / ARC / ELLIPSE / SPLINE in a modelspace or block."""
+    if isinstance(entity,Line):
+        if distance(entity.start,entity.end)<=EPS:
+            raise ValueError('Çizgi iki farklı noktadan oluşmalı.')
+        space.add_line(entity.start,entity.end)
+    elif isinstance(entity,Circle):
+        space.add_circle(entity.center,entity.radius)
+    elif isinstance(entity,Curve):
+        write_curve(space,entity)
+    else:
+        initial,final = entity.angle,(entity.angle+entity.sweep)%360
+        if entity.sweep<0.:
+            initial,final = final,initial
+        space.add_arc(entity.center,entity.radius,initial,final)
+
+
+def sketch_document(entities, annotations=(), *, blocks=(), hidden_layers=()):
+    """Cutting geometry on layer 0; dimensions and text (if any) on their own layers.
+
+    ``blocks`` are stored as block definitions only; ``hidden_layers`` are written switched off.
+    """
     if not entities:
         raise ValueError('Önce bir çizim öğesi oluşturun.')
     document = ezdxf.new('R2018'); document.units = ezdxf.units.MM
     space = document.modelspace()
     for entity in entities:
-        if isinstance(entity,Line):
-            if distance(entity.start,entity.end)<=EPS:
-                raise ValueError('Çizgi iki farklı noktadan oluşmalı.')
-            space.add_line(entity.start,entity.end)
-        elif isinstance(entity,Circle):
-            space.add_circle(entity.center,entity.radius)
-        elif isinstance(entity,Curve):
-            write_curve(space,entity)
-        else:
-            initial,final = entity.angle,(entity.angle+entity.sweep)%360
-            if entity.sweep<0.:
-                initial,final = final,initial
-            space.add_arc(entity.center,entity.radius,initial,final)
+        write_entity(space,entity)
     if annotations:
         from .sketch_annotation import write_annotations
         write_annotations(space,annotations)
+    if blocks:
+        from .sketch_blocks import write_blocks
+        write_blocks(document,blocks,write_entity)
+    for name in hidden_layers:
+        if name in document.layers and name!='0':
+            document.layers.get(name).off()
     return document
 
 
-def save_sketch_dxf(entities, path, *, overwrite=False, annotations=()):
-    return atomic_write(path,sketch_document(entities,annotations).saveas,overwrite=overwrite)
+def save_sketch_dxf(entities, path, *, overwrite=False, annotations=(), blocks=(), hidden_layers=()):
+    document = sketch_document(entities,annotations,blocks=blocks,hidden_layers=hidden_layers)
+    return atomic_write(path,document.saveas,overwrite=overwrite)
 
 
 def drawn_part(entities, code, material, thickness, quantity):

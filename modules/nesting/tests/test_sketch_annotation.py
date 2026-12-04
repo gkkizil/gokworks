@@ -188,3 +188,58 @@ def test_construction_lines_snap_but_never_reach_the_cut_or_the_fit(window, qtbo
     sketch.transfer()
     transferred = window.pages['nesting'].project.parts[-1]
     assert transferred.polygon.bounds == approx((0, 0, 100, 60))
+
+
+def test_multi_line_note_is_written_as_mtext_and_typed_with_backslash_p(window, qtbot, tmp_path):
+    import ezdxf
+    from modules.nesting.sketch import save_sketch_dxf
+    from modules.nesting.sketch_annotation import Note
+    from .test_sketch_drafting import send_command as typed
+    from .test_sketch_trim_ui import start as begin
+    sketch = begin(qtbot, window, [Line((0., 0.), (100., 0.)), Line((100., 0.), (100., 60.)),
+                                   Line((100., 60.), (0., 60.)), Line((0., 60.), (0., 0.))])
+    typed(qtbot, sketch, 'tx')
+    sketch.note_text.setText(r'S235 2 mm\PAdet 4')
+    typed(qtbot, sketch, '10,30')
+    note = sketch.annotations[-1]
+    assert isinstance(note, Note) and note.text == 'S235 2 mm\nAdet 4'
+    path = tmp_path/'yazi.dxf'
+    save_sketch_dxf(sketch.entities, path, annotations=sketch.annotations)
+    [mtext] = ezdxf.readfile(path).modelspace().query('MTEXT')
+    assert mtext.text == r'S235 2 mm\PAdet 4' and mtext.dxf.layer == 'GOKWORKS-YAZI'
+
+
+def test_text_angle_field_rotates_the_note_and_dxf_text(window, qtbot, tmp_path):
+    import ezdxf
+    from modules.nesting.sketch import save_sketch_dxf
+    from modules.nesting.sketch_annotation import Note
+    from .test_sketch_drafting import send_command as typed
+    from .test_sketch_trim_ui import start as begin
+    sketch = begin(qtbot, window, [Line((0., 0.), (100., 0.))])
+    typed(qtbot, sketch, 'tx')
+    assert sketch.text_angle.isVisibleTo(sketch) and sketch.note_text.isVisibleTo(sketch)
+    sketch.note_text.setText('Kaynak yok')
+    sketch.text_angle.setValue(30.)
+    typed(qtbot, sketch, '10,20')
+    note = sketch.annotations[-1]
+    assert isinstance(note, Note) and note.angle == 30. and note.position == (10., 20.)
+    path = tmp_path/'aci.dxf'
+    save_sketch_dxf(sketch.entities, path, annotations=sketch.annotations)
+    [text] = ezdxf.readfile(path).modelspace().query('TEXT')
+    assert text.dxf.rotation == 30.
+
+
+def test_left_turning_leader_ends_its_text_at_the_leader(tmp_path):
+    from modules.nesting.sketch import save_sketch_dxf
+    from modules.nesting.sketch_annotation import Leader
+    from modules.nesting.sketch_ui import annotation_paths
+    left = Leader(((60., 30.), (45., 45.), (30., 45.)), 'Pah 2x45')
+    right = Leader(((60., 30.), (75., 45.), (90., 45.)), 'Pah 2x45')
+    _lines, text = annotation_paths([left])
+    box = text.boundingRect()
+    assert box.right() <= 30. and box.right() > 25.                    # text runs left, ends by the leader
+    _lines, text = annotation_paths([right])
+    assert text.boundingRect().left() >= 90.
+    path = save_sketch_dxf(list(PLATE), tmp_path/'sol.dxf', annotations=[left])
+    [entity] = ezdxf.readfile(path).modelspace().query('TEXT')
+    assert entity.dxf.halign == 2 and entity.dxf.align_point[0] < 30.     # right-aligned at the end

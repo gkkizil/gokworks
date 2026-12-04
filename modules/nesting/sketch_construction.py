@@ -46,7 +46,7 @@ METHODS = {
             'Çizginin temel çizgi üzerindeki başlangıç yerini tıklayın.',
         )),
         'bisector': Method('Açıortay', (
-            'Uzunluğu ayarlayın. Birinci çizginin açı içindeki tarafını seçin.',
+            'Uzunluğu ve sayıyı ayarlayın. Birinci çizginin açı içindeki tarafını seçin.',
             'İkinci çizginin açı içindeki tarafını seçin.',
         )),
         'tangent_point': Method('Noktadan daireye teğet', (
@@ -146,6 +146,23 @@ METHODS = {
             'Yayın başlangıç yönünü tıklayın.',
             'Yayın bitiş yönünü tıklayın (saat yönünün tersine).',
         )),
+        'ellipse_foci': Method('Elips (iki odak ve nokta)', (
+            'Birinci odağı belirtin.',
+            'İkinci odağı belirtin.',
+            'Elipsin üzerinden geçeceği noktayı belirtin.',
+        )),
+        'ellipse_center3': Method('Elips (merkez ve 3 nokta)', (
+            'Elipsin merkezini belirtin.',
+            'Elips üzerinde ilk noktayı belirtin.',
+            'Elips üzerinde ikinci noktayı belirtin.',
+            'Elips üzerinde üçüncü noktayı belirtin.',
+        )),
+        'ellipse_points4': Method('Elips (4 nokta, eksenler X/Y)', (
+            'Elips üzerinde ilk noktayı belirtin.',
+            'İkinci noktayı belirtin.',
+            'Üçüncü noktayı belirtin.',
+            'Dördüncü noktayı belirtin.',
+        )),
         'ellipse_box': Method('Kutuya oturan elips', (
             'Kutunun ilk köşesini belirtin.',
             'Karşı köşeyi tıklayın veya @en,boy girin.',
@@ -186,9 +203,9 @@ METHODS = {
         )),
     },
     'fillet': {
-        'two_lines': Method('İki çizgi', (
-            'Radyüsü ayarlayın. Birinci çizginin korunacak tarafını seçin.',
-            'İkinci çizginin korunacak tarafını seçin.',
+        'two_lines': Method('İki öğe (çizgi, yay, daire)', (
+            'Radyüsü ayarlayın. Birinci öğenin korunacak tarafını seçin.',
+            'İkinci öğenin korunacak tarafını seçin.',
         )),
         'shared_corner': Method('Ortak köşe', (
             'Radyüsü ayarlayın ve ortak köşeyi seçin.',
@@ -243,7 +260,7 @@ METHODS = {
         )),
         'scale': Method('Ölçekle', (
             'Ölçek merkezini belirtin.',
-            'Çarpanı yazın (ör. 2 veya F 1,5) ya da referans noktasını belirtin.',
+            'Çarpanı yazın (ör. 2, F 1,5 ya da X ve Y ayrı: F 2;0,5) veya referans noktasını belirtin.',
             'Hedef noktayı belirtin.',
         )),
         'mirror': Method('Aynala', (
@@ -264,6 +281,9 @@ METHODS = {
         'through': Method('Noktadan geçen', (
             'Ötelenecek öğeyi seçin.',
             'Kopyanın geçeceği noktayı belirtin.',
+        )),
+        'chain': Method('Konturu ötele (çoklu çizgi)', (
+            'Mesafeyi yazın ve zincirdeki bir parçayı ötelenecek tarafından tıklayın.',
         )),
     },
     # LibreCAD 2.2.1 dimensions da / dh / dv / dr / dd and text tx / mt. They are not cut.
@@ -297,12 +317,15 @@ METHODS = {
     },
     'text': {
         'place': Method('Yazı ekle', (
-            'Yazıyı alana veya komut satırına yazın ve yerini tıklayın.',
+            'Yazıyı alana veya komut satırına yazın, gerekirse açıyı ayarlayın ve yerini tıklayın.',
         )),
         'leader': Method('Kılavuz (ok ve yazı)', (
             'Yazıyı alana yazın ve okun ucunu tıklayın.',
             'Kırılma noktasını tıklayın.',
             'Sonraki noktayı tıklayın veya Enter ile bitirin.',
+        )),
+        'hatch': Method('Tarama', (
+            'Açı ve aralığı ayarlayın; taranacak kapalı bölgenin içine tıklayın (delikler boş kalır).',
         )),
         'erase': Method('Ölçü veya yazıyı sil', (
             'Silinecek ölçüyü veya yazıyı tıklayın.',
@@ -312,6 +335,10 @@ METHODS = {
         'distance': Method('İki nokta arası mesafe', (
             'İlk noktayı tıklayın.',
             'İkinci noktayı tıklayın; mesafe, ΔX, ΔY ve açı gösterilir.',
+        )),
+        'point_entity': Method('Nokta ile öğe arası mesafe', (
+            'Çizgi, yay, daire veya eğriyi tıklayın.',
+            'Noktayı tıklayın veya X,Y girin; en kısa mesafe ve en yakın nokta gösterilir.',
         )),
         'length': Method('Öğe uzunluğu', (
             'Ölçülecek çizgi, yay veya daireyi tıklayın.',
@@ -331,9 +358,30 @@ METHODS = {
             'Noktanın yerini tıklayın veya X,Y girin. Nokta kesime girmez.',
         )),
     },
+    # LibreCAD Block list: create a block from the selection, insert it (exploded).
+    'block': {
+        'create': Method('Blok oluştur', (
+            'Blok adını yazın ve seçili öğelerin taban noktasını belirtin.',
+        )),
+        'insert': Method('Blok ekle', (
+            'Bloğu ve açıyı seçin; yerleştirme noktasını belirtin (Esc bitirir).',
+        )),
+    },
     'divide': {
-        'point': Method('Noktadan böl', (
+        'point': Method('Noktadan böl / düğüm ekle', (
             'Bölünecek çizgi veya yayı bölme noktasından tıklayın.',
+        )),
+        # LibreCAD polyline editing on chains of lines and arcs: pd, pr, pt.
+        'node_delete': Method('Düğüm sil', (
+            'Silinecek düğümü (iki parçanın birleştiği ucu) tıklayın.',
+        )),
+        'node_between': Method('İki düğüm arasını sil', (
+            'İlk düğümü tıklayın.',
+            'İkinci düğümü tıklayın; aradaki parçalar tek doğruya döner.',
+        )),
+        'segments': Method('Parçaları kırp', (
+            'Zincirdeki ilk çizgi parçasını seçin.',
+            'İkinci çizgi parçasını seçin; kesişimde birleşir, aradakiler silinir.',
         )),
     },
 }
@@ -455,6 +503,23 @@ def bisector_line(first, first_pick, second, second_pick, length):
     return Line(corner, (corner[0]+bx/size*length, corner[1]+by/size*length))
 
 
+def bisector_lines(first, first_pick, second, second_pick, length, number=1):
+    """LibreCAD açıortay "Number": ``number`` lines dividing the picked angle into number+1 equal parts."""
+    if not isinstance(number, int) or not 1 <= number <= 200:
+        raise ValueError('Açıortay sayısı 1 ile 200 arasında olmalı.')
+    middle = bisector_line(first, first_pick, second, second_pick, length)
+    if number == 1:
+        return [middle]
+    corner = middle.start
+    heading = atan2(middle.end[1]-corner[1], middle.end[0]-corner[0])
+    from .sketch_transform import _kept_end
+    far = _kept_end(first, first_pick, corner)
+    start = atan2(far[1]-corner[1], far[0]-corner[0])
+    half = (heading-start+pi) % (2*pi)-pi                # signed half angle, first side → bisector
+    return [Line(corner, (corner[0]+length*cos(start+2*half*k/(number+1)),
+                          corner[1]+length*sin(start+2*half*k/(number+1)))) for k in range(1, number+1)]
+
+
 def tangent_from_point(point, curve, pick):
     """Tangent from ``point`` to a circle or arc, touching on the side nearer ``pick``."""
     cx, cy = curve.center
@@ -562,8 +627,59 @@ def polygon(method, points, sides):
     return [Line(a, b) for a, b in zip(corners, corners[1:])]
 
 
+def _solve(matrix, values):
+    """Gaussian elimination with partial pivoting; ValueError for a singular system."""
+    size = len(values)
+    rows = [list(row)+[value] for row, value in zip(matrix, values)]
+    for column in range(size):
+        pivot = max(range(column, size), key=lambda r: abs(rows[r][column]))
+        if abs(rows[pivot][column]) <= 1e-12:
+            raise ValueError('Bu noktalardan geçen bir elips yok; noktaları değiştirin.')
+        rows[column], rows[pivot] = rows[pivot], rows[column]
+        for r in range(size):
+            if r != column:
+                factor = rows[r][column]/rows[column][column]
+                rows[r] = [a-factor*b for a, b in zip(rows[r], rows[column])]
+    return [rows[r][size]/rows[r][r] for r in range(size)]
+
+
+def _ellipse_from_conic(center, a, b, c):
+    """Ellipse a·x² + b·xy + c·y² = 1 around ``center`` (LibreCAD e3 / e4)."""
+    turn = atan2(b, a-c)/2
+    first = a*cos(turn)**2+b*sin(turn)*cos(turn)+c*sin(turn)**2
+    second = a*sin(turn)**2-b*sin(turn)*cos(turn)+c*cos(turn)**2
+    if not (first > 1e-15 and second > 1e-15):
+        raise ValueError('Bu noktalardan geçen bir elips yok; noktaları değiştirin.')
+    major, minor = 1/sqrt(first), 1/sqrt(second)
+    x, y = center
+    return ellipse(center, (x+major*cos(turn), y+major*sin(turn)), (x-minor*sin(turn), y+minor*cos(turn)))
+
+
 def curve_construction(method, points):
     """Ellipse or spline from the clicked points (see METHODS['curve'])."""
+    if method=='ellipse_foci':
+        first, second, through = points
+        gap = distance(first, second)/2
+        reach = (distance(through, first)+distance(through, second))/2
+        if gap <= EPS or reach-gap <= EPS:
+            raise ValueError('Odaklar farklı olmalı ve nokta odakların arasındaki doğrunun dışında kalmalı.')
+        center = (first[0]+second[0])/2, (first[1]+second[1])/2
+        ux, uy = (second[0]-first[0])/(2*gap), (second[1]-first[1])/(2*gap)
+        minor = sqrt(reach*reach-gap*gap)
+        return ellipse(center, (center[0]+reach*ux, center[1]+reach*uy), (center[0]-minor*uy, center[1]+minor*ux))
+    if method=='ellipse_center3':
+        center, *on = points
+        rows = [((p[0]-center[0])**2, (p[0]-center[0])*(p[1]-center[1]), (p[1]-center[1])**2) for p in on]
+        return _ellipse_from_conic(center, *_solve(rows, [1., 1., 1.]))
+    if method=='ellipse_points4':
+        a, c, d, e = _solve([(x*x, y*y, x, y) for x, y in points], [1.]*4)
+        if not (a > 1e-15 and c > 1e-15):
+            raise ValueError('Bu noktalardan geçen, eksenleri X/Y olan bir elips yok.')
+        center = -d/(2*a), -e/(2*c)
+        level = 1+a*center[0]**2+c*center[1]**2
+        if level <= 1e-12:
+            raise ValueError('Bu noktalardan geçen, eksenleri X/Y olan bir elips yok.')
+        return _ellipse_from_conic(center, a/level, 0., c/level)
     if method.startswith('spline'):
         return spline_through(points, control=method=='spline_control')
     if method=='ellipse_box':
@@ -584,7 +700,7 @@ def curve_construction(method, points):
     sweep = (end-start) % (2*pi)
     if sweep <= 1e-9:
         raise ValueError('Yayın başlangıç ve bitiş yönleri farklı olmalı.')
-    return ellipse(center, major, whole.definition[2], (start, start+sweep))
+    return ellipse(*whole.definition, (start, start+sweep))
 
 
 def construction(tool, method, points, size, sides=6):
@@ -667,9 +783,46 @@ def tangent_circle(first, first_pick, second, second_pick, radius):
     return Circle(min(options)[1],radius)
 
 
+def fillet_curves(entities, first_index, first_pick, second_index, second_pick, radius, *, trim=True):
+    """LibreCAD fillet where a line meets an arc or circle, or two arcs/circles meet.
+
+    The rounding circle is the one tangent to both near the clicked places; the
+    clicked pieces are kept and, with ``trim``, end at the contact points (a full
+    circle is never cut, as in LibreCAD).
+    """
+    from .sketch_modify import trim_entity
+    from .sketch_transform import _arc
+    first,second = entities[first_index],entities[second_index]
+    circle = tangent_circle(first,first_pick,second,second_pick,radius)
+    contacts = []
+    for entity in (first,second):
+        sign = 1
+        if not isinstance(entity,Line):
+            gap = distance(entity.center,circle.center)
+            sign = 1 if abs(gap-(entity.radius+radius))<=abs(gap-abs(entity.radius-radius)) else (
+                1 if entity.radius>radius else -1)
+        contacts.append(_contact(entity,circle.center,sign))
+    if any(point is None for point in contacts):
+        raise ValueError('Radyüs yayın açıklığına sığmıyor.')
+    a,b = contacts
+    start = degrees(atan2(a[1]-circle.center[1],a[0]-circle.center[0]))
+    turn = (degrees(atan2(b[1]-circle.center[1],b[0]-circle.center[0]))-start+180)%360-180
+    if abs(turn)<=1e-9:
+        raise ValueError('Öğeler zaten bu radyüsle birleşiyor.')
+    result = list(entities)
+    if trim:
+        for index,entity,pick,contact in ((first_index,first,first_pick,a),(second_index,second,second_pick,b)):
+            if not isinstance(entity,Circle) and min(distance(contact,end) for end in (entity.start,entity.end))>1e-7:
+                result[index] = trim_entity(entity,pick,[contact])
+    result.append(_arc(circle.center,radius,start,turn))
+    return result
+
+
 def fillet_pair(entities, first_index, first_pick, second_index, second_pick, radius, *, trim=True):
     """Round the corner of two lines; with ``trim`` off (LibreCAD's Trim box) the lines stay as they are."""
     first,second = entities[first_index],entities[second_index]
+    if not (isinstance(first,Line) and isinstance(second,Line)):
+        return fillet_curves(entities,first_index,first_pick,second_index,second_pick,radius,trim=trim)
     dx,dy = first.end[0]-first.start[0],first.end[1]-first.start[1]
     ux,uy = second.end[0]-second.start[0],second.end[1]-second.start[1]
     determinant = dx*uy-dy*ux

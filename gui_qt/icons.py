@@ -59,6 +59,10 @@ def _info_icon(painter, method, markers):
     if method=='distance':
         _dashed(painter,8,36,40,12)
         markers((8,36),(40,12))
+    elif method=='point_entity':
+        painter.drawLine(6,40,42,40)
+        _dashed(painter,24,12,24,40)
+        markers((24,12))
     elif method=='length':
         painter.drawLine(8,34,40,34)
         painter.drawLine(8,28,8,40); painter.drawLine(40,28,40,40)
@@ -197,6 +201,15 @@ def _draft_method_icon(painter, name):
             painter.drawArc(QRectF(4,12,40,24),0,200*16)
             _dashed(painter,24,24,44,24)
             markers((44,24),(5,28))
+        elif method=='ellipse_foci':
+            painter.drawEllipse(QRectF(4,12,40,24))
+            markers((14,24),(34,24),(24,12))
+        elif method=='ellipse_center3':
+            painter.drawEllipse(QRectF(4,12,40,24))
+            markers((24,24),(4,24),(24,36),(40,17))
+        elif method=='ellipse_points4':
+            painter.drawEllipse(QRectF(4,12,40,24))
+            markers((4,24),(44,24),(24,12),(24,36))
         elif method=='ellipse_box':
             _dashed(painter,4,12,44,12); _dashed(painter,44,12,44,36)
             _dashed(painter,44,36,4,36); _dashed(painter,4,36,4,12)
@@ -294,6 +307,11 @@ def _draft_method_icon(painter, name):
             markers((15,40),(33,40))
     elif tool=='dimension':
         _dimension_icon(painter,method)
+    elif tool=='text' and method=='hatch':
+        painter.drawRect(6,6,36,36)
+        for k in range(1,5):
+            painter.drawLine(6,6+8*k,6+8*k,6)
+            painter.drawLine(6+8*k,42,42,6+8*k)
     elif tool=='text':
         painter.drawLine(10,10,38,10); painter.drawLine(24,10,24,38)
         if method=='leader':
@@ -305,6 +323,29 @@ def _draft_method_icon(painter, name):
         _info_icon(painter,method,markers)
     elif tool=='transform':
         _transform_icon(painter,method,markers)
+    elif tool=='offset' and method=='chain':
+        painter.drawPolyline([QPointF(6,40),QPointF(6,22),QPointF(24,22),QPointF(24,8),QPointF(42,8)])
+        _dashed(painter,14,40,14,30); _dashed(painter,14,30,32,30); _dashed(painter,32,30,32,16)
+        _dashed(painter,32,16,42,16)
+    elif tool=='divide':
+        if method=='node_delete':
+            _dashed(painter,6,36,24,10); _dashed(painter,24,10,42,36)
+            painter.drawLine(6,36,42,36)
+            painter.drawLine(20,6,28,14); painter.drawLine(28,6,20,14)
+            markers((6,36),(42,36))
+        elif method=='node_between':
+            painter.drawPolyline([QPointF(4,36),QPointF(12,36)])
+            _dashed(painter,12,36,20,12); _dashed(painter,20,12,30,30); _dashed(painter,30,30,36,36)
+            painter.drawLine(12,36,36,36); painter.drawLine(36,36,44,36)
+            markers((12,36),(36,36))
+        elif method=='segments':
+            painter.drawLine(6,40,24,8); painter.drawLine(24,8,42,40)
+            _dashed(painter,14,26,34,26)
+            markers((24,8))
+        else:
+            painter.drawLine(6,30,20,30); painter.drawLine(28,30,42,30)
+            markers((24,30))
+            painter.drawLine(24,10,24,22)
     elif tool=='offset':
         painter.drawLine(6,34,42,14)
         _dashed(painter,6,24,30,11)
@@ -503,6 +544,14 @@ def icon(name, color=ICON_NEUTRAL):
         painter.drawArc(QRectF(18,18,22,22),90*16,90*16)
         painter.drawLine(28,18,42,18)
         painter.drawLine(28,8,42,8)
+    elif name == 'sketch_layers':
+        painter.drawPolygon([QPointF(24,8),QPointF(42,17),QPointF(24,26),QPointF(6,17)])
+        painter.drawPolyline([QPointF(6,25),QPointF(24,34),QPointF(42,25)])
+        painter.drawPolyline([QPointF(6,33),QPointF(24,42),QPointF(42,33)])
+    elif name == 'sketch_block':
+        painter.drawRect(6,14,22,22)
+        painter.drawEllipse(QRectF(20,6,22,22))
+        painter.drawPoint(6,36)
     elif name == 'sketch_curve':
         painter.drawEllipse(QRectF(4,14,26,18))
         path = QPainterPath(QPointF(18,40))

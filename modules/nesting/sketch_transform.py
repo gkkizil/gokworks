@@ -20,9 +20,9 @@ The options follow LibreCAD 2.2.1 ``RS_Modification``:
   sweep (LibreCAD keeps the bulge) and gets a new center.
 """
 
-from math import atan2, cos, degrees, hypot, radians, sin, tan
+from math import atan2, cos, degrees, hypot, pi, radians, sin, tan
 
-from .sketch import Arc, Circle, Curve, EPS, Line, distance, line_projection, mapped_curve, translated
+from .sketch import Arc, Circle, Curve, EPS, Line, _ellipse_curve, distance, line_projection, mapped_curve, translated
 
 MAX_COPIES = 100
 
@@ -73,6 +73,26 @@ def scaled(entity, center, factor):
     if isinstance(entity, Circle):
         return Circle(grow(entity.center), entity.radius*factor)
     return _arc(grow(entity.center), entity.radius*factor, entity.angle, entity.sweep)
+
+
+def scaled_xy(entity, center, factor_x, factor_y):
+    """LibreCAD scale without "isotropic": lines stay lines, circles and arcs become ellipses."""
+    if not (factor_x > 0 and factor_y > 0):
+        raise ValueError('Ölçek çarpanları sıfırdan büyük olmalı.')
+    if abs(factor_x-factor_y) <= 1e-12:
+        return scaled(entity, center, factor_x)
+
+    def grow(point):
+        return center[0]+(point[0]-center[0])*factor_x, center[1]+(point[1]-center[1])*factor_y
+
+    if isinstance(entity, Line):
+        return Line(grow(entity.start), grow(entity.end))
+    if isinstance(entity, (Circle, Arc)):
+        (x, y), r = entity.center, entity.radius
+        span = ((0., 2*pi) if isinstance(entity, Circle)
+                else (radians(entity.angle), radians(entity.angle+entity.sweep)))
+        entity = _ellipse_curve(((x, y), (x+r, y), (x, y+r)), span)
+    return mapped_curve(entity, grow)
 
 
 def mirrored(entity, first, second):
@@ -157,10 +177,12 @@ def rotate_two_copy(entities, indices, first_center, second_center, first_angle,
     return copies(entities, indices, step, **options)
 
 
-def scale_copy(entities, indices, center, factor, **options):
-    if not factor > 0 or abs(factor-1) <= 1e-12:
+def scale_copy(entities, indices, center, factor, factor_y=None, **options):
+    """LibreCAD ``sz``; a different ``factor_y`` scales X and Y separately (not isotropic)."""
+    factor_y = factor if factor_y is None else factor_y
+    if not (factor > 0 and factor_y > 0) or max(abs(factor-1), abs(factor_y-1)) <= 1e-12:
         raise ValueError('Ölçek çarpanı sıfırdan büyük ve 1’den farklı olmalı.')
-    return copies(entities, indices, lambda entity, k: scaled(entity, center, factor**k), **options)
+    return copies(entities, indices, lambda entity, k: scaled_xy(entity, center, factor**k, factor_y**k), **options)
 
 
 def mirror_copy(entities, indices, first, second, *, keep=False):
