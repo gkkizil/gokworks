@@ -9,6 +9,7 @@ from shapely.geometry import box
 from shapely.strtree import STRtree
 
 from modules.nesting.rotations import angle_allowed
+from modules.nesting.core.orientation import orient_geometry
 
 EPS = 1e-6
 
@@ -42,7 +43,9 @@ def validate_result(project, result, *, complete=True, stop=None):
             raise ValueError('Sonlu olmayan yerleşim koordinatı.')
         if part.material != sheet.material or not math.isclose(part.thickness, sheet.thickness, abs_tol=1e-7):
             raise ValueError('Parça malzemesi veya kalınlığı sacla eşleşmiyor.')
-        if not angle_allowed(part, project.options, p.angle):
+        if type(p.mirrored) is not bool or (p.mirrored and not part.allow_mirror):
+            raise ValueError(part.code + ': aynalama izni yok veya ayna kaydı geçersiz.')
+        if not angle_allowed(part, project.options, p.angle, sheet, mirrored=p.mirrored):
             raise ValueError('İzin verilmeyen dönüş açısı / hadde yönü.')
         if type(p.instance) is not int or not 1 <= p.instance <= part.quantity or (part.id, p.instance) in instances:
             raise ValueError('Yinelenmiş veya geçersiz parça örneği.')
@@ -50,11 +53,11 @@ def validate_result(project, result, *, complete=True, stop=None):
         stocks[sheet.id].add(p.sheet_number)
         # Reuse nominal rotations within this independent validation only.
         # Each placement is still translated and checked at full precision.
-        key = (part.id, p.angle)
+        key = (part.id, p.angle, p.mirrored)
         if key not in orientations:
             if part.id not in contours:
                 contours[part.id] = part.polygon
-            orientations[key] = affinity.rotate(contours[part.id],p.angle,origin=(0,0))
+            orientations[key] = orient_geometry(contours[part.id], p.angle, p.mirrored)
         geometry = affinity.translate(orientations[key],p.x,p.y)
         margin = project.options.margin+part.geometry_error+project.options.kerf/2+sheet.geometry_error
         if sheet.id in remnants:

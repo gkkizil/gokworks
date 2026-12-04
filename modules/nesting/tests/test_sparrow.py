@@ -144,9 +144,12 @@ def test_old_nfp_hashes_and_sparrow_project_results_round_trip(tmp_path):
         part.pop('base_quantity')
         part.pop('bend_count')
         part.pop('quantity_is_total')
+        for key in ('priority', 'rotation_mode', 'allow_mirror', 'grain_angle'):
+            part.pop(key)
     for sheet in legacy['sheets']:
         sheet.pop('geometry')
         sheet.pop('geometry_error')
+        sheet.pop('grain_angle')
     expected=hashlib.sha256(json.dumps(legacy,ensure_ascii=False,sort_keys=True,allow_nan=False).encode()).hexdigest()
     assert p.fingerprint()==expected
     path=tmp_path/'old.goknest.json'
@@ -168,6 +171,34 @@ def test_pre_cancel_returns_a_valid_unplaced_result():
     p=project(); stop=Event(); stop.set(); r=nest(p,stop=stop)
     assert r.stopped and not r.placements and len(r.unplaced)==4
     assert validate_result(p,r,complete=False)
+
+
+def test_estimated_stock_count_does_not_starve_the_first_worker(monkeypatch):
+    p = project(box(0,0,45,20),quantity=2,width=104,height=29)
+    p.parts[0].curve_tolerance = 2.25
+    p.parts[0].endpoint_error = .75
+    p.options.margin = 1
+    p.options.rotation = False
+    p.options.seconds = 5
+    attempts = []
+
+    def capture(request, deadline, stop):
+        attempts.append(deadline-time.monotonic())
+        return None
+
+    monkeypatch.setattr(sparrow,'_run',capture)
+    nest(p)
+    assert attempts[0] > sparrow.WORKER_STARTUP_SECONDS + 1.6
+
+
+def test_single_sparrow_strip_supplies_two_identical_finite_sheets():
+    p = project(box(0,0,20,15),quantity=4,width=50,height=25)
+    part = p.parts[0]
+    specs = {part.id:dict(part=part,demand=4,angles=[0],origin=(0,0))}
+    rows = [dict(id=part.id,x=x,y=0,angle=0) for x in (0,25,60,85)]
+    poses = sparrow._poses(rows,specs,1,0,0,p.sheets[0],1,Counter(),copies=2)
+    assert [(row.sheet_number,row.x) for row in poses] == [(1,0),(1,25),(2,0),(2,25)]
+    assert [row.instance for row in poses] == [1,2,3,4]
 
 
 @pytest.mark.parametrize('cancel',[False,True])
@@ -210,6 +241,19 @@ def test_worker_is_killed_and_reaped_on_deadline_or_cancel(monkeypatch,cancel):
     finally:
         if timer: timer.cancel(); timer.join()
     assert time.monotonic()-started<2 and len(children)==1 and children[0].poll() is not None
+
+
+def test_first_snapshot_can_arrive_after_the_soft_slice(monkeypatch):
+    original = subprocess.Popen
+    def delayed_worker(command,**kwargs):
+        code = ('import pathlib,sys,time; time.sleep(.28); '
+                'pathlib.Path(sys.argv[1]).with_name("result.json").write_text('
+                '\'{"ok": true, "placements": []}\', encoding="utf-8")')
+        return original([sys.executable,'-c',code,command[-1]],**kwargs)
+
+    monkeypatch.setattr(sparrow.subprocess,'Popen',delayed_worker)
+    started = time.monotonic()
+    assert sparrow._run({'first_snapshot_deadline':started+3},started+.08,None) == []
 
 
 @pytest.mark.parametrize('bad',[

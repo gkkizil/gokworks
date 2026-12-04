@@ -102,9 +102,10 @@ def report_html(project, result, totals):
     text.append(_metrics([
         ('Kenar payı mm', _number(project.options.margin)), ('Bitmiş parça aralığı mm', _number(project.options.gap)),
         ('Kerf mm', _number(project.options.kerf)),
-        ('Hadde yönü', '0°/180° ile sınırlı' if project.options.grain_locked else 'Parça bazlı / serbest')]))
+        ('Hadde yönü', 'Sac eksenine hizalı' if project.options.grain_locked else 'Parça ayarına göre'),
+        ('Aynalı yerleşen', str(sum(row.mirrored for row in result.placements)))]))
     text.append('<p><b>Kerf:</b> Nominal kontur; CAM kesim yolu telafisi uygulanmadı. '
-                'Mesafe max(aralık, kerf) + eğri hata payları. Aynalama kapalıdır; uygun delik içleri otomatik kullanılır.</p>'
+                'Mesafe max(aralık, kerf) + eğri hata payları. Uygun delik içleri otomatik kullanılır.</p>'
                 '<p><b>Maliyet dağıtımı:</b> Her levhanın satın alma bedeli, yerleşen parçaların net alanı '
                 'oranında dağıtılır; toplam kuruşu kuruşuna korunur.</p>'
                 '<p><b>Kalıntılar:</b> Delikler dahil bütün boş alan fire/kalan alanıdır. '

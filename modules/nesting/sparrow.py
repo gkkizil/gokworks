@@ -6,6 +6,7 @@ Holes remain in the source/output geometry; their space is conservatively reserv
 """
 
 from collections import Counter
+from dataclasses import replace
 from datetime import datetime, timezone
 from importlib import metadata
 import json
@@ -23,10 +24,11 @@ from modules.nesting.models import Placement, Result
 from modules.nesting.validation import validate_result
 from modules.nesting.sparrow_files import filesystem_call, workspace
 from modules.nesting.rotations import allowed_angles, minimum_span
-from modules.nesting.layout_score import plate_strip_area
+from modules.nesting.layout_score import plate_strip_area, priority_counts
+from modules.nesting.core.orientation import orient_geometry
 
 VERSION = 'Sparrow 0.3.0 / spyrrow 0.10.0 / jagua-rs 1.0.0'
-WORKER_STARTUP_SECONDS = 1.5
+WORKER_STARTUP_SECONDS = 2.2
 
 
 def _available():
@@ -42,6 +44,8 @@ def _run(request, deadline, stop):
     """Kill/reap only our child on cancel/timeout; retain its last feasible snapshot."""
     with workspace() as directory:
         path = Path(directory)/'request.json'
+        output = path.with_name('result.json')
+        first_snapshot_deadline = request.get('first_snapshot_deadline', deadline)
         path.write_text(json.dumps(request, allow_nan=False), encoding='utf-8')
         command = [sys.executable]
         if not getattr(sys, 'frozen', False):
@@ -53,7 +57,9 @@ def _run(request, deadline, stop):
         interrupted = False
         try:
             while child.poll() is None:
-                if (stop is not None and stop.is_set()) or time.monotonic() >= deadline:
+                now = time.monotonic()
+                expired = now >= deadline and (now >= first_snapshot_deadline or output.exists())
+                if (stop is not None and stop.is_set()) or expired:
                     interrupted = True
                     child.kill()
                     break
@@ -62,7 +68,6 @@ def _run(request, deadline, stop):
         finally:
             if child.poll() is None: child.kill()
             child.wait()
-        output = path.with_name('result.json')
         try:
             def read():
                 if output.stat().st_size > 10*1024*1024:
@@ -87,8 +92,8 @@ def _run(request, deadline, stop):
             raise ValueError('Sparrow sonuç biçimi geçersiz.') from error
 
 
-def _angles(part, geometry, options, width, height, ended):
-    angles = allowed_angles(part, options)
+def _angles(part, geometry, options, width, height, ended, sheet=None, *, mirrored=False):
+    angles = allowed_angles(part, options, sheet, mirrored=mirrored)
     if angles is None:
         return [] if minimum_span(geometry) > min(width, height) else None
     selected = []
@@ -99,13 +104,12 @@ def _angles(part, geometry, options, width, height, ended):
     return selected
 
 
-def _poses(rows, specs, scale, pad, base_clearance, sheet, sheet_number, counts, axis=0):
-    """Validate the entire native strip contract before accepting a finite prefix."""
+def _poses(rows, specs, scale, pad, base_clearance, sheet, sheet_number, counts, axis=0, *, copies=1):
+    """Cut validated poses from a strip into a bounded number of identical sheets."""
     if Counter(r.get('id') for r in rows if isinstance(r,dict)) != Counter({k:s['demand'] for k,s in specs.items()}):
         raise ValueError('Sparrow parça kimlikleri veya adetleri istekle eşleşmiyor.')
-    accepted = []
+    prepared = []
     boundaries = {}; orientations = {}
-    local_counts = counts.copy()
     for row in rows:
         try:
             spec = specs[row['id']]; part = spec['part']
@@ -124,18 +128,44 @@ def _poses(rows, specs, scale, pad, base_clearance, sheet, sheet_number, counts,
                              else (sheet.width-pad+base_clearance-y/scale,x/scale+pad-base_clearance))
             tx = base_x-ox*math.cos(radians)+oy*math.sin(radians)
             ty = base_y-ox*math.sin(radians)-oy*math.cos(radians)
-            pose = Placement(part.id,local_counts[part.id]+1,sheet.id,sheet_number,tx,ty,allowed)
+            mirrored = spec.get('mirrored', False)
+            pose = Placement(part.id,0,sheet.id,sheet_number,tx,ty,allowed,mirrored)
             if part.id not in boundaries:
                 edge = pad + part.geometry_error - 1e-7
                 boundaries[part.id] = box(edge,edge,sheet.width-edge,sheet.height-edge)
-            key = (part.id, allowed)
+            key = (part.id, allowed, mirrored)
             if key not in orientations:
                 geometry = spec['geometry'] if 'geometry' in spec else part.polygon
                 orientations[key] = affinity.rotate(geometry,allowed,origin=(0,0))
-            if boundaries[part.id].covers(affinity.translate(orientations[key],tx,ty)):
-                local_counts[part.id] += 1; accepted.append(pose)
+            shape = affinity.translate(orientations[key],tx,ty)
+            prepared.append((pose,shape,part.geometry_error))
         except (KeyError, TypeError, OverflowError) as error:
             raise ValueError('Sparrow yerleşim kaydı geçersiz.') from error
+
+    accepted = []
+    local_counts = counts.copy()
+    direction = 0 if axis == 0 else 1
+    number = sheet_number
+    for index in range(copies):
+        if not prepared:
+            break
+        shift = (min(shape.bounds[direction] - pad - error for _,shape,error in prepared) if index else 0.)
+        dx,dy = (-shift,0.) if direction == 0 else (0.,-shift)
+        tail = []
+        before = len(accepted)
+        for pose,shape,error in prepared:
+            positioned = affinity.translate(shape,dx,dy) if shift else shape
+            if not boundaries[pose.part_id].covers(positioned):
+                tail.append((pose,shape,error))
+                continue
+            local_counts[pose.part_id] += 1
+            accepted.append(replace(pose, instance=local_counts[pose.part_id], sheet_number=number,
+                                    x=pose.x+dx, y=pose.y+dy))
+        if len(tail) == len(prepared) and index:
+            break
+        if len(accepted) > before:
+            number += 1
+        prepared = tail
     return accepted
 
 
@@ -166,6 +196,8 @@ def nest(project, *, stop=None, progress=None, deadline=None, allow_disconnected
     digest = project.fingerprint()
     base_specs = {}; stock_specs = {}; bounds_cache = {}
     parts = {p.id: p for p in project.parts}
+    priorities = {p.id: p.priority for p in project.parts if p.priority}
+    part_order = sorted(project.parts, key=lambda part: part.priority, reverse=True)
     total = sum(p.quantity for p in project.parts)
 
     def ended(): return (stop is not None and stop.is_set()) or time.monotonic() >= deadline
@@ -173,19 +205,22 @@ def nest(project, *, stop=None, progress=None, deadline=None, allow_disconnected
     def compatible(item, sheet):
         return item.material == sheet.material and abs(item.thickness - sheet.thickness) <= 1e-7
 
-    def specification(part, width, height):
-        key = (part.id, width, height)
+    def specification(part, sheet, width, height, *, mirrored=False):
+        key = (part.id, sheet.grain_angle, width, height, mirrored)
         if key in stock_specs:
             return stock_specs[key]
         geometry = contour(part)
         if geometry.geom_type != 'Polygon':
             return None
+        if mirrored:
+            geometry = orient_geometry(geometry, 0., True)
         error = part.geometry_error
-        angles = _angles(part, geometry, options, width-2*error, height-2*error, ended)
+        angles = _angles(part, geometry, options, width-2*error, height-2*error, ended, sheet, mirrored=mirrored)
         if angles == [] or ended():
             if not ended(): stock_specs[key] = None
             return None
-        if part.id not in base_specs:
+        shape_key = (part.id, mirrored)
+        if shape_key not in base_specs:
             # Individual conservative offsets add on contact: base gap plus
             # the two involved contour errors. The common strip origin only
             # credits the base clearance, so each error also stays reserved at edges.
@@ -205,8 +240,9 @@ def nest(project, *, stop=None, progress=None, deadline=None, allow_disconnected
                     footprint = outer
             ox,oy,_,_ = geometry.bounds
             shape = [((x-ox)*scale,(y-oy)*scale) for x,y in list(orient(footprint,sign=1.).exterior.coords)[:-1]]
-            base_specs[part.id] = (footprint,dict(part=part,geometry=geometry,origin=(ox,oy),area=footprint.area,shape=shape))
-        footprint, base = base_specs[part.id]
+            base_specs[shape_key] = (footprint, dict(part=part, geometry=geometry, origin=(ox,oy),
+                                                   area=footprint.area, shape=shape, mirrored=mirrored))
+        footprint, base = base_specs[shape_key]
         if angles is None:
             if minimum_span(footprint) > min(width,height)+2*clearance:
                 stock_specs[key] = None
@@ -224,10 +260,10 @@ def nest(project, *, stop=None, progress=None, deadline=None, allow_disconnected
         stock_specs[key] = dict(base,angles=fitting) if fitting != [] else None
         return stock_specs[key]
 
-    def bounds(part_id, angle):
-        key = (part_id, angle)
+    def bounds(part_id, angle, mirrored=False):
+        key = (part_id, angle, mirrored)
         if key not in bounds_cache:
-            bounds_cache[key] = affinity.rotate(contour(parts[part_id]),angle,origin=(0,0)).bounds
+            bounds_cache[key] = orient_geometry(contour(parts[part_id]), angle, mirrored).bounds
         return bounds_cache[key]
 
     def result():
@@ -242,18 +278,26 @@ def nest(project, *, stop=None, progress=None, deadline=None, allow_disconnected
             if stock[sheet.id] >= sheet.stock: continue
             if active_sheet is not None and not compatible(sheet,active_sheet):
                 continue
-            key = (sheet.width,sheet.height,sheet.material,sheet.thickness)
+            key = (sheet.width,sheet.height,sheet.material,sheet.thickness,sheet.grain_angle)
             if key in seen: continue
             seen.add(key)
             width,height = sheet.width-2*pad,sheet.height-2*pad
             if min(width,height) <= 0: continue
-            specs = {}
-            for part in project.parts:
+            specs = {}; mirror_choice = None
+            for part in part_order:
                 if ended(): break
                 demand = part.quantity-counts[part.id]
                 if not demand or not compatible(part,sheet):
                     continue
-                spec = specification(part,width,height)
+                spec = specification(part,sheet,width,height)
+                if part.allow_mirror:
+                    reflected = specification(part,sheet,width,height,mirrored=True)
+                    if spec is None:
+                        spec = reflected
+                    elif reflected is not None and mirror_choice is None:
+                        # Sparrow 0.3.0 does not sample reflections. Submit the
+                        # mirrored outline to the same Sparrow algorithm instead.
+                        mirror_choice = (part.id, dict(reflected,demand=demand))
                 if spec is not None:
                     specs[part.id] = dict(spec,demand=demand)
             if not specs: continue
@@ -265,32 +309,54 @@ def nest(project, *, stop=None, progress=None, deadline=None, allow_disconnected
             # Unfulfillable demand must not reserve time for plates we cannot open.
             available_sheets = sum(s.stock-stock[s.id] for s in rectangular_stock if compatible(s,sheet))
             expected_sheets = min(expected_sheets,available_sheets)
+            reusable_copies = (min(4,sheet.stock-stock[sheet.id]) if not any(
+                s.id != sheet.id and stock[s.id] < s.stock and compatible(s,sheet)
+                for s in rectangular_stock) else 1)
             # Other material/thickness groups need their own physical stock.
             # Keep at least one seed slice for every still-packable group.
             other_groups = set()
             for part in project.parts:
                 if ended(): break
                 group = (part.material,part.thickness)
-                if part.id in specs or group in other_groups or counts[part.id]>=part.quantity:
+                if compatible(part,sheet) or group in other_groups or counts[part.id]>=part.quantity:
                     continue
                 if any(stock[s.id]<s.stock and compatible(part,s)
                        and min(s.width,s.height)>2*pad
-                       and specification(part,s.width-2*pad,s.height-2*pad) is not None
+                       and (specification(part,s,s.width-2*pad,s.height-2*pad) is not None
+                            or (part.allow_mirror and specification(part,s,s.width-2*pad,s.height-2*pad,mirrored=True) is not None))
                        for s in rectangular_stock):
                     other_groups.add(group)
             expected_sheets += len(other_groups)
             now = time.monotonic()
-            sheet_deadline = now+(deadline-now)/expected_sheets
-            axes = [0,90] if height<=width else [90,0]
             min_attempt_seconds = 1.+WORKER_STARTUP_SECONDS
+            sheet_slice = (deadline-now)/expected_sheets
+            if not other_groups:
+                # Identical stock can reuse the strip. Independent stock
+                # groups each need time to launch and receive their own result.
+                sheet_slice = max(sheet_slice,min_attempt_seconds+.75)
+            sheet_deadline = min(deadline, now+sheet_slice)
+            axes = [0,90] if height<=width else [90,0]
             if abs(width-height)<1e-7:
                 axes = axes[:1]
+            if sheet_deadline-now < 2*min_attempt_seconds:
+                axes = axes[:1]
+            variants = [(axis, specs) for axis in axes]
+            if mirror_choice:
+                part_id, reflected = mirror_choice
+                variants.insert(1, (axes[0], dict(specs, **{part_id: reflected})))
+            if priorities:
+                high = max(s['part'].priority for s in specs.values())
+                priority_specs = {key: s for key, s in specs.items() if s['part'].priority == high}
+                if high and len(priority_specs) < len(specs):
+                    variants.insert(0, (axes[0], priority_specs))
+            slots = max(1, int((sheet_deadline-now) / min_attempt_seconds))
+            variants = variants[:slots]
             received_snapshot = False
-            for index,axis in enumerate((*axes,axes[0])):
+            for index,(axis,attempt_specs) in enumerate((*variants, variants[0])):
                 now = time.monotonic()
                 if ended() or now>=sheet_deadline: break
                 remaining = sheet_deadline-now
-                if index==len(axes):
+                if index==len(variants):
                     # A worker can spend its whole short slice starting up.
                     # Retry once from the unused allowance for this plate.
                     if received_snapshot or best is not None or remaining<min_attempt_seconds:
@@ -300,19 +366,27 @@ def nest(project, *, stop=None, progress=None, deadline=None, allow_disconnected
                 else:
                     if index and remaining<min_attempt_seconds:
                         break
-                    compute_seconds = min(remaining/(len(axes)-index)-WORKER_STARTUP_SECONDS,
+                    compute_seconds = min(remaining/(len(variants)-index)-WORKER_STARTUP_SECONDS,
                                           {'Hızlı':1.,'Dengeli':4.,'Yüksek':10.}[options.quality])
                     seed = options.seed+index
                 request = dict(items=[dict(id=k,shape=s['shape'],demand=s['demand'],
-                               angles=None if s['angles'] is None else [(a-axis)%360 for a in s['angles']]) for k,s in specs.items()],
+                               angles=None if s['angles'] is None else [(a-axis)%360 for a in s['angles']]) for k,s in attempt_specs.items()],
                                height=((height if axis==0 else width)+2*clearance)*scale, separation=None,
                                seconds=max(1,math.ceil(compute_seconds)),seed=seed)
-                attempt_deadline = min(sheet_deadline,now+max(1.,compute_seconds)+WORKER_STARTUP_SECONDS)
+                # With one candidate there is nothing else to reserve time for
+                # on this sheet. Its feasible snapshot may arrive after startup.
+                attempt_deadline = (sheet_deadline if len(variants)==1 else
+                                    min(sheet_deadline,now+max(1.,compute_seconds)+WORKER_STARTUP_SECONDS))
+                if not other_groups and not placements and best is None and not received_snapshot:
+                    # Starting another process costs more than allowing the
+                    # existing worker to publish its first feasible snapshot.
+                    request['first_snapshot_deadline'] = deadline
                 rows = _run(request,attempt_deadline,stop)
                 iterations += 1
                 if rows is None: continue
                 received_snapshot = True
-                candidate = _poses(rows,specs,scale,pad,clearance,sheet,stock[sheet.id]+1,counts,axis)
+                candidate = _poses(rows,attempt_specs,scale,pad,clearance,sheet,stock[sheet.id]+1,counts,axis,
+                                   copies=reusable_copies)
                 if not candidate: continue
                 # Both strip orientations are measured in the original mm
                 # coordinate system and independently checked before selection.
@@ -323,14 +397,20 @@ def nest(project, *, stop=None, progress=None, deadline=None, allow_disconnected
                 except ValueError as failure:
                     raise ValueError(f'Sparrow sonucu geometrik doğrulamayı geçemedi: {failure}') from failure
                 active_sheet = sheet
-                score = (-len(candidate),sheet.width*sheet.height,plate_strip_area(sheet,candidate,bounds))
+                high_counts = priority_counts((row.part_id for row in candidate), priorities) if priorities else ()
+                used = {}
+                for row in candidate:
+                    used.setdefault(row.sheet_number,[]).append(row)
+                score = (tuple(-value for value in high_counts), -len(candidate), sheet.area*len(used),
+                         sum(plate_strip_area(sheet,rows,bounds) for rows in used.values()))
                 if best is None or score < best[0]: best = (score,candidate,sheet)
             compatible_demand = sum(p.quantity-counts[p.id] for p in project.parts
                 if compatible(p,sheet) and contour(p).geom_type=='Polygon')
             if best is not None and len(best[1]) == compatible_demand: break
         if best is None: break
         _,candidate,sheet = best
-        placements.extend(candidate); counts.update(p.part_id for p in candidate); stock[sheet.id] += 1
+        placements.extend(candidate); counts.update(p.part_id for p in candidate)
+        stock[sheet.id] += len({p.sheet_number for p in candidate})
         if progress: progress(100*len(placements)/total,f'Sparrow · {len(placements)} parça yerleşti')
     final = result()
     validate_result(project,final,complete=False)

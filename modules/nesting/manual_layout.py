@@ -33,7 +33,7 @@ def layout(project, rows):
 
 
 def centered(part, row, x, y):
-    left,bottom,right,top = rotated(part,row.angle).bounds
+    left,bottom,right,top = rotated(part,row.angle,row.mirrored).bounds
     return replace(row,x=x-(left+right)/2,y=y-(bottom+top)/2)
 
 
@@ -43,16 +43,21 @@ def new_copy(project, result, part_id, key, x, y):
     instance = next((number for number in range(1,part.quantity+1) if number not in used),None)
     if instance is None:
         raise ValueError(f'{part.code}: bütün kopyalar zaten yerleşti.')
-    angles = allowed_angles(part,project.options)
+    sheet = project.sheet(key[0])
+    angles = allowed_angles(part,project.options,sheet)
+    mirrored = False
+    if angles == [] and part.allow_mirror:
+        angles = allowed_angles(part,project.options,sheet,mirrored=True)
+        mirrored = True
     if angles==[]:
         raise ValueError(f'{part.code}: hadde yönüne uygun dönüş açısı yok.')
     angle = 0. if angles is None or 0. in angles else angles[0]%360
-    return centered(part,Placement(part_id,instance,*key,0.,0.,angle),x,y)
+    return centered(part,Placement(part_id,instance,*key,0.,0.,angle,mirrored),x,y)
 
 
 def rotated_copy(project, row):
     part = project.part(row.part_id)
-    angles = allowed_angles(part,project.options)
+    angles = allowed_angles(part,project.options,project.sheet(row.sheet_id),mirrored=row.mirrored)
     if angles is None:
         angle = (row.angle+90)%360
     else:
@@ -61,5 +66,5 @@ def rotated_copy(project, row):
         if not distances:
             raise ValueError('Bu parça için başka bir dönüş açısı tanımlı değil.')
         angle = (row.angle+min(distances))%360
-    left,bottom,right,top = rotated(part,row.angle).bounds
+    left,bottom,right,top = rotated(part,row.angle,row.mirrored).bounds
     return centered(part,replace(row,angle=angle),row.x+(left+right)/2,row.y+(bottom+top)/2)

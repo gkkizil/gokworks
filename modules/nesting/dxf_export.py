@@ -84,7 +84,8 @@ def export_dxf(project, result, directory, *, separate=True, stop=None, labels=F
                 if advice_tabs:
                     placed_indices[placement_index] = len(shapes)
                     shapes.append(affinity.translate(placed(part, placement), offset, 0))
-                transform = Matrix44.chain(Matrix44.z_rotate(math.radians(placement.angle)),
+                transform = Matrix44.chain(Matrix44.scale(1, -1 if placement.mirrored else 1, 1),
+                                           Matrix44.z_rotate(math.radians(placement.angle)),
                                            Matrix44.translate(placement.x+offset, placement.y, 0))
                 if part.original_dxf:
                     source = ezdxf.read(StringIO(part.original_dxf))

@@ -35,6 +35,24 @@ def load_parts(window,qtbot,tmp_path):
     return page
 
 
+def test_part_editor_saves_placement_permissions(window,qtbot,tmp_path,monkeypatch):
+    page = load_parts(window,qtbot,tmp_path)
+    index = page.part_tree_model.mapFromSource(page.part_proxy.index(0,0))
+    page.part_table.selectionModel().select(index,QItemSelectionModel.Select|QItemSelectionModel.Rows)
+
+    def accept(dialog):
+        for key,value in dict(grain_angle='45',rotation_mode='180° adımlı',
+                              allow_mirror=True,priority='5').items():
+            dialog.form.set_value(key,value)
+        dialog.submit()
+        return dialog.result()
+
+    monkeypatch.setattr(Editor,'exec',accept)
+    page.edit_part()
+    [part] = page.project.parts
+    assert (part.grain_angle,part.rotation_mode,part.allow_mirror,part.priority)==(45,'180',True,5)
+
+
 def test_real_import_nest_invalidate_and_source_preserved(window,qtbot,tmp_path):
     page = load_parts(window,qtbot,tmp_path); data = (tmp_path/'real.dxf').read_bytes()
     page.form.set_value('quality','Hızlı')

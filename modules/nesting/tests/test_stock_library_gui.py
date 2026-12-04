@@ -11,7 +11,7 @@ from modules.nesting.materials import new_project
 def add_sheet(page,monkeypatch):
     def accept(dialog):
         for key,value in dict(name='Paslanmaz stok',width='1500',height='3000',thickness='4',
-                              stock='17',price_kg='145',price_sheet='12000',pricing='TL/levha').items():
+                              stock='17',price_kg='145',price_sheet='12000',pricing='TL/levha',grain_angle='90').items():
             dialog.form.set_value(key,value)
         material=next(label for label,key in dialog.form.material_ids.items() if key=='AISI 304')
         dialog.form.set_value('material',material)
@@ -25,6 +25,7 @@ def test_added_sheet_survives_new_project_with_all_properties(window,monkeypatch
     page=window.pages['nesting'];sheet=add_sheet(page,monkeypatch);expected=asdict(sheet)
     page.new_project()
     assert asdict(page.project.sheet(sheet.id))==expected
+    assert page.project.sheet(sheet.id).grain_angle==90
     assert not page.project.parts and not page.imports
     page.project.sheet(sheet.id).stock=0
     page.new_project()

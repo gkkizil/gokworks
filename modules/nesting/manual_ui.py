@@ -228,18 +228,22 @@ class ManualLayout:
         if row is None:
             return
         choices = self.choices(row)
+        part = self.page.project.part(row.part_id)
         current = next(label for label,key in choices.items() if key==(row.sheet_id,row.sheet_number))
         def build(form):
             form.combo('plate','Levha',list(choices),current)
             form.text('x','Parça orijini X (mm)',str(row.x))
             form.text('y','Parça orijini Y (mm)',str(row.y))
             form.text('angle','Dönüş (°)',str(row.angle))
+            if part.allow_mirror:
+                form.check('mirrored','Aynalı yerleşim',row.mirrored)
 
         def parse(form):
             sheet,number_on_sheet = choices[form.value('plate')]
             return replace(row,sheet_id=sheet,sheet_number=number_on_sheet,
                            x=number(form.value('x'),'X',minimum=-inf),y=number(form.value('y'),'Y',minimum=-inf),
-                           angle=number(form.value('angle'),'Dönüş',minimum=-inf)%360)
+                           angle=number(form.value('angle'),'Dönüş',minimum=-inf)%360,
+                           mirrored=form.value('mirrored') if part.allow_mirror else False)
 
         candidate = self._ask('Kopyanın konumu',build,parse)
         if candidate is not None:

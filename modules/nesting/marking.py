@@ -248,5 +248,7 @@ def placement_mark(project, part, placement, *, cache=None):
     mark = part_mark(project,part,placement.instance,cache=cache)
     if mark is None:
         return None
-    rotated = affinity.rotate(mark.strokes,placement.angle,origin=(0,0))
+    from .core.orientation import orient_geometry
+
+    rotated = orient_geometry(mark.strokes,placement.angle,placement.mirrored)
     return Mark(mark.text, affinity.translate(rotated,placement.x,placement.y))

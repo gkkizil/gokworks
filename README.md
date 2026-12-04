@@ -350,8 +350,9 @@ dosyalara dokunulmaz.
 5. Plakaları inceleyin; **Dışa aktar** menüsünden DXF, Excel veya PDF alın.
    Projeyi **DOSYA → Kaydet…** ile saklayın.
 
-Başlangıç planını Sparrow oluşturur, GOKWORKS konturlarla iyileştirir; uygun
-küçük parçalar deliklerin içine de yerleştirilir. Çerçeveli toplu çizimlerde
+Ana yerleşim aramasını Sparrow yürütür. GOKWORKS özgün konturlarla sonucu
+doğrular ve iyileştirir. Uygun küçük parçalar deliklerin içine de yerleştirilir.
+Çerçeveli toplu çizimlerde
 parçalar ve adetler çizimden okunur. Nesting çıktısı doğrudan makine programı
 değildir; CAM hazırlığında kontrol edin.
 
@@ -360,6 +361,10 @@ değildir; CAM hazırlığında kontrol edin.
   listesi boş projede bu ayarı kurar. Mevcut proje farklı ayar kullanıyorsa
   uygulama uyarı gösterir. Listede birden fazla ayar varsa gelen toplamlar
   sabit adet olarak alınır.
+- **Parça özellikleri** bölümünde dönüş biçimini, ayna iznini, yerleşim önceliğini
+  ve hadde eksenini belirleyebilirsiniz. Stok yetmediğinde yüksek öncelik önce
+  değerlendirilir. Hadde ekseni DXF'in X yönünden, sac ekseni levhanın en
+  yönünden ölçülür. Projedeki döndürme kapalıysa bütün parçalar 0° ile sınırlıdır.
 - **Kalınlığa göre kesim fiyatları…** her malzeme–kalınlık için TL/m, TL/delme,
   kesim hızı ve isteğe bağlı delme süresi (sn) tutar. Satırı olmayan parça tek
   fiyatı kullanır ve raporda belirtilir. Hız girilince plaka başına tahmini

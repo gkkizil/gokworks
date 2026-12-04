@@ -27,7 +27,8 @@ def cut_key(result):
         return result.production_id
     # Saved plans from before production IDs must also be repeatable. Exclude
     # accounting fields and keep one identity across a reprice or reopened file.
-    poses = sorted((p.sheet_id,p.sheet_number,p.part_id,p.instance,p.x,p.y,p.angle) for p in result.placements)
+    poses = sorted((p.sheet_id,p.sheet_number,p.part_id,p.instance,p.x,p.y,p.angle) + ((True,) if p.mirrored else ())
+                   for p in result.placements)
     return sha256(json.dumps((result.timestamp,poses),allow_nan=False).encode()).hexdigest()[:32]
 
 
