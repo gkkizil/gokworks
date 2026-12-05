@@ -121,7 +121,7 @@ menüden seçin ya da `Ctrl+K` ile adını yazın.
 | **Cıvata hesabı** | Cıvatalı bağlantının statik dayanımını ve emniyetini kontrol eder. | — |
 | **Hızlı tork hesabı** | Sıkma torkunu ve ön yükü hesaplar. | — |
 | **Kaynak dikişi hesabı** | Köşe kaynağını yönsel ve basitleştirilmiş yöntemle ön boyutlandırır. | — |
-| **Rulman ömrü** | Bilyalı ve makaralı rulmanlarda nominal ömrü ve güvenilirlik etkisini hesaplar. | — |
+| **Rulman ömrü** | Yedi rulman çeşidinde nominal ömrü ve güvenilirlik etkisini hesaplar; SKF kataloğundan uygun rulmanları önerir. | — |
 | **Ağırlık hesabı** | Kesit ve malzemeden toplam ağırlığı verir. | — |
 | **Nesting · Sac maliyeti** | DXF/DWG parçalarını levhalara yerleştirir; fire, maliyet, DXF, Excel ve PDF çıktısı verir. | — |
 | **Akıllı parça bölme** | Levhaya sığmayan flanş ve halkaları delikleri koruyarak segmentlere böler. | — |
@@ -587,8 +587,17 @@ olarak kaydedilir. Sonuçlar ön boyutlandırma içindir.
   ömrü saat ve yıl olarak okuyun. *Rulman ve yükler* çizimi yüklerin yönünü ve
   eşdeğer yükün C'ye oranını, *Güvenilirlik ve ömür* grafiği her güvenilirlik
   düzeyindeki ömrü gösterir. Alanların üzerine gelince değerin nereden
-  alınacağı yazar; *Nasıl kullanılır?*, *Değerler nereden alınır?* ve
-  *Formüller* bölümleri sayfada açılır.
+  alınacağı yazar; *Nasıl kullanılır?*, *Değerler nereden alınır?*,
+  *Formüller* ve *Rulman çeşitleri* bölümleri sayfada açılır.
+  **Rulman seçici:** Mil çapını, rulman çeşidini (ya da *Tümü*) ve istenen ömrü
+  girin. *Uygun rulmanlar* sekmesi aynı yük, devir ve güvenilirlikle SKF standart
+  serilerini (sabit bilyalı 60/62/63, eğik bilyalı 72/73 B, oynak bilyalı 12/22,
+  silindirik makaralı NU 2/NU 3, konik makaralı 302/303/322, oynak makaralı
+  222/223, eksenel bilyalı 511/512; delik 10-100 mm) karşılaştırır. Ömrü ve sınır
+  devri yeten rulmanlar en küçük dış çaptan başlayarak üstte, yetmeyenler
+  nedeniyle altta listelenir. Seçili rulman *hesaba aktar* ile türü, C değeri ve
+  bu yüklere göre X/Y katsayılarıyla hesaba yazılır. Statik güvenlik, yağlama ve
+  karşı rulmandan gelen eksenel kuvvet ayrıca denetlenmelidir.
 - **Ağırlık:** Malzeme, kesit, ölçü ve adedi girin.
 
 </details>

@@ -38,7 +38,7 @@ def draw_loads(scene, result, appearance):
         text(325, 150, 'Geçerli değerler girildiğinde rulman ve yükler burada görünür.', color=c['muted'])
         return
 
-    roller = result.kind != 'Bilyalı'
+    roller = rules.is_roller(result.kind)
     axis = 170
     # Shaft and centre line.
     scene.create_rectangle(52, axis-22, 306, axis+22, fill=c['input'], outline=c['border_strong'], width=1.2,

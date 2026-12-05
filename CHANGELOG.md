@@ -55,6 +55,11 @@ Kaynak: `7793f30` sonrası `main`.
 - Rulmanlarda ISO 281 temel nominal ömür, devirden saate dönüşüm ve a1 katsayısı.
   Sayfada yükleri gösteren şematik rulman kesiti, güvenilirliğe göre ömür
   grafiği, alan açıklamaları, formüller ve yıl karşılığı bulunur.
+- Rulman ömrü sayfasına **rulman seçici**: mil çapı, çeşit ve istenen ömre göre
+  SKF standart serilerinden (7 çeşit, 298 rulman, delik 10-100 mm) uygun
+  rulmanları önerir; seçileni C ve X/Y katsayılarıyla hesaba aktarır. Rulman türü
+  bilyalı/makaralı yerine sabit, eğik, oynak, eksenel bilyalı ile silindirik,
+  konik, oynak makaralı olarak seçilir.
 - Cıvata hesabında isteğe bağlı montaj ön yükü, oturma kaybı ve sıkma momenti.
 - Nesting çizim sekmesinde `?` komutu bütün komutları ve kısayolları listeler.
 - Nesting çizim sekmesine LibreCAD 2.2.1 davranışıyla **Kırp, İki öğeyi kırp, Uzat,
