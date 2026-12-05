@@ -1,6 +1,7 @@
 """Millimetre-only domain model, independent of Qt and SolidWorks."""
 
 from dataclasses import dataclass, field, asdict, replace
+from typing import TYPE_CHECKING
 import hashlib
 import json
 import math
@@ -12,6 +13,9 @@ from shapely.geometry import box, shape, mapping
 
 from shared.order_quantity import OrderQuantity
 from .core.orientation import ROTATIONS
+
+if TYPE_CHECKING:
+    from .production import CamRecord
 
 
 def uid():
@@ -255,6 +259,7 @@ class Result:
     stopped: bool = False
     timed_out: bool = False
     production_id: str | None = None
+    cam_record: 'CamRecord | None' = None
 
 
 @dataclass

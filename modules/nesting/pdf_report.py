@@ -1,5 +1,6 @@
 """Print-only document layout; application palettes never define PDF colors."""
 
+from collections import defaultdict
 from html import escape
 import re
 
@@ -34,6 +35,59 @@ def _metrics(rows):
     return '<table width="100%" cellspacing="0" cellpadding="5">'+''.join(cells)+'</table>'
 
 
+def plate_html(sheet, parts, cam, diagram_width):
+    """One printable production card, with a reserved area for vector contours."""
+    name = f"{sheet['name']} · {sheet['material']} · {sheet['width']:g} × {sheet['height']:g} × {sheet['thickness']:g} mm"
+    source = 'Doğrulanmış telafili takım yolu' if cam is not None else 'Nominal kontur hesabı'
+    if cam is None:
+        length = sum(part['perimeter'] for part in parts)
+        pierces = sum(part['piercings'] for part in parts)
+        cut_cost = sum(part['cut_cost'] for part in parts)
+        pierce_cost = sum(part['piercing_cost'] for part in parts)
+        duration = sheet['cut_minutes']
+        duration = f'{duration*60:.1f} sn' if duration is not None else '—'
+        length_note = f"{length/1000:.3f} m kesim · {pierces} delme · Tahmini süre {duration}"
+    else:
+        cut_cost, pierce_cost = cam['cut_cost'], cam['pierce_cost']
+        seconds = cam['total_seconds']
+        duration = f'{seconds:.1f} sn' if seconds is not None else '—'
+        length_note = (f"{cam['cut_mm']/1000:.3f} m kesim · {cam['rapid_mm']/1000:.3f} m boş hareket"
+                       f" · {cam['pierces']} delme · Tahmini süre {duration}")
+
+    groups = defaultdict(list)
+    for part in parts:
+        groups[part['id']].append(part)
+    stock_cost = sheet['material_cost']
+    text = ['''<html><head><style>
+        body { color:#17212b; font-family:Arial; font-size:10.5pt; }
+        h1 { font-size:21pt; margin:0 0 7px 0; color:#132b40; }
+        h2 { font-size:12pt; margin:11px 0 6px 0; color:#132b40; }
+        p { margin:5px 0; }
+        th { background-color:#183348; color:#ffffff; text-align:left; }
+        td { border:1px solid #d4dce4; vertical-align:top; }
+        .secondary { color:#405266; }
+        </style></head><body>''',
+        f"<h1>Levha {sheet['plate']:03d} · Üretim föyü</h1>",
+        f"<p class='secondary'>{_text(name)} · Stok no {sheet['number']}</p>",
+        f'<p><img src="plate-diagram" width="{diagram_width}" height="330"></p>',
+        _metrics([
+            ('Parça adedi', len(parts)), ('Alan verimi', f"%{sheet['efficiency']:.2f}"),
+            ('Brüt alan', f"{sheet['gross_area']/1e6:.4f} m²"), ('Net parça alanı', f"{sheet['net_area']/1e6:.4f} m²"),
+            ('Fire alanı', f"{sheet['waste_area']/1e6:.4f} m²"), ('Fire ağırlığı', f"{sheet['waste_weight']:.3f} kg"),
+            ('Levha malzemesi', f"{stock_cost:.2f} TL"), ('Kesim', f'{cut_cost:.2f} TL'),
+            ('Delme', f'{pierce_cost:.2f} TL'), ('Doğrudan levha maliyeti', f"{stock_cost+float(cut_cost+pierce_cost):.2f} TL"),
+        ]),
+        f"<p><b>{source}</b> · {length_note}</p>",
+        '<h2>Levha parça listesi</h2>',
+        _table(('Parça kodu','Adet','Net alan mm²','Net ağırlık kg'), (49,11,20,20),
+               ((rows[0]['code'], len(rows), f"{sum(p['area'] for p in rows):.1f}", f"{sum(p['weight'] for p in rows):.3f}")
+                for rows in groups.values())),
+        '<p class="secondary">Çizim nominal konturları gösterir. Fire alanı, net parça alanı dışında kalan '
+        'levha alanıdır. Doğrudan maliyet malzeme, kesim ve delmeyi kapsar.</p>',
+        '</body></html>']
+    return ''.join(text)
+
+
 def report_html(project, result, totals):
     """A concise production report; full provenance remains in JSON and Excel."""
     text = ['''<html><head><style>
@@ -62,6 +116,9 @@ def report_html(project, result, totals):
         ('Alan verimi %', f"{totals['efficiency']:.2f}"), ('Kontur / piercing adedi', totals['piercing_count']),
         ('Kesim uzunluğu m', _number(totals['cut_length_m']))]))
     text.append('<h2>Maliyet özeti</h2>')
+    if result.cam_record is not None:
+        text.append('<p>Bu teklif özeti nominal konturları esas alır. '
+                    'Telafili takım yoluna ait kesim ve delme tahmini levha föylerindedir.</p>')
     text.append(_metrics([(title, f'{totals[key]:.2f}') for title, key in [
         ('Malzeme maliyeti TL', 'material_cost'), ('Net malzeme karşılığı TL', 'net_material_value'),
         ('Fire malzeme karşılığı TL', 'waste_material_value'), ('Kesim TL', 'cut_cost'),

@@ -1,9 +1,10 @@
 """Atomic Excel/PDF exports with live accounting and every sheet's actual layout."""
 
+from collections import defaultdict
 from io import BytesIO
 
 from shared.files import atomic_write
-from modules.nesting.accounting import calculate, money
+from modules.nesting.accounting import calculate, estimate_toolpath, money
 from modules.nesting.dxf_import import check_cancel
 from modules.nesting.render import sheet_png, draw_sheet
 from shared.report_style import autofit, band, local_time, print_setup, style_header
@@ -137,13 +138,21 @@ def export_excel(project, result, path, *, overwrite=False, stop=None):
     return atomic_write(path, write, overwrite=overwrite, stop=stop)
 
 
-def export_pdf(project, result, path, *, overwrite=False, stop=None):
+def export_pdf(project, result, path, *, overwrite=False, stop=None, production_only=False, progress=None):
     totals = calculate(project, result, stop=stop)
+    from modules.nesting.production import verified_programs
+    cam = {(plate.stock_id,plate.stock_number):estimate_toolpath(
+               project, project.sheet(plate.stock_id), plate.toolpath, result.cam_record.settings.rapid_speed)
+           for plate in verified_programs(project,result,stop=stop,progress=progress)}
+    parts = defaultdict(list)
+    for part in totals['parts']:
+        parts[part['plate']].append(part)
+
     def write(temporary):
-        from PySide6.QtCore import QRectF, QMarginsF, QSizeF, Qt
+        from PySide6.QtCore import QRectF, QMarginsF, QSizeF, Qt, QUrl
         from PySide6.QtGui import (QAbstractTextDocumentLayout, QPdfWriter, QPainter, QPageSize,
-                                  QPageLayout, QTextDocument, QFont, QColor, QPalette)
-        from modules.nesting.pdf_report import report_html
+                                  QPageLayout, QTextDocument, QFont, QFontMetrics, QColor, QPalette, QImage)
+        from modules.nesting.pdf_report import plate_html, report_html
         writer = QPdfWriter(str(temporary)); writer.setResolution(96); writer.setPageSize(QPageSize(QPageSize.A4))
         writer.setPageMargins(QMarginsF(12,12,12,12), QPageLayout.Millimeter)
         writer.setTitle(project.name); writer.setCreator('GOKWORKS')
@@ -151,16 +160,41 @@ def export_pdf(project, result, path, *, overwrite=False, stop=None):
         # tables, rather than cutting a single long document at arbitrary rows.
         footer_height = 28
         page_height = writer.height()-footer_height
-        document = QTextDocument(); document.setDocumentMargin(0)
         body_font = QFont('Arial'); body_font.setPointSizeF(10.5)
-        document.setDefaultFont(body_font)
-        document.documentLayout().setPaintDevice(writer)
-        document.setPageSize(QSizeF(writer.width(), page_height))
-        document.setHtml(report_html(project, result, totals))
+        placeholder = QImage(1,1,QImage.Format_ARGB32)
+        placeholder.fill(Qt.transparent)
+        def text_document(html):
+            document = QTextDocument()
+            document.setDocumentMargin(0)
+            document.setDefaultFont(body_font)
+            document.documentLayout().setPaintDevice(writer)
+            document.setPageSize(QSizeF(writer.width(),page_height))
+            document.addResource(QTextDocument.ImageResource,QUrl('plate-diagram'),placeholder)
+            document.setHtml(html)
+            return document
+
+        documents = []
+        plate_numbers = {}
+        if not production_only:
+            documents.append((text_document(report_html(project,result,totals)),None,None))
+        for sheet in totals['sheets']:
+            check_cancel(stop)
+            key = sheet['id'],sheet['number']
+            plate_numbers[key] = sheet['plate']
+            document = text_document(plate_html(sheet,parts[sheet['plate']],cam.get(key),writer.width()-2))
+            block = document.begin()
+            while block.isValid():
+                if block.text() == '\ufffc':
+                    diagram = document.documentLayout().blockBoundingRect(block)
+                    documents.append((document,diagram,key))
+                    break
+                block = block.next()
+            else:
+                raise RuntimeError('Levha çizimi için PDF alanı oluşturulamadı.')
         context = QAbstractTextDocumentLayout.PaintContext()
         for role in (QPalette.Text, QPalette.WindowText, QPalette.ButtonText):
             context.palette.setColor(role, QColor('#17212b'))
-        pages = document.pageCount()+len(totals['sheets'])
+        pages = sum(doc.pageCount() for doc,_,_ in documents)
         painter = QPainter(writer)
         try:
             def white_page():
@@ -172,36 +206,34 @@ def export_pdf(project, result, path, *, overwrite=False, stop=None):
                 area = layout.paintRectPixels(writer.resolution())
                 painter.fillRect(QRectF(-area.x(), -area.y(), full.width(), full.height()), QColor('#ffffff'))
 
-            def footer(number):
+            def footer(number, key):
                 painter.setPen(QColor('#334155')); painter.setFont(QFont('Arial', 9))
+                page_number = f'Sayfa {number} / {pages}'
+                stamp = f'Levha {plate_numbers[key]:03d} · {project.name}' if key else f'Nesting · {project.name}'
+                metrics = QFontMetrics(painter.font(),writer)
+                stamp = metrics.elidedText(stamp,Qt.ElideRight,writer.width()-metrics.horizontalAdvance(page_number)-16)
                 painter.drawText(QRectF(0, writer.height()-22, writer.width(), 22),
-                                 Qt.AlignVCenter | Qt.AlignRight, f'Sayfa {number} / {pages}')
+                                 Qt.AlignVCenter | Qt.AlignRight, page_number)
                 painter.drawText(QRectF(0, writer.height()-22, writer.width(), 22),
-                                 Qt.AlignVCenter | Qt.AlignLeft, f'Nesting · {project.name}')
+                                 Qt.AlignVCenter | Qt.AlignLeft, stamp)
 
-            for index in range(document.pageCount()):
-                check_cancel(stop)
-                if index and not writer.newPage(): raise RuntimeError('PDF sayfası oluşturulamadı.')
-                white_page()
-                offset = index*page_height
-                painter.save(); painter.setClipRect(QRectF(0,0,writer.width(),page_height)); painter.translate(0,-offset)
-                context.clip = QRectF(0,offset,writer.width(),page_height)
-                document.documentLayout().draw(painter, context); painter.restore()
-                footer(index+1)
-            for index, s in enumerate(totals['sheets'], document.pageCount()+1):
-                check_cancel(stop)
-                if not writer.newPage(): raise RuntimeError('PDF yerleşim sayfası oluşturulamadı.')
-                white_page()
-                painter.setPen(QColor('#17212b')); painter.setFont(QFont('Arial', 12, QFont.Bold))
-                painter.drawText(QRectF(0,0,writer.width(),60), Qt.TextWordWrap,
-                                 f"{s['plate']}. plaka · {s['name']} · {s['material']} · {s['width']:g} × {s['height']:g} × {s['thickness']:g} mm")
-                painter.setFont(body_font)
-                painter.drawText(QRectF(0,65,writer.width(),85), Qt.TextWordWrap,
-                                 f"Brüt {s['gross_weight']:.2f} kg · Net {s['net_weight']:.2f} kg · Fire {s['waste_weight']:.2f} kg\n"
-                                 f"Verim %{s['efficiency']:.2f} · Malzeme {s['material_cost']:.2f} TL · {s['pricing']} {s['price']:g}\n"
-                                 'Nominal kesim konturları; kerf telafisi CAM/tezgâhta uygulanır.')
-                draw_sheet(painter, QRectF(0,150,writer.width(),writer.height()-190), project, result, (s['id'],s['number']))
-                footer(index)
+            number = 0
+            for document,diagram,key in documents:
+                for index in range(document.pageCount()):
+                    check_cancel(stop)
+                    if number and not writer.newPage(): raise RuntimeError('PDF sayfası oluşturulamadı.')
+                    number += 1
+                    white_page()
+                    offset = index*page_height
+                    painter.save()
+                    painter.setClipRect(QRectF(0,0,writer.width(),page_height))
+                    painter.translate(0,-offset)
+                    context.clip = QRectF(0,offset,writer.width(),page_height)
+                    document.documentLayout().draw(painter,context)
+                    if diagram is not None and context.clip.intersects(diagram):
+                        draw_sheet(painter,diagram,project,result,key)
+                    painter.restore()
+                    footer(number,key)
         finally: painter.end()
         writer = None  # Release the PDF device before inspecting its completed file.
         content = temporary.read_bytes()

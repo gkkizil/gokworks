@@ -5,13 +5,28 @@ import math
 import re
 
 from shapely import affinity
-from shapely.geometry import box
 from shapely.strtree import STRtree
 
 from modules.nesting.rotations import angle_allowed
 from modules.nesting.core.orientation import orient_geometry
 
 EPS = 1e-6
+
+
+def edge_clearance(options, part, sheet):
+    return options.margin+part.geometry_error+options.kerf/2+sheet.geometry_error
+
+
+def inside_stock(geometry, sheet, margin, outline=None, boundary=None):
+    if outline is not None:
+        return outline.covers(geometry) and geometry.distance(boundary)+EPS>=margin
+    left, bottom, right, top = geometry.bounds
+    return (left>=margin-EPS and bottom>=margin-EPS
+            and right<=sheet.width-margin+EPS and top<=sheet.height-margin+EPS)
+
+
+def parts_conflict(geometry, other, required):
+    return geometry.distance(other)+EPS<required or geometry.intersection(other).area>EPS
 
 
 def validate_result(project, result, *, complete=True, stop=None):
@@ -59,16 +74,10 @@ def validate_result(project, result, *, complete=True, stop=None):
                 contours[part.id] = part.polygon
             orientations[key] = orient_geometry(contours[part.id], p.angle, p.mirrored)
         geometry = affinity.translate(orientations[key],p.x,p.y)
-        margin = project.options.margin+part.geometry_error+project.options.kerf/2+sheet.geometry_error
-        if sheet.id in remnants:
-            if not remnants[sheet.id].covers(geometry) or geometry.distance(stock_edges[sheet.id])+EPS<margin:
-                raise ValueError(part.code + ': artık sac sınırı veya boşluğu için kenar payı aşıldı.')
-        else:
-            left, bottom = margin-EPS, margin-EPS
-            right, top = sheet.width-margin+EPS, sheet.height-margin+EPS
-            # GEOS normalizes reversed endpoints, which would invent a pocket.
-            if right<left or top<bottom or not box(left,bottom,right,top).covers(geometry):
-                raise ValueError(part.code + ': sac kenar payı aşıldı.')
+        margin = edge_clearance(project.options,part,sheet)
+        if not inside_stock(geometry,sheet,margin,remnants.get(sheet.id),stock_edges.get(sheet.id)):
+            detail = 'artık sac sınırı veya boşluğu için ' if sheet.id in remnants else 'sac '
+            raise ValueError(part.code + ': ' + detail + 'kenar payı aşıldı.')
         collision = geometry
         groups[(sheet.id, p.sheet_number)].append((collision, part))
     for rows in groups.values():
@@ -81,7 +90,7 @@ def validate_result(project, result, *, complete=True, stop=None):
                 if j <= i: continue
                 other,other_part = rows[j]
                 required = max(project.options.gap,project.options.kerf)+part.geometry_error+other_part.geometry_error
-                if collision.intersection(other).area > EPS or collision.distance(other)+EPS < required:
+                if parts_conflict(collision,other,required):
                     raise ValueError(part.code + ': parça çakışması veya yetersiz kesim aralığı.')
     for sheet_id, used in stocks.items():
         if len(used) > sheets[sheet_id].stock:

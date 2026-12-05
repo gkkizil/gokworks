@@ -8,9 +8,11 @@ from math import cos, pi
 
 from shapely import union_all
 
+from .core.toolpath_geometry import CHORD_ERROR
 from .dxf_import import check_cancel
 from .geometry import placed, polygons
 from .models import Sheet, number
+from .production import verified_programs
 from .validation import validate_result
 
 
@@ -20,6 +22,8 @@ class CutStock:
     digest: str
     consumed: tuple[tuple[str, int], ...]
     remnants: tuple[Sheet, ...]
+    cam_signature: str | None = None
+    tab_count: int = 0
 
 
 def cut_key(result):
@@ -32,7 +36,7 @@ def cut_key(result):
     return sha256(json.dumps((result.timestamp,poses),allow_nan=False).encode()).hexdigest()[:32]
 
 
-def recover_stock(project, result, *, minimum_area, minimum_width, extra_clearance=0., stop=None):
+def recover_stock(project, result, *, minimum_area, minimum_width, extra_clearance=0., stop=None, progress=None):
     """Return reusable connected material components and occupied sheet counts."""
     validate_result(project,result,stop=stop)
     minimum_area = number(minimum_area,'Asgari artık alanı')
@@ -53,6 +57,16 @@ def recover_stock(project, result, *, minimum_area, minimum_width, extra_clearan
             cut = cut.buffer(allowance/cos(pi/64),quad_segs=16)
         used[row.sheet_id,row.sheet_number].append(cut)
 
+    programs = verified_programs(project,result,stop=stop,progress=progress)
+    for plate in programs:
+        removed = used[plate.stock_id,plate.stock_number]
+        for cut in plate.toolpath.passes:
+            for _,curve in cut.strokes:
+                check_cancel(stop)
+                # Cover the analytic arc and the chordal round caps on its swept kerf.
+                allowance = plate.kerf/2+extra_clearance+(CHORD_ERROR if curve.arc else 0.)
+                removed.append(curve.line.buffer(allowance/cos(pi/64),quad_segs=16))
+
     stock = []
     counts = Counter()
     sheets = {sheet.id:sheet for sheet in project.sheets}
@@ -71,4 +85,6 @@ def recover_stock(project, result, *, minimum_area, minimum_width, extra_clearan
             sheet = replace(source,id=identity,name=title,stock=1,
                             price_sheet=source.price_sheet*outline.area/source.area)
             stock.append(sheet.with_outline(outline,geometry_error=source.geometry_error))
-    return CutStock(key,result.digest,tuple(sorted(counts.items())),tuple(stock))
+    record = result.cam_record
+    return CutStock(key,result.digest,tuple(sorted(counts.items())),tuple(stock),
+                    record.signature if record else None,sum(p.toolpath.tab_count for p in programs))
