@@ -310,6 +310,7 @@ class NestingPage(BasePage):
         self.cam_button = export_menu.addAction('Kerf telafili takım yolu DXF’i…', self.export_toolpath)
         self.excel_button = export_menu.addAction('Excel raporu…',lambda:self.export_report('excel'))
         self.pdf_button = export_menu.addAction('PDF raporu…',lambda:self.export_report('pdf'))
+        self.plate_pdf_button = export_menu.addAction('Levha üretim föyleri PDF…',lambda:self.export_report('plate_pdf'))
         labels_menu = export_menu.addMenu('Parça etiketleri PDF')
         labels_menu.addAction('A4 etiketler…', lambda: self.export_labels())
         labels_menu.addAction('A4 etiketler ve QR kodu…', lambda: self.export_labels(qr=True))
@@ -320,7 +321,7 @@ class NestingPage(BasePage):
         strip.addWidget(self.result_actions); layout.addWidget(self.results_strip)
         self.build_result_tables(layout)
         self.result_controls = [self.verify_button,self.detail_button,self.cut_stock_action,self.dxf_button,self.cam_button,
-                                self.excel_button,self.pdf_button]
+                                self.excel_button,self.pdf_button,self.plate_pdf_button]
         self.controls.extend(self.result_controls)
         self.bind_commands()
         self.module_status = QStatusBar(); self.module_status.setSizeGripEnabled(False)
@@ -717,7 +718,8 @@ class NestingPage(BasePage):
         ready = not self.busy and self.result is not None
         complete = ready and not self.result.unplaced
         for control in (self.detail_button,self.details_button,self.results_toggle): control.setEnabled(ready)
-        for control in (self.verify_button,self.export_button,self.dxf_button,self.cam_button,self.excel_button,self.pdf_button):
+        for control in (self.verify_button,self.export_button,self.dxf_button,self.cam_button,self.excel_button,
+                        self.pdf_button,self.plate_pdf_button):
             control.setEnabled(complete)
         recorded = False
         if complete:
@@ -1831,12 +1833,17 @@ class NestingPage(BasePage):
     def export_report(self,kind):
         if not self.can_export(): return
         suffix = '.xlsx' if kind == 'excel' else '.pdf'
-        path,_ = QFileDialog.getSaveFileName(self,'Nesting raporu','Nesting'+suffix,'Rapor (*'+suffix+')')
+        name = 'Levha Üretim Föyleri' if kind == 'plate_pdf' else 'Nesting'
+        path,_ = QFileDialog.getSaveFileName(self,'Nesting raporu',name+suffix,'Rapor (*'+suffix+')')
         if not path: return
         project,result = deepcopy(self.project),deepcopy(self.result)
         def operation(sink,stop):
             from modules.nesting.report import export_excel,export_pdf
-            (export_excel if kind == 'excel' else export_pdf)(project,result,path,overwrite=True,stop=stop)
+            if kind == 'excel':
+                export_excel(project,result,path,overwrite=True,stop=stop)
+            else:
+                export_pdf(project,result,path,overwrite=True,stop=stop,production_only=kind=='plate_pdf',
+                           progress=lambda done,total,info:sink.put(('nest_progress',(done,total,info))))
             sink.put(('nest_message','Rapor kaydedildi: '+str(path)))
         self.jobs.start(self,operation)
 
@@ -1929,8 +1936,9 @@ class NestingPage(BasePage):
 
         def operation(sink,stop):
             from ..cam_export import export_cam
-            paths = export_cam(project,result,target,settings,stop=stop,
-                               progress=lambda done,total,info:sink.put(('nest_progress',(done,total,info))))
+            paths,record = export_cam(project,result,target,settings,stop=stop,with_record=True,
+                                      progress=lambda done,total,info:sink.put(('nest_progress',(done,total,info))))
+            sink.put(('nest_cam_record',(result,record)))
             sink.put(('nest_message',f'{len(paths)} levhanın telafili DXF’i ve kesim hesabı kaydedildi: {target}'))
 
         self.jobs.start(self,operation)
@@ -1964,7 +1972,8 @@ class NestingPage(BasePage):
         project,result = deepcopy(self.project),deepcopy(self.result)
         def operation(sink,stop):
             from ..dxf_import import check_cancel
-            plan = recover_stock(project,result,stop=stop,**settings)
+            plan = recover_stock(project,result,stop=stop,**settings,
+                                 progress=lambda done,total,info:sink.put(('nest_progress',(done,total,info))))
             check_cancel(stop)
             sink.put(('nest_cut_stock',(plan,stop)))
         self.jobs.start(self,operation)
@@ -1979,8 +1988,10 @@ class NestingPage(BasePage):
     def review_cut_stock(self,plan):
         from ..remnants import cut_key
         from ..remnant_dialog import RemnantDialog
+        record = self.result.cam_record if self.result is not None else None
         if (self.result is None or self.busy or self.jobs.busy
-                or plan.key!=cut_key(self.result) or plan.digest!=self.project.fingerprint()):
+                or plan.key!=cut_key(self.result) or plan.digest!=self.project.fingerprint()
+                or plan.cam_signature!=(record.signature if record else None)):
             return self.set_status('Yerleşim değişti. Kesim kaydını yeniden hazırlayın.',True)
         dialog = RemnantDialog(self,self.project,plan,self.context.appearance)
         try:
@@ -2064,6 +2075,10 @@ class NestingPage(BasePage):
                 self.progress_timer.stop(); self.pending_progress = None; self.show_result(*value)
             elif kind == 'nest_cut_stock':
                 self.pending_cut = value
+            elif kind == 'nest_cam_record':
+                exported,record = value
+                if self.result == exported:
+                    self.result = replace(self.result,cam_record=record)
             elif kind == 'nest_stock_outline':
                 self.set_status(f'{value.name} · {fmt(value.area/1_000_000,4)} m² artık sac eklendi.')
                 self.commit_sheet(value)

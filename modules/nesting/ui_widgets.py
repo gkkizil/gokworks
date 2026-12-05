@@ -10,6 +10,7 @@ from gui_qt.components import ValueForm, label, scroll
 from gui_qt.models import TableModel
 from gui_qt.theme import COLORS
 from modules.nesting.geometry import placed
+from modules.nesting.manual_layout import DragProbe
 from modules.nesting.marking import part_mark, placement_mark
 from modules.nesting.render import painter_path, marking_path
 from gui_qt.theme import CATEGORY_COLORS
@@ -96,6 +97,7 @@ class NestingCanvas(QGraphicsView):
     partActivated = Signal(str)
     copySelected = Signal(object)
     copyMoved = Signal(object,float,float)
+    copyBlocked = Signal(str)
     copyLocation = Signal(float,float)
     copyCommand = Signal(str)
 
@@ -119,6 +121,7 @@ class NestingCanvas(QGraphicsView):
         self.part_items = {}; self.part_styles = {}; self.selected_part_ids = set()
         self.copy_items = {}; self.manual = False; self.placing = False; self.selected_copy = None
         self._copy_press = None; self._copy_ghost = None
+        self._drag_probe = None
         self.content_rect = None; self.content_margin = 8
         self._click_position = None; self._click_part_id = ''; self._dragged = False
         self.setAccessibleName('Sac üzerinde parça yerleşimi')
@@ -126,6 +129,10 @@ class NestingCanvas(QGraphicsView):
         self.empty_label = label('DXF dosyalarını ekleyin, ardından Yerleştir düğmesine basın.', 'muted')
         self.empty_label.setParent(self.viewport()); self.empty_label.setAlignment(Qt.AlignCenter)
         self.empty_label.setAttribute(Qt.WA_TransparentForMouseEvents)
+        self.drag_note = label('')
+        self.drag_note.setParent(self.viewport())
+        self.drag_note.setAttribute(Qt.WA_TransparentForMouseEvents)
+        self.drag_note.hide()
         self.empty()
 
     def _clear_scene(self):
@@ -133,7 +140,8 @@ class NestingCanvas(QGraphicsView):
         self.part_labels = []
         self.label_geometry = []
         self.part_items = {}; self.part_styles = {}
-        self.copy_items = {}; self._copy_press = None; self._copy_ghost = None
+        self._cancel_copy_drag()
+        self.copy_items = {}
         self.content_rect = None; self.content_margin = 8
         self.scene().clear()
 
@@ -401,21 +409,46 @@ class NestingCanvas(QGraphicsView):
 
     def _cancel_copy_drag(self):
         self._copy_press = None
+        self._drag_probe = None
+        self.drag_note.hide()
         if self._copy_ghost is not None:
             self.scene().removeItem(self._copy_ghost)
             self._copy_ghost = None
+
+    def _drag_position(self, key, start, point, modifiers):
+        if self._drag_probe is None:
+            self._drag_probe = DragProbe(self.project,self.result,self.key,key)
+        delta = self.mapToScene(point)-self.mapToScene(start)
+        # Fixed on-screen reach with a limit at distant zooms.
+        limit = 0. if modifiers & Qt.AltModifier else min(15.,8/abs(self.transform().m11()))
+        return self._drag_probe.preview(delta.x(),-delta.y(),limit)
+
+    def _draw_drag(self, key, dx, dy, error, hint):
+        colors = self._colors()
+        color = QColor(colors['danger' if error else 'accent'])
+        pen = QPen(color,2,Qt.DashLine); pen.setCosmetic(True)
+        fill = QColor(color); fill.setAlpha(100)
+        if self._copy_ghost is None:
+            self._copy_ghost = self.scene().addPath(self.copy_items[key].path())
+            self._copy_ghost.setZValue(3)
+        self._copy_ghost.setPen(pen)
+        self._copy_ghost.setBrush(QBrush(fill))
+        self._copy_ghost.setPos(dx,-dy)
+        message = error or hint
+        if message:
+            self.drag_note.setText(message)
+            self.drag_note.setStyleSheet(f'color: {colors["text"]}; background: {colors["panel"]};'
+                                         f'border: 1px solid {color.name()}; padding: 4px 8px;')
+            self.drag_note.adjustSize()
+            self.drag_note.move(8,max(0,self.viewport().height()-self.drag_note.height()-8))
+        self.drag_note.setVisible(bool(message))
 
     def mouseMoveEvent(self, event):
         if self._copy_press is not None:
             key,start = self._copy_press
             point = event.position().toPoint()
             if (point-start).manhattanLength()>=QApplication.startDragDistance() or self._copy_ghost is not None:
-                if self._copy_ghost is None:
-                    color = QColor(self._colors()['accent']); color.setAlpha(100)
-                    pen = QPen(QColor(self._colors()['accent']),2,Qt.DashLine); pen.setCosmetic(True)
-                    self._copy_ghost = self.scene().addPath(self.copy_items[key].path(),pen,QBrush(color))
-                    self._copy_ghost.setZValue(3)
-                self._copy_ghost.setPos(self.mapToScene(point)-self.mapToScene(start))
+                self._draw_drag(key,*self._drag_position(key,start,point,event.modifiers()))
             event.accept()
             return
         if self._click_position is not None:
@@ -428,10 +461,15 @@ class NestingCanvas(QGraphicsView):
             key,start = self._copy_press
             point = event.position().toPoint()
             moved = (point-start).manhattanLength()>=QApplication.startDragDistance()
-            delta = self.mapToScene(point)-self.mapToScene(start)
-            self._cancel_copy_drag()
             if moved:
-                self.copyMoved.emit(key,delta.x(),-delta.y())
+                dx,dy,error,_ = self._drag_position(key,start,point,event.modifiers())
+                self._cancel_copy_drag()
+                if error:
+                    self.copyBlocked.emit(error)
+                else:
+                    self.copyMoved.emit(key,dx,dy)
+            else:
+                self._cancel_copy_drag()
             event.accept()
             return
         activated = None

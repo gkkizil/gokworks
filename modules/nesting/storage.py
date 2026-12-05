@@ -11,11 +11,13 @@ from modules.nesting.validation import validate_result
 from shared.order_quantity import OrderQuantity
 
 # Version 2 adds sets/spares, 3 adds explicit production totals from mixed lists,
-# 4 adds piercing durations, 5 adds physical placement rules.
-VERSIONS = (1, 2, 3, 4, 5)
+# 4 adds piercing durations, 5 adds physical placement rules, 6 adds CAM records.
+VERSIONS = (1, 2, 3, 4, 5, 6)
 
 
-def _project_version(project, imports):
+def _project_version(project, imports, result=None):
+    if result is not None and result.cam_record is not None:
+        return 6
     if (any(p.priority or p.rotation_mode != 'project' or p.allow_mirror or p.grain_angle is not None
             for p in project.parts) or any(s.grain_angle is not None for s in project.sheets)):
         return 5
@@ -35,11 +37,13 @@ def save_project(project, path, result=None, *, overwrite=False, stop=None, impo
     if result_data is not None and result.production_id is None:
         result_data.pop('production_id')
     if result_data is not None:
+        if result.cam_record is None:
+            result_data.pop('cam_record')
         for pose in result_data['placements']:
             if not pose['mirrored']:
                 pose.pop('mirrored')
     imports = validate_imports(imports) if imports is not None else None
-    payload = dict(format='GOKWORKS-NESTING', version=_project_version(project, imports or ()), unit='mm',
+    payload = dict(format='GOKWORKS-NESTING', version=_project_version(project, imports or (), result), unit='mm',
                    project=project.to_data(),
                    result=result_data,
                    accounting=calculate(project, result, complete=False, stop=stop) if result else None)
@@ -130,14 +134,21 @@ def load_project(path, *, with_imports=False):
                           [Sheet(**s) for s in raw['sheets']], Options(**options), operations(raw['operations']),
                           OrderQuantity.from_data(raw.get('order')))
         imports = validate_imports(data.get('import_sources',[]))
-        if data['version'] < _project_version(project, imports):
-            raise ValueError('Nesting proje sürümü kaydedilen proje ayarlarını desteklemiyor.')
         project.validate(require_work=False)
         result = None
         if data.get('result'):
             r = dict(data['result']); r['placements'] = [Placement(**p) for p in r['placements']]
+            if r.get('cam_record') is not None:
+                from .core.toolpath import CutSettings
+                from .production import CamRecord
+
+                record = dict(r['cam_record'])
+                record['settings'] = CutSettings(**record['settings'])
+                r['cam_record'] = CamRecord(**record)
             result = Result(**r)
             validate_result(project, result, complete=False)
+        if data['version'] < _project_version(project, imports, result):
+            raise ValueError('Nesting proje sürümü kaydedilen proje ayarlarını desteklemiyor.')
         if with_imports: return project, result, imports
         return project, result
     except (KeyError, TypeError, StopIteration, AttributeError) as error:

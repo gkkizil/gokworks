@@ -17,6 +17,9 @@ class RemnantDialog(QDialog):
         used = ' · '.join(f'{project.sheet(sheet_id).name} × {quantity}'
                           for sheet_id,quantity in plan.consumed)
         layout.addWidget(label(f'Stoktan düşülecek levhalar: {used}'))
+        basis = ('Artık hesabı · Doğrulanmış telafili takım yolu, giriş ve çıkışlar dahil'
+                 if plan.cam_signature else 'Artık hesabı · Nominal konturlar ve kesim rezervi')
+        layout.addWidget(label(basis, 'muted'))
         self.list = QListWidget()
         self.list.setAccessibleName('Stoğa eklenecek artık saclar')
         if plan.remnants:
@@ -41,7 +44,9 @@ class RemnantDialog(QDialog):
         else:
             self.list.hide()
             layout.addWidget(label('Belirlenen ölçülerde kullanılabilir artık sac bulunamadı.'))
-        confirmed = QCheckBox('Kesim tamamlandı ve seçili artık sacları fiziksel olarak kontrol ettim.')
+        confirmation = ('Mikro bağlantıları ayırdım ve seçili artık sacların ölçülerini kontrol ettim.'
+                        if plan.tab_count else 'Kesim tamamlandı ve seçili artık sacları fiziksel olarak kontrol ettim.')
+        confirmed = QCheckBox(confirmation)
         layout.addWidget(confirmed)
         actions = QDialogButtonBox(QDialogButtonBox.Ok|QDialogButtonBox.Cancel)
         apply = actions.button(QDialogButtonBox.Ok)

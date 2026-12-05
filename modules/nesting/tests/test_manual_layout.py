@@ -12,7 +12,7 @@ from shapely.geometry import box
 from .test_nesting_gui import window  # noqa: F401
 from modules.nesting.dxf_export import export_dxf
 from modules.nesting.geometry import placed
-from modules.nesting.manual_layout import layout, new_copy, plate_choices, rotated_copy
+from modules.nesting.manual_layout import DragProbe, layout, new_copy, plate_choices, rotated_copy
 from modules.nesting.materials import new_project
 from modules.nesting.models import Part, Placement, Sheet
 from modules.nesting.sketch import Circle, Line, arc_through, drawn_part, fillet, rectangle
@@ -44,6 +44,34 @@ def test_manual_part_numbers_stock_and_rotations_share_native_contract():
     part.grain_locked = True
     with pytest.raises(ValueError,match='hadde'):
         validate_result(project,layout(project,[first,rotated]))
+
+
+def test_drag_snap_uses_cutting_gap_and_preserves_remnant_holes():
+    project,part = manual_project()
+    project.options.margin = 4
+    project.options.gap = 1
+    project.options.kerf = 2
+    part.curve_tolerance = .1
+    first = Placement(part.id,1,'sheet',1,20,20,0)
+    second = Placement(part.id,2,'sheet',1,100,20,0)
+    result = layout(project,[first,second])
+    probe = DragProbe(project,result,('sheet',1),(part.id,1))
+    dx,dy,error,hint = probe.preview(36.5,0,3)
+    assert (dx,dy) == pytest.approx((37.8,0))
+    assert not error and 'Parça aralığı' in hint
+    assert probe.preview(36.5,0,0) == (36.5,0,'','')
+    assert 'çakışma' in probe.preview(80,0,3)[2]
+    dx,dy,error,hint = probe.preview(-16,0,3)
+    assert (dx,dy) == pytest.approx((-14.9,0))
+    assert not error and 'Sac kenarı' in hint
+
+    outline = box(0,0,240,180).difference(box(78,65,112,125))
+    project.sheets[0] = project.sheets[0].with_outline(outline,geometry_error=.2)
+    probe = DragProbe(project,layout(project,[first,second]),('sheet',1),(part.id,1))
+    assert 'kenar payı' in probe.preview(40,60,3)[2]
+    dx,dy,error,hint = probe.preview(11,65,3)
+    assert (dx,dy) == pytest.approx((12.7,65))
+    assert not error and 'Artık sac kenarı' in hint
 
 
 def test_drawn_lines_tangent_fillet_and_circle_survive_project_and_analytic_dxf(tmp_path):
@@ -92,6 +120,9 @@ def test_manual_button_canvas_drag_collision_and_cross_plate_edit(window,qtbot,t
     before = page.result
     qtbot.mousePress(page.canvas.viewport(),Qt.LeftButton,pos=point(50,60))
     qtbot.mouseMove(page.canvas.viewport(),pos=point(140,60))
+    qtbot.waitUntil(page.canvas.drag_note.isVisible)
+    assert 'çakışma' in page.canvas.drag_note.text()
+    assert page.result is before
     qtbot.mouseRelease(page.canvas.viewport(),Qt.LeftButton,pos=point(140,60))
     assert page.result is before and 'çakışma' in page.status_text
     qtbot.mousePress(page.canvas.viewport(),Qt.LeftButton,pos=point(50,60))

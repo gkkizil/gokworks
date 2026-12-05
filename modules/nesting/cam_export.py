@@ -1,7 +1,7 @@
 """Export a separate DXF and ordered cutting/estimation tables from one CAM plan."""
 
 from io import StringIO
-from math import dist, isfinite, pi, tan
+from math import isfinite, pi, tan
 import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -9,11 +9,13 @@ from tempfile import TemporaryDirectory
 import ezdxf
 
 from .accounting import estimate_toolpath
+from .core.postprocessor import PlateProgram
 from .core.toolpath import plan_cutting
 from .core.toolpath_geometry import EPS
 from .dxf_export import _write_csv
 from .dxf_import import check_cancel
 from .geometry import rings
+from .production import CamRecord, program_signature
 from .sparrow_files import filesystem_call
 
 
@@ -58,7 +60,7 @@ def _entity(model, curve, layer, *, directed=False):
     return model.add_lwpolyline(coords[:-1] if closed else coords,close=closed,dxfattribs=attrs)
 
 
-def _add_sheet(project, result, sheet, plan, plate, stop):
+def _add_sheet(project, result, sheet, plate, stop):
     doc = ezdxf.new('R2018'); doc.units = ezdxf.units.MM
     doc.appids.new('GOKWORKS_CAM')
     for name,color in LAYERS.items():
@@ -67,59 +69,64 @@ def _add_sheet(project, result, sheet, plan, plate, stop):
     for _,coords in rings(sheet.polygon):
         model.add_lwpolyline(coords[:-1],close=True,dxfattribs={'layer':'SHEET_BOUNDARY'})
     rows = []
-    previous = (0.,0.)
-    for index,cut in enumerate(plan.passes,1):
+    names_by_pass = {}
+    for move in plate.motions():
         check_cancel(stop)
-        parts = []
-        for owner in cut.owners:
-            placement = result.placements[owner]
-            parts.append(f'{project.part(placement.part_id).code} #{placement.instance}')
-        names = ' / '.join(parts)
-        rapid = dist(previous,cut.start)
-        if rapid>EPS:
-            entity = model.add_line(previous,cut.start,dxfattribs={'layer':'RAPID'})
-            entity.set_xdata('GOKWORKS_CAM',[(1071,index),(1071,0)])
-            rows.append((plate,index,0,MOTION_NAMES['rapid'],False,False,names,*previous,*cut.start,rapid,'RAPID'))
-        for step,(kind,curve) in enumerate(cut.strokes,1):
-            tag = cut.kind if kind=='cut' else kind
-            layer = tag.upper() if kind!='cut' else 'CUT_'+tag.upper()
-            entity = _entity(model,curve,layer,directed=len(cut.strokes)>1)
-            entity.set_xdata('GOKWORKS_CAM',[(1071,index),(1071,step)])
-            rows.append((plate,index,step,MOTION_NAMES[tag],True,step==1,names,*curve.start,*curve.end,curve.length,layer))
-        previous = cut.end
+        if move.pass_number not in names_by_pass:
+            copies = [result.placements[owner] for owner in move.owners]
+            names_by_pass[move.pass_number] = ' / '.join(f'{project.part(p.part_id).code} #{p.instance}' for p in copies)
+        layer = move.kind.upper()
+        if move.kind in ('inner', 'outer', 'shared'):
+            layer = 'CUT_'+layer
+        curve = move.curve
+        directed = len(plate.toolpath.passes[move.pass_number-1].strokes)>1
+        entity = _entity(model,curve,layer,directed=directed)
+        entity.set_xdata('GOKWORKS_CAM',[(1071,move.pass_number),(1071,move.step)])
+        rows.append((plate.number,move.pass_number,move.step,MOTION_NAMES[move.kind],move.cutting,move.pierce,
+                     names_by_pass[move.pass_number],*curve.start,*curve.end,curve.length,layer))
     return doc,rows
 
 
-def export_cam(project, result, directory, settings, *, stop=None, progress=None):
+def plate_programs(project, result, settings, *, stop=None, progress=None):
+    count = len({(p.sheet_id,p.sheet_number) for p in result.placements})
+    if progress:
+        progress(0,count,'Takım yolu için konturlar doğrulanıyor…')
+    circles = _source_circles(project,stop)
+    for index,(key,plan) in enumerate(plan_cutting(project,result,settings,circles=circles,stop=stop),1):
+        sheet = project.sheet(key[0])
+        yield PlateProgram(index,*key,sheet.material,sheet.thickness,project.options.kerf,plan)
+        if progress:
+            progress(index,count,f'{index}/{count} levhanın takım yolu doğrulandı')
+
+
+def export_cam(project, result, directory, settings, *, stop=None, progress=None, with_record=False):
     directory = Path(directory)
     if directory.exists():
         raise FileExistsError('Takım yolu için henüz bulunmayan bir çıktı klasörü seçin.')
     directory.parent.mkdir(parents=True,exist_ok=True)
-    circles = _source_circles(project,stop)
-    count = len({(p.sheet_id,p.sheet_number) for p in result.placements})
-    moves, estimates, filenames = [], [], []
+    moves, estimates, filenames, programs = [], [], [], []
     with TemporaryDirectory(prefix='.gokworks-cam-',dir=directory.parent) as temp:
         stage = Path(temp)
-        if progress:
-            progress(0,count,'Takım yolu için konturlar doğrulanıyor…')
-        for index,(key,plan) in enumerate(plan_cutting(project,result,settings,circles=circles,stop=stop),1):
+        for plate in plate_programs(project,result,settings,stop=stop,progress=progress):
             check_cancel(stop)
-            sheet = project.sheet(key[0])
-            doc,rows = _add_sheet(project,result,sheet,plan,index,stop)
-            name = f'Takim-Yolu-{index:03d}.dxf'
+            sheet = project.sheet(plate.stock_id)
+            plan = plate.toolpath
+            doc,rows = _add_sheet(project,result,sheet,plate,stop)
+            name = f'Takim-Yolu-{plate.number:03d}.dxf'
             doc.saveas(stage/name)
             if ezdxf.readfile(stage/name).audit().has_errors:
                 raise ValueError('Dışa aktarılan takım yolu DXF doğrulamasını geçemedi.')
             filenames.append(name)
             moves.extend(rows)
             stats = estimate_toolpath(project,sheet,plan,settings.rapid_speed)
-            estimates.append((index,sheet.name,key[1],project.material(sheet.material).name,sheet.thickness,
+            estimates.append((plate.number,sheet.name,plate.stock_number,project.material(sheet.material).name,sheet.thickness,
                               plan.tab_count,plan.shared_mm,stats['cut_mm'],stats['rapid_mm'],stats['pierces'],
                               stats['cut_speed'],stats['rapid_speed'],stats['dwell'],stats['cut_seconds'],
                               stats['rapid_seconds'],stats['pierce_seconds'],stats['total_seconds'],
                               stats['cut_cost'],stats['pierce_cost'],stats['cut_cost']+stats['pierce_cost']))
-            if progress:
-                progress(index,count,f'{index}/{count} levhanın takım yolu doğrulandı')
+            if with_record:
+                programs.append(plate)
+        record = CamRecord(settings,program_signature(programs,settings,stop)) if with_record else None
         _write_csv(stage/'KESIM-YOLU.csv',('Levha','Geçiş','Adım','Hareket','Kesim açık','Delme','Parçalar',
                                          'Başlangıç X mm','Başlangıç Y mm','Bitiş X mm','Bitiş Y mm','Uzunluk mm','DXF katmanı'),moves)
         _write_csv(stage/'KESIM-HESABI.csv',('Levha','Sac adı','Fiziksel stok no','Malzeme','Kalınlık mm','Mikro bağlantı',
@@ -146,4 +153,5 @@ def export_cam(project, result, directory, settings, *, stop=None, progress=None
             os.rename(stage,directory)
 
         filesystem_call(publish)
-    return [directory/name for name in filenames]
+    paths = [directory/name for name in filenames]
+    return (paths,record) if with_record else paths
