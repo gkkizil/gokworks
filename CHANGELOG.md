@@ -11,6 +11,16 @@ sahte COM nesneleriyle test edildi; deneme listesi
 
 Kaynak: `7793f30` sonrası `main`.
 
+**Yeni araç: Güç–devir hesabı** (Makine elemanları)
+- Konveyör (parça ve dökme yük), kovalı elevatör, helezon götürücü, döner tabla,
+  döner silindir, halatlı kaldırıcı, yürütme (araba/kren), vidalı kaldırıcı, sıvı
+  karıştırıcı, soğuk tel çekme ve soğuk haddeleme için motor gücü, redüktör çıkış
+  devri ve momenti, önerilen standart motor ve tahvil oranı.
+- Kalkış süresi, atalet faktörü ve yük sınıfı (U/M/H); vinç ve yürütmede fren seçimi,
+  kalkış ve duruş süresi ile duruş yolu.
+- Uygulamalar hareketli şemalı kartlarla seçilir; sağdaki **Canlı şema** makinenin
+  hareketini gösterir, *Hareketli şemalar* kutusuyla kapatılır.
+
 **Sac hattı ve maliyet**
 - DXF/DWG aktarımı çıktı klasörüne artık `GOKWORKS-aktarim.json` yazmıyor;
   aktarım listesi uygulamanın veri klasöründe tutulur, Nesting yine okur.

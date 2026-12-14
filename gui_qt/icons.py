@@ -523,6 +523,13 @@ def icon(name, color=ICON_NEUTRAL):
         painter.drawEllipse(QPointF(34, 22), 11, 11)
         painter.drawLine(QPointF(13, 18), QPointF(32, 11.2))
         painter.drawLine(QPointF(15, 34), QPointF(36, 32.8))
+    elif name == 'power_drive':
+        painter.drawRect(QRectF(4, 16, 18, 14))                          # motor
+        painter.drawLine(QPointF(9, 16), QPointF(9, 30)); painter.drawLine(QPointF(14, 16), QPointF(14, 30))
+        painter.drawRect(QRectF(22, 13, 10, 20))                         # reducer
+        painter.drawLine(QPointF(32, 23), QPointF(38, 23))               # output shaft
+        painter.drawEllipse(QPointF(41, 23), 4, 4)
+        painter.drawLine(QPointF(4, 38), QPointF(44, 38))
     elif name == 'dfm_analyzer':
         painter.drawRect(6, 8, 30, 26)
         painter.drawEllipse(QPointF(16, 21), 4, 4)

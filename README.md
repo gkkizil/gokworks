@@ -102,7 +102,7 @@ yazılıdır.
 
 ## Neler yapabilirsiniz?
 
-Kaynak kodda sol menüde dört grupta 25 araç bulunur. Bir aracı açmak için sol
+Kaynak kodda sol menüde dört grupta 26 araç bulunur. Bir aracı açmak için sol
 menüden seçin ya da `Ctrl+K` ile adını yazın.
 
 ### 📦 Aktarım ve Montaj
@@ -149,6 +149,7 @@ menüden seçin ya da `Ctrl+K` ile adını yazın.
 | --- | --- | :---: |
 | **Dişli hesabı** | Dişli geometrisini hesaplar, hareketini gösterir, DXF/STEP çıktısı verir. | — |
 | **Kayış–kasnak tasarımı** | Kayış boyu, sarım açısı ve kasnak çaplarını hesaplar; otomatik öneri sunar. | — |
+| **Güç–devir hesabı** | Konveyör, elevatör, helezon, vinç, yürütme, karıştırıcı gibi 11 uygulamada motor gücünü, redüktör devrini ve momentini hesaplar; kalkış ve fren süresini verir. | — |
 
 <p align="center">
   <img src="docs/readme/hydraulic_unit.png" alt="Hidrolik ünite" width="49%">
@@ -598,6 +599,19 @@ olarak kaydedilir. Sonuçlar ön boyutlandırma içindir.
 1. Kayış türünü (V, triger/senkron vb.) seçin.
 2. **Manuel** sekmesinde kasnak çaplarını, devri ve eksen mesafesini girin.
 3. **Otomatik tasarım** sekmesi güç ve devirlerden kasnak çapı ile kayış boyu önerir.
+
+</details>
+
+<details>
+<summary><b>⚡ Güç–devir hesabı</b></summary>
+
+1. Üstteki hareketli kartlardan uygulamayı seçin (konveyör, kovalı elevatör, helezon, döner tabla,
+   döner silindir, halatlı kaldırıcı, yürütme, vidalı kaldırıcı, sıvı karıştırıcı, tel çekme, haddeleme).
+2. Sol tarafta yalnız o uygulamanın değerleri görünür; her alanın ipucunda ne girileceği yazar.
+3. Sağda gereken motor gücü, redüktör çıkış devri ve momenti, önerilen motor ve tahvil oranı çıkar.
+   **Canlı şema** sekmesi makinenin hareketini gösterir; *Hareketli şemalar* kutusuyla kapatılabilir.
+4. *Motor ve fren* bölümünde motor gücünü, devrini ve freni elle seçerek kalkış süresini ve duruş yolunu
+   karşılaştırın. Formüller ve kabuller için [docs/power-drive.md](docs/power-drive.md).
 
 </details>
 

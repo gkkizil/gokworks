@@ -15,7 +15,7 @@ WORKSPACES = (
     ('Üretim', ('nesting', 'smart_splitting', 'profile_cutting', 'k_factor', 'shaft_generator', 'dfm_analyzer', 'sheet_unfolding', 'press_brake', 'automatic_drawing')),
     ('Hesaplar', ('iso_fits', 'geometric_tolerances', 'tolerance_stack', 'bolt', 'bolt_torque', 'weld',
                   'bearing_life', 'weight', 'hydraulic_unit')),
-    ('Makine Elemanları', ('gear_calculator', 'belt_drive')),
+    ('Makine Elemanları', ('gear_calculator', 'belt_drive', 'power_drive')),
 )
 # Group keys stay stable (saved open/closed state); the sidebar shows sentence case.
 GROUP_LABELS = {'Makine Elemanları': 'Makine elemanları'}
