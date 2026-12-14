@@ -12,6 +12,9 @@ sahte COM nesneleriyle test edildi; deneme listesi
 Kaynak: `7793f30` sonrası `main`.
 
 **Sac hattı ve maliyet**
+- DXF/DWG aktarımı çıktı klasörüne artık `GOKWORKS-aktarim.json` yazmıyor;
+  aktarım listesi uygulamanın veri klasöründe tutulur, Nesting yine okur.
+  Eski listeler klasör yeniden aktarılınca çıktı klasöründen kaldırılır.
 - Nesting'de adet artık iki kez çarpılmıyor: DXF/DWG aktarım listesi uygulanan
   takım/yedeği kaydeder, boş Nesting projesi bu ayarı alır.
 - Fiyat tablosuna isteğe bağlı **delme süresi (sn)**; kesim süresi tahmini

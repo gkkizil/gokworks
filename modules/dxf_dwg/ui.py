@@ -842,7 +842,7 @@ class DxfDwgPage(ExportPage):
             if kind == 'done' and value.get('state') == 'preview' and not self._preview_cancelled:
                 self._preview_after_scan |= self.preview_before_export.isChecked()
             if kind == 'done' and value.get('transfer_list'):
-                self.results.append_log('Aktarım listesi: '+value['transfer_list'])
+                self.results.append_log('Aktarım listesi Nesting için kaydedildi (çıktı klasörüne dosya eklenmez).')
                 if value.get('transfer_changes'): self.results.append_log(value['transfer_changes'])
             if kind == 'done' and value.get('native_restore_failed'):
                 self._preview_restore_failed = True

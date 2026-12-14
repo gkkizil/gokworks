@@ -180,8 +180,7 @@ takım ve %10 yedek gerekiyor.
 1. **DXF / DWG → Aktif montajı tara** ile parçayı bulun. **Malzeme eşleme…**
    penceresinde SolidWorks adını doğrulanmış katalog malzemesine bağlayın.
    Tabloda montaj adedi 12 görünür.
-2. **Seçili parçaları dışa aktar** ile DXF ve `GOKWORKS-aktarim.json`
-   dosyalarını aynı çıktı ağacına kaydedin. Ardından çıktı klasörünü boş bir
+2. **Seçili parçaları dışa aktar** ile DXF dosyalarını kaydedin. Ardından çıktı klasörünü boş bir
    Nesting projesine içe aktarın. **Takım / yedek…** penceresinde takım
    adedine 2, yedek yüzdesine 10 yazın. Parça listesinde *Adet* 12 ve
    *Toplam* 27 görünür.
@@ -264,11 +263,16 @@ dosyaya gider.
 katalogdaki ada (ör. *S235JR*) bağlar; eşleme bir kez girilir, sonraki
 aktarımlarda kullanılır.
 
-**Aktarım listesi:** Her aktarım çıktı klasörünün köküne `GOKWORKS-aktarim.json`
-yazar: dosya başına kaynak, konfigürasyon, kalınlık, malzeme, adet, büküm
-sayısı ve SHA-256. Takım ve yedek yalnız Nesting'de girilir. Nesting'e içe
-aktarırken bu liste dosya adından önce okunur. Aynı
-klasöre yeniden aktarınca değişen dosyalar günlükte listelenir.
+**Aktarım listesi:** Her aktarım, çıktı klasörü için bir aktarım listesi tutar:
+dosya başına kaynak, konfigürasyon, kalınlık, malzeme, adet, büküm sayısı ve
+SHA-256. Liste çıktı klasörüne değil uygulamanın veri klasörüne
+(`%APPDATA%\GOKWORKS\aktarim`) kaydedilir; çıktı klasöründe yalnız çizimler
+görünür. Eski sürümlerin çıktı klasörüne yazdığı `GOKWORKS-aktarim.json`
+okunmaya devam eder ve klasör yeniden aktarılınca oradan kaldırılır. Takım ve
+yedek yalnız Nesting'de girilir. Nesting'e içe aktarırken bu liste dosya
+adından önce okunur. Çıktı klasörü taşınır veya başka bilgisayara kopyalanırsa
+liste bulunamaz ve değerler dosya adından okunur. Aynı klasöre yeniden
+aktarınca değişen dosyalar günlükte listelenir.
 
 Envanter taraması kaynakları kaydetmez. Önizleme ve aktarım, değiştirilmiş açık
 SOLIDWORKS belgelerini ve ilgili montaj parçalarını kaydedebilir; kaydedilemeyen

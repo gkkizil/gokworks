@@ -1449,7 +1449,7 @@ class NestingPage(BasePage):
             prepared = prepare_listed_import(files, self.project, material_map(self.settings))
             listed, notes = prepared.values, prepared.warnings
             if listed:
-                notes.insert(0, f'{len(listed)} dosyanın kalınlık, adet ve malzemesi aktarım listesinden (GOKWORKS-aktarim.json) alındı.')
+                notes.insert(0, f'{len(listed)} dosyanın kalınlık, adet ve malzemesi DXF/DWG aktarım listesinden alındı.')
             detail = ' '.join(filter(None, (detail, *notes)))
         dialog = ImportDialog(self,files,defaults,build,parse,retained=retained,
                               review=entry.get('contour_review') if entry else None,detail=detail,listed=listed)

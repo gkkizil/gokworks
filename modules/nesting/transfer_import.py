@@ -1,8 +1,8 @@
 """Nesting side of the DXF/DWG transfer list (S2), without Qt.
 
-For files chosen for import, the nearest ``GOKWORKS-aktarim.json`` in a parent
-folder supplies thickness, quantity and material ahead of the file name. An
-entry whose SHA-256 no longer matches is not used and is reported.
+For files chosen for import, the transfer list of the nearest DXF/DWG output
+folder above them supplies thickness, quantity and material ahead of the file
+name. An entry whose SHA-256 no longer matches is not used and is reported.
 """
 
 from dataclasses import dataclass
@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 from shared.order_quantity import OrderQuantity
-from shared.transfer_list import NAME, lookup
+from shared.transfer_list import exists, lookup
 from .materials import resolve
 
 MAX_DEPTH = 6
@@ -36,7 +36,7 @@ def list_folder(path):
     """Folder of the nearest transfer list above ``path`` (or None)."""
     folder = Path(path).resolve().parent
     for _ in range(MAX_DEPTH):
-        if (folder/NAME).is_file():
+        if exists(folder):
             return folder
         if folder.parent == folder:
             break
