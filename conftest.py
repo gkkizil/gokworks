@@ -28,3 +28,10 @@ def _unanswered_unsaved_question_fails_fast(monkeypatch):
                              'Testte gui_qt.projects.ask yerine bir cevap verin.')
     monkeypatch.setattr(projects, 'ask', unanswered)
     yield
+
+
+@pytest.fixture(autouse=True)
+def _transfer_lists_stay_in_the_test_folder(tmp_path_factory, monkeypatch):
+    """DXF/DWG transfer lists live in %APPDATA%; tests must never write there."""
+    from shared import transfer_list
+    monkeypatch.setattr(transfer_list, 'STORE', tmp_path_factory.mktemp('aktarim'))

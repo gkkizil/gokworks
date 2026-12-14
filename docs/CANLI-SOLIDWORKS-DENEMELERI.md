@@ -44,13 +44,13 @@ Sac parçalara `Kod`/`Açıklama` gibi kullandığınız özellikleri girin.
 
 1. DXF/DWG aracında **Malzeme eşleme…** penceresine
    `Plain Carbon Steel → S235JR` satırını girin.
-2. Aktarımdan sonra `GOKWORKS-aktarim.json` içinde ilgili parçanın
+2. Aktarımdan sonra `%APPDATA%\GOKWORKS\aktarim` içindeki aktarım listesinde ilgili parçanın
    `catalog_material` alanı `S235JR` olmalı.
 
 ### S2 · Aktarım listesi ve Nesting içe aktarımı
 
 1. DXF/DWG aracında montajı tarayın ve aktarın.
-2. Çıktı klasörünün kökünde `GOKWORKS-aktarim.json` oluşmalı; her dosya için
+2. Çıktı klasöründe yalnız çizimler olmalı; `%APPDATA%\GOKWORKS\aktarim` içinde bu klasörün listesi oluşmalı; her dosya için
    kalınlık, `quantity` ve `assembly_quantity` (ikisi de montaj adedi) ve
    SHA-256 olmalı.
 3. Çıktı klasörünü boş bir Nesting projesine içe aktarın, **Takım / yedek…**

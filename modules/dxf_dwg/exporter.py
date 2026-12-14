@@ -1002,7 +1002,7 @@ def export_selection(items, source, output, formats, events, stop=None, *, overw
     summary = dict(state='completed', total=len(items), processed=0, succeeded=0,
                    partial=0, skipped=0, failed=0, warnings=[], error='')
     active_item=None;outputs=[];metadata={}
-    transfer=[]   # S2: GOKWORKS-aktarim.json entries of the files written in this run
+    transfer=[]   # S2: transfer list entries of the files written in this run
     def listed(item, done):
         from shared.materials import map_name
         from shared.transfer_list import relative, sha256

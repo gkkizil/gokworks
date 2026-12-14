@@ -10,6 +10,7 @@ from modules.dxf_dwg.exporter import export_selection
 from modules.dxf_dwg.preview.flat import read_flat
 from modules.nesting.filename_parser import parse_filename
 from .sheet_fakes import environment,part,assembly,component,Body
+from shared import transfer_list
 
 
 @pytest.fixture
@@ -421,11 +422,10 @@ def test_rebuild_failure_before_export_blocks_only_the_failed_part(env, tmp_path
     summary = events.queue[-1][1]
     assert summary['processed'] == 2 and summary['succeeded'] == summary['failed'] == 1
     assert not broken.export_calls and len(healthy.export_calls) == 2
-    # Drawings plus the transfer list (S2) that names only the exported part.
-    assert {path.suffix for path in (tmp_path / 'out').iterdir() if path.name != 'GOKWORKS-aktarim.json'} == {'.dxf', '.dwg'}
-    assert (tmp_path / 'out' / 'GOKWORKS-aktarim.json').is_file()
-    assert all('Healthy' in path.name for path in (tmp_path / 'out').iterdir() if path.suffix != '.json')
-    listed = json.loads((tmp_path / 'out' / 'GOKWORKS-aktarim.json').read_text(encoding='utf-8'))['files']
+    # Only drawings in the output folder; the transfer list (S2) names only the exported part.
+    assert {path.suffix for path in (tmp_path / 'out').iterdir()} == {'.dxf', '.dwg'}
+    assert all('Healthy' in path.name for path in (tmp_path / 'out').iterdir())
+    listed = json.loads(transfer_list.location(tmp_path / 'out').read_text(encoding='utf-8'))['files']
     assert len(listed) == 2 and all('Healthy' in entry['path'] for entry in listed)
     assert app.ActiveDoc is root and not app.saves
     assert before == {model.path: Path(model.path).read_bytes() for model in (broken, healthy)}

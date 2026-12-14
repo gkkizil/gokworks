@@ -12,6 +12,9 @@ sahte COM nesneleriyle test edildi; deneme listesi
 Kaynak: `7793f30` sonrası `main`.
 
 **Sac hattı ve maliyet**
+- DXF/DWG aktarımı çıktı klasörüne artık `GOKWORKS-aktarim.json` yazmıyor;
+  aktarım listesi uygulamanın veri klasöründe tutulur, Nesting yine okur.
+  Eski listeler klasör yeniden aktarılınca çıktı klasöründen kaldırılır.
 - Nesting'de adet artık iki kez çarpılmıyor: DXF/DWG aktarım listesi uygulanan
   takım/yedeği kaydeder, boş Nesting projesi bu ayarı alır.
 - Fiyat tablosuna isteğe bağlı **delme süresi (sn)**; kesim süresi tahmini
@@ -43,6 +46,10 @@ Kaynak: `7793f30` sonrası `main`.
   çevrilen parça işaretlenir (canlı doğrulama gerekli).
 - İsimlendirmede **Parça no şablonu** ve yeni pakete `Parça No` özelliği
   (canlı doğrulama gerekli).
+- İsimlendirme: SolidWorks "GetPackAndGo başlatılamadı · Parametre seçime
+  bağlı değil" hatasında Pack and Go artık SolidWorks'ün tür kitaplığıyla
+  doğrudan, program içinden açılır. PowerShell'i grup ilkesiyle engelleyen
+  bilgisayarlarda da çalışır (SolidWorks 2025 SP5'te tarama ve kayıt denendi).
 
 **Diğer**
 - Köşe kaynağı için yönsel ve basitleştirilmiş ön boyutlandırma. Kaynak ölçüsü

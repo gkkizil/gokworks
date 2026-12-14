@@ -1,25 +1,32 @@
 """DXF/DWG → Nesting transfer list (S2), without Qt or CAD.
 
-``GOKWORKS-aktarim.json`` lives in the root of the DXF/DWG output folder. Each
-exported file is one entry with its source, configuration, body, code,
-material, thickness, quantity and SHA-256. Nesting prefers these values over
-the file name; an entry whose SHA-256 no longer matches the file is flagged.
+One list per DXF/DWG output folder. Each exported file is one entry with its
+source, configuration, body, code, material, thickness, quantity and SHA-256.
+Nesting prefers these values over the file name; an entry whose SHA-256 no
+longer matches the file is flagged.
 
-Schema: ``gokworks.sheet_export`` version 1. Paths are relative to the list
+The list is kept in the application data folder (``%APPDATA%/GOKWORKS/aktarim``),
+one file per output folder, so nothing extra appears next to the drawings
+(kullanıcı kararı, 14 Aralık 2026). Lists that older versions wrote into the
+output folder as ``GOKWORKS-aktarim.json`` are still read, and are removed
+from the output folder when that folder is exported again.
+
+Schema: ``gokworks.sheet_export`` version 1. Paths are relative to the output
 folder with forward slashes. Entries may include the optional ``order`` data
 used to derive ``quantity`` from ``assembly_quantity``. Older readers ignore it.
-Varsayılan, kullanıcı onayı bekliyor (dosya adı ve şema).
 """
 
 from datetime import datetime, timezone
 import hashlib
 import json
 import math
+import os
 from pathlib import Path
 
 from shared.order_quantity import OrderQuantity
 
-NAME = 'GOKWORKS-aktarim.json'
+NAME = 'GOKWORKS-aktarim.json'   # older versions: list in the output folder itself
+STORE = None                     # tests point this at a temporary folder
 SCHEMA = 'gokworks.sheet_export'
 VERSION = 1
 MAX_ENTRIES = 10000
@@ -76,22 +83,41 @@ def _entry(raw):
     return entry
 
 
-def read(folder):
-    """Entries of the list in ``folder`` keyed by relative path; {} when there is none."""
-    path = Path(folder)/NAME
-    if not path.is_file():
-        return {}
+def store_root():
+    if STORE is not None:
+        return Path(STORE)
+    return Path(os.environ.get('APPDATA', str(Path.home())))/'GOKWORKS'/'aktarim'
+
+
+def _folder_key(folder):
+    return os.path.normcase(str(Path(folder).resolve()))
+
+
+def location(folder):
+    """Where the list of ``folder`` is kept, outside the folder itself."""
+    digest = hashlib.sha256(_folder_key(folder).encode('utf-8')).hexdigest()[:32]
+    return store_root()/f'{digest}.json'
+
+
+def exists(folder):
+    return location(folder).is_file() or (Path(folder)/NAME).is_file()
+
+
+def _parse(path, folder=None):
     if path.stat().st_size > MAX_BYTES:
         raise ValueError('Aktarım listesi 20 MB sınırını aşıyor.')
     try:
         data = json.loads(path.read_text(encoding='utf-8'))
     except (OSError, UnicodeError, ValueError) as error:
-        raise ValueError(f'{NAME} okunamadı: {error}') from None
+        raise ValueError(f'Aktarım listesi okunamadı: {error}') from None
     if not isinstance(data, dict) or data.get('schema') != SCHEMA or data.get('version') != VERSION:
-        raise ValueError(f'{NAME}: şema veya sürüm desteklenmiyor.')
+        raise ValueError('Aktarım listesi: şema veya sürüm desteklenmiyor.')
+    if folder is not None and (not isinstance(data.get('folder'), str)
+                               or os.path.normcase(data['folder']) != _folder_key(folder)):
+        return {}                # another folder's list (hash collision): not ours
     files = data.get('files')
     if not isinstance(files, list) or len(files) > MAX_ENTRIES:
-        raise ValueError(f'{NAME}: dosya listesi geçersiz.')
+        raise ValueError('Aktarım listesi: dosya listesi geçersiz.')
     entries = {}
     for raw in files:
         entry = _entry(raw)
@@ -99,10 +125,21 @@ def read(folder):
     return entries
 
 
-def write(folder, entries, *, now=None):
-    """Merge ``entries`` into the folder's list (same path replaced) and publish it atomically.
+def read(folder):
+    """Entries of the list of ``folder`` keyed by relative path; {} when there is none."""
+    path = location(folder)
+    if path.is_file():
+        return _parse(path, folder)
+    legacy = Path(folder)/NAME
+    return _parse(legacy) if legacy.is_file() else {}
 
-    Entries of files that no longer exist are dropped. Returns the list path.
+
+def write(folder, entries, *, now=None):
+    """Merge ``entries`` into the list of ``folder`` (same path replaced) and publish it atomically.
+
+    Entries of files that no longer exist are dropped. The list is written to
+    the application data folder; an older list inside ``folder`` is taken
+    over and removed. Returns the list path.
     """
     from shared.files import write_text_atomic
     folder = Path(folder)
@@ -114,9 +151,19 @@ def write(folder, entries, *, now=None):
         entry = _entry(entry)
         current[entry['path'].casefold()] = entry
     kept = [entry for key, entry in sorted(current.items()) if (folder/entry['path']).is_file()]
-    payload = dict(schema=SCHEMA, version=VERSION, unit='mm',
+    payload = dict(schema=SCHEMA, version=VERSION, unit='mm', folder=str(folder.resolve()),
                    created=(now or datetime.now(timezone.utc)).isoformat(), files=kept)
-    return write_text_atomic(folder/NAME, json.dumps(payload, ensure_ascii=False, indent=2))
+    target = location(folder)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    written = write_text_atomic(target, json.dumps(payload, ensure_ascii=False, indent=2))
+    legacy = folder/NAME
+    if legacy.is_file():
+        try:
+            _parse(legacy)       # remove only a valid list this program wrote
+            legacy.unlink()
+        except (OSError, ValueError):
+            pass
+    return written
 
 
 def changes(folder, entries):
