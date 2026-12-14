@@ -1,5 +1,7 @@
 """Inspect real Qt PDFs without adding a PDF parsing dependency to the product."""
 
+import csv
+from dataclasses import replace
 import re
 from threading import Event
 
@@ -8,11 +10,21 @@ import pytest
 from PySide6.QtCore import QModelIndex, QSize
 from PySide6.QtGui import QColor, QPalette
 from PySide6.QtPdf import QPdfDocument, QPdfLinkModel
+from shapely import union_all
 
+from gui_qt.settings import SettingsStore
+from modules.nesting.cam_export import export_cam
+from modules.nesting.core.toolpath import CutSettings
 from modules.nesting.dxf_import import read_dxf
 from modules.nesting.materials import new_project
-from modules.nesting.models import Placement, Result
+from modules.nesting.models import Placement, Result, validate_price_table
 from modules.nesting.report import export_pdf
+from modules.nesting.production import verified_programs
+from modules.nesting.remnants import recover_stock
+from modules.nesting.stock_library import StockLibrary
+from modules.nesting.storage import load_project, save_project
+
+from .test_cut_advice import fixture
 
 
 def sample(tmp_path, quantity=1):
@@ -38,6 +50,67 @@ def read_pdf(path):
     assert document.load(str(path)) == QPdfDocument.Error.None_
     assert document.status() == QPdfDocument.Status.Ready
     return document
+
+
+def test_cam_record_links_actual_dxf_reusable_stock_and_plate_pdf_after_reopen(tmp_path, qapp):
+    source = tmp_path/'frame.dxf'
+    cad = ezdxf.new('R2018'); cad.units = ezdxf.units.MM
+    cad.modelspace().add_lwpolyline([(0,0),(100,0),(100,100),(0,100)],close=True)
+    cad.modelspace().add_circle((50,50),10)
+    cad.saveas(source)
+    part, = read_dxf(source)
+    project,result = fixture(part)
+    project.options.gap = project.options.kerf = 1
+    project.sheets[0].pricing = 'sheet'; project.sheets[0].price_sheet = 125
+    project.sheets[0].stock = 1
+    project.operations.price_table = validate_price_table([dict(material='S235JR',thickness=2,cut_price_m=10.,
+                                                                 piercing_price=.5,speed_m_min=3.,pierce_seconds=.4)])
+    result.digest = project.fingerprint()
+    config = CutSettings(lead_in='arc',lead_out='arc',tabs=2,tab_width=1.5,rapid_speed=12)
+    paths,record = export_cam(project,result,tmp_path/'cam',config,with_record=True)
+    saved_path = tmp_path/'frame.goknest.json'
+    save_project(project,saved_path,replace(result,cam_record=record))
+    loaded,recorded = load_project(saved_path)
+    assert recorded.cam_record == record
+    plate, = verified_programs(loaded,recorded)
+    actual_dxf = ezdxf.readfile(paths[0])
+    emitted = [(data[0].value,data[1].value,e.dxf.layer) for e in actual_dxf.modelspace()
+               if e.has_xdata('GOKWORKS_CAM') and (data := e.get_xdata('GOKWORKS_CAM'))]
+    motions = list(plate.motions())
+    assert [entry[:2] for entry in emitted] == [(m.pass_number,m.step) for m in motions]
+    assert sum(m.pierce for m in motions) == 4 and any(m.curve.arc for m in motions)
+
+    dimensions = dict(minimum_area=5000,minimum_width=20)
+    nominal, = recover_stock(project,result,**dimensions).remnants
+    plan = recover_stock(loaded,recorded,**dimensions)
+    remnant, = plan.remnants
+    swept = union_all([m.curve.line.buffer(.5) for m in motions if m.cutting])
+    assert plan.tab_count == 2 and plan.cam_signature == record.signature
+    assert nominal.polygon.intersection(swept).area > 1
+    assert remnant.polygon.intersection(swept).area < 1e-8
+    stock_path = tmp_path/'stock.json'
+    StockLibrary(SettingsStore(stock_path)).confirm_cut(loaded,plan,[remnant.id])
+    next_job = StockLibrary(SettingsStore(stock_path)).new_project()
+    assert next_job.sheet(plate.stock_id).stock == 0
+    assert next_job.sheet(remnant.id).polygon.equals(remnant.polygon)
+
+    with (paths[0].parent/'KESIM-HESABI.csv').open(encoding='utf-8-sig',newline='') as stream:
+        stats, = csv.DictReader(stream,delimiter=';')
+    out = tmp_path/'plate.pdf'
+    export_pdf(loaded,recorded,out,production_only=True)
+    pdf = read_pdf(out)
+    assert pdf.pageCount() == 1
+    text = pdf.getAllText(0).text()
+    for value in ('Levha 001', part.code, 'Levha parça listesi', 'Fire alanı', 'Doğrulanmış telafili takım yolu',
+                  f"{float(stats['Kesim yolu mm'].replace(',','.'))/1000:.3f} m",
+                  f"{float(stats['Toplam sn']):.1f} sn", '4 delme',
+                  f"{125+float(stats['Kesim + delme TL']):.2f} TL"):
+        assert value in text
+    pdf.close()
+
+    moved = replace(recorded,placements=[replace(recorded.placements[0],x=35)])
+    with pytest.raises(ValueError,match='yeniden doğrulanamadı'):
+        recover_stock(loaded,moved,**dimensions)
 
 
 def test_pdf_dark_and_light_palettes_have_identical_dark_printed_text(tmp_path, qapp):

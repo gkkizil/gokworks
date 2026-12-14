@@ -34,6 +34,7 @@ class ManualLayout:
         self.redo_action = menu.addAction('Yerleşimi yinele',self.redo)
         page.canvas.copySelected.connect(self.select)
         page.canvas.copyMoved.connect(self.move)
+        page.canvas.copyBlocked.connect(lambda error: page.set_status(error,True))
         page.canvas.copyLocation.connect(self.place)
         page.canvas.copyCommand.connect(self.command)
 
@@ -96,7 +97,7 @@ class ManualLayout:
                 if self.signature!=signature:
                     self.past.clear(); self.future.clear()
                 self.signature = signature
-                page.set_status('Elle yerleşim açık. Parçayı sürükleyin veya P ile seçili parçadan kopya ekleyin.')
+                page.set_status('Elle yerleşim açık. Sürükleyin, Alt ile yakalamayı geçici kapatın veya P ile kopya ekleyin.')
             except ValueError as error:
                 page.set_status(str(error),True)
             finally:
@@ -121,6 +122,7 @@ class ManualLayout:
         page.canvas.render(page.project,page.result,self.key,keep_view=True)
         page.current_note.setText(f'Elle yerleşim · {sheet.name} / {self.key[1]} · {sheet.width:g} × {sheet.height:g} mm')
         page.current_note.setToolTip('Sürükle: taşı · P: kopya ekle · R: döndür · Del: yerleşimden al\n'
+                                     'Alt basılıyken kenara ve parça aralığına yakalama kapalı\n'
                                      'Ok: 1 mm · Shift+Ok: 10 mm · Ctrl+Z: geri al · Ctrl+Y: yinele')
         page.update_technical_status()
         self.update_controls()
@@ -228,18 +230,22 @@ class ManualLayout:
         if row is None:
             return
         choices = self.choices(row)
+        part = self.page.project.part(row.part_id)
         current = next(label for label,key in choices.items() if key==(row.sheet_id,row.sheet_number))
         def build(form):
             form.combo('plate','Levha',list(choices),current)
             form.text('x','Parça orijini X (mm)',str(row.x))
             form.text('y','Parça orijini Y (mm)',str(row.y))
             form.text('angle','Dönüş (°)',str(row.angle))
+            if part.allow_mirror:
+                form.check('mirrored','Aynalı yerleşim',row.mirrored)
 
         def parse(form):
             sheet,number_on_sheet = choices[form.value('plate')]
             return replace(row,sheet_id=sheet,sheet_number=number_on_sheet,
                            x=number(form.value('x'),'X',minimum=-inf),y=number(form.value('y'),'Y',minimum=-inf),
-                           angle=number(form.value('angle'),'Dönüş',minimum=-inf)%360)
+                           angle=number(form.value('angle'),'Dönüş',minimum=-inf)%360,
+                           mirrored=form.value('mirrored') if part.allow_mirror else False)
 
         candidate = self._ask('Kopyanın konumu',build,parse)
         if candidate is not None:

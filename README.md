@@ -65,13 +65,13 @@ olmadan da çalışır.
 `GOKWORKS.exe`'yi indirip çift tıklayın. Son başarılı CI paketinin kaydı:
 
 <!-- windows-release:start -->
-**Son başarılı Windows EXE · Sürüm 1.1:** [GOKWORKS.exe indir](https://github.com/gkkizil/gokworks/releases/download/windows-onefile-47062634941-1/GOKWORKS.exe)
+**Son başarılı Windows EXE · Sürüm 1.3:** [GOKWORKS.exe indir](https://github.com/gkkizil/gokworks/releases/download/windows-onefile-48263926641-1/GOKWORKS.exe)
 
 **GOKWORKS.exe** tek başına çalışır; yanında klasör gerekmez. Windows 10/11 x64; Python kurulumu gerekmez.
 
-Uygulama kodu: `ec1c59b` · [Derleme kaydı](https://github.com/gkkizil/gokworks/actions/runs/47062634941) · [Paket bilgisi](packaging/latest-windows.json)
+Uygulama kodu: `ec1c59b` · [Derleme kaydı](https://github.com/gkkizil/gokworks/actions/runs/48263926641) · [Paket bilgisi](packaging/latest-windows.json)
 
-Derleme no: `47062634941` · Derlenen commit: `7793f30` (uygulama koduna yalnız derleme isteği eklenmiş hali) · Paketteki araç sayısı: 23 · EXE doğrulaması: yalnız paket açılış kontrolü (regresyon test paketi bu EXE üzerinde çalıştırılmadı)
+Derleme no: `48263926641` · Derlenen commit: `235b9dd` (uygulama koduna yalnız derleme isteği eklenmiş hali) · Paketteki araç sayısı: 25 · EXE doğrulaması: yalnız paket açılış kontrolü (regresyon test paketi bu EXE üzerinde çalıştırılmadı)
 
 EXE, yukarıdaki uygulama kodundan derlenmiştir; kaynak koddaki daha yeni değişiklikleri içermez. Yeni EXE yalnız derlemesi ve açılış kontrolü başarılı olunca bu bağlantının yerini alır.
 <!-- windows-release:end -->
@@ -133,7 +133,7 @@ menüden seçin ya da `Ctrl+K` ile adını yazın.
 | Araç | Ne işe yarar? | SOLIDWORKS |
 | --- | --- | :---: |
 | **Parametrik mil** | Kademeli mili kama, segman, pah ve radyüsüyle tasarlayıp katı modelini çizer. | Katı model için |
-| **DFM · İmalat uygunluğu** | DXF kesim geometrisini lazer kesim kurallarına göre denetler. | — |
+| **İmalat uygunluğu** | DXF çizim hatalarını ve seçilen ayarlara göre kesim ile büküm ölçülerini kontrol eder. | — |
 | **Sac açınımı** | Silindir, koni, redüksiyon, dirsek, kanal gibi şekillerin açınımını hesaplar. | — |
 | **Abkant simülasyonu** | Büküm sırasını, takımları ve hareket çarpışmalarını 3B olarak inceler. | Aktif parça için |
 | **Otomatik teknik resim** | Parça veya montajdan ölçülü, düzenlenebilir SLDDRW üretir. | ✔ |
@@ -350,12 +350,29 @@ dosyalara dokunulmaz.
 3. **Sac ve fiyatlar…** bölümünde levha ölçüsünü, malzemesini, stok adedini ve
    fiyatını tanımlayın. Parça ve sacın malzeme–kalınlığı eşleşmelidir.
 4. Kenar payını, parça aralığını, döndürmeyi ve kaliteyi ayarlayıp **Yerleştir**
-   düğmesine basın.
+   düğmesine basın. Arama sürerken en iyi doğrulanmış planı, levha sayısını,
+   verimi ve fire alanını izleyin. **Durdur** son geçerli planı korur.
 5. Plakaları inceleyin; **Dışa aktar** menüsünden DXF, Excel veya PDF alın.
    Projeyi **DOSYA → Kaydet…** ile saklayın.
 
-Başlangıç planını Sparrow oluşturur, GOKWORKS konturlarla iyileştirir; uygun
-küçük parçalar deliklerin içine de yerleştirilir. Çerçeveli toplu çizimlerde
+**Dışa aktar → Kerf telafili takım yolu DXF’i…** her levha için doğrulanmış
+kesici merkez yolunu yazar. Yerleşimde kullanılan kesim genişliğiyle dış hat
+fireye doğru, delikler içe doğru ötelenir. Giriş ve çıkış çizgi veya yay olabilir.
+Mikro bağlantılar dış yolda açık aralık olarak bırakılır. Ortak kesim seçilirse
+karşılıklı telafili düz hat, iki tarafta da girilen kayma sınırına uyuyorsa
+tek yola birleştirilir.
+
+`KESIM-YOLU.csv` hareket yönünü, iç kontur önceliğini ve delme başlangıçlarını
+gösterir. Sıra, uygun konturlar içinde yakın kesimleri ayırıp boş hareketi
+kısaltmayı hedefler. `KESIM-HESABI.csv` levha başına yazılan kesim uzunluğunu,
+delme sayısını, süreyi ve maliyeti verir. Kesim hızı ve delme süresi malzeme ve
+kalınlık tablosundan alınır. CAM aktarımında telafili yola ikinci kerf telafisi
+uygulamayın. Bitmiş ölçüler için nominal DXF komutu da kullanılabilir.
+
+Ana yerleşim aramasını Sparrow yürütür. GOKWORKS özgün konturlarla sonucu
+doğrular. NFP iyileştirmesi sol-alt temasları ve delik içlerini değerlendirir.
+Kalan süre içinde benzetimli tavlama, parça sırası ve izinli açı adaylarını dener.
+Çerçeveli toplu çizimlerde
 parçalar ve adetler çizimden okunur. Nesting çıktısı doğrudan makine programı
 değildir; CAM hazırlığında kontrol edin.
 
@@ -364,6 +381,10 @@ değildir; CAM hazırlığında kontrol edin.
   listesi boş projede bu ayarı kurar. Mevcut proje farklı ayar kullanıyorsa
   uygulama uyarı gösterir. Listede birden fazla ayar varsa gelen toplamlar
   sabit adet olarak alınır.
+- **Parça özellikleri** bölümünde dönüş biçimini, ayna iznini, yerleşim önceliğini
+  ve hadde eksenini belirleyebilirsiniz. Stok yetmediğinde yüksek öncelik önce
+  değerlendirilir. Hadde ekseni DXF'in X yönünden, sac ekseni levhanın en
+  yönünden ölçülür. Projedeki döndürme kapalıysa bütün parçalar 0° ile sınırlıdır.
 - **Kalınlığa göre kesim fiyatları…** her malzeme–kalınlık için TL/m, TL/delme,
   kesim hızı ve isteğe bağlı delme süresi (sn) tutar. Satırı olmayan parça tek
   fiyatı kullanır ve raporda belirtilir. Hız girilince plaka başına tahmini
@@ -509,17 +530,29 @@ sıranız değişmez.
 <details>
 <summary><b>🔍 DFM ve imalat uygunluğu</b></summary>
 
-![DFM · İmalat uygunluğu](docs/readme/dfm_analyzer.png)
+![İmalat uygunluğu](docs/readme/dfm_analyzer.png)
 
-1. Kontrol edilecek DXF'i seçin.
-2. Kural profilini ve sac kalınlığını seçip analizi başlatın.
-3. HATA / UYARI / BİLGİ bulgularını çizim üzerinde inceleyin; JSON/CSV rapor alın.
+1. DXF'i seçin. Dosya birim içermiyorsa **Birim yoksa** alanından belirtin.
+2. **Çizim hataları** ile başlayın. Kesim ve büküm ölçülerini görmek için örnek
+   ayarları seçin veya **Ayrıntılı ayarlar** bölümünden atölyenizin JSON ayarlarını açın.
+3. **Kontrol et** ile başlayın. Bir bulgu seçip ölçülen yeri, kullanılan sınırı ve
+   ölçüm yöntemini inceleyin. **Kontroller** sekmesinde eksik veri nedeniyle
+   yapılamayan kontrolleri görün. Sonucu JSON veya CSV olarak kaydedebilirsiniz.
 
-DXF'te büküm katmanı varsa (adında `BEND`/`BÜKÜM` geçen) büküm çizgileri kesim
-konturu sayılmaz; DFM-BUK-001…003 kuralları büküme yakın deliği, kısa flanşı ve
-rahatlatma kesiğini denetler. Sınırlar varsayılandır ve atölyenize göre değiştirilmelidir.
+- **Çizim** açık, kopya, üst üste binen ve kesişen hatları arar. Kısa çizgi ve
+  kontrol sırasında birleştirilen uçlar için seçili ayarlardaki mesafeleri gösterir.
+- **Kesim** yuvarlak delik çapını, iç boşlukları, kenara ve diğer deliklere en kısa
+  mesafeleri, ince çıkıntıları, dar çentikleri ve tablaya sığmayı kontrol eder.
+  Malzeme listesi ve kalınlık aralığı varsa girilen bilgilerle karşılaştırılır.
+- **Büküm** `BEND` / `BÜKÜM` katmanındaki geçerli düz büküm çizgilerini kullanır.
+  Deliğe olan en kısa mesafeyi, düz açınımdaki flanş boyunu ve büküm ucuna yakın
+  içbükey kenarları ölçer. Kalıp V açıklığı, iç yarıçap, malzeme ve büküm açısı
+  üretim öncesinde ayrıca değerlendirilir.
 
-Bu bir 2B geometri kontrolüdür; üretime uygunluk onayı değildir.
+`min_mm` sabit alt sınırı, `factor_t` sac kalınlığıyla çarpılan katsayıyı belirtir.
+İkisi birlikte tanımlıysa büyük değer kullanılır. `reference` alanı sınırın
+kaynağını gösterir. Paketteki örnek sınırlar ve tabla ölçüsü kontrolün nasıl
+çalıştığını gösterir. Üretim kararı için makine, takım ve malzemeye ait sınırlar gerekir.
 
 </details>
 

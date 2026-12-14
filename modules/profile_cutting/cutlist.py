@@ -12,6 +12,7 @@ from datetime import datetime
 from decimal import Decimal
 from html import escape
 from pathlib import Path
+from textwrap import wrap
 
 from .models import number, quantity, checkpoint
 from .storage import publish
@@ -149,84 +150,178 @@ def degrees(value):
 
 
 # ----------------------------------------------------------------------------- Excel
+def _excel_row(sheet, values):
+    from shared.report_style import plain
+
+    sheet.append([plain(value) for value in values])
+    row = sheet[sheet.max_row]
+    for cell in row:
+        if isinstance(cell.value, str):
+            cell.data_type = 's'
+    return row
+
+
+def _excel_decimals(value):
+    decimals = min(2, max(0, -value.normalize().as_tuple().exponent))
+    return '0.' + '0' * decimals if decimals else '0'
+
+
+def _wrapped_lines(value, width):
+    return sum(max(1, len(wrap(text, width=width))) for text in value.split('\n'))
+
+
+def _cut_list_sheet(sheet, cut_list, stop):
+    from openpyxl.styles import Alignment, Font, PatternFill
+    from openpyxl.utils import get_column_letter
+    from shared.report_style import BAND_FILL, print_setup, style_header
+
+    lines = [line for group in cut_list.groups for line in group.lines]
+    show_angles = any(line.angle1 or line.angle2 for line in lines)
+    show_parts = any(line.parts for line in lines)
+    headers, widths = ['Poz', 'Boy (mm)', 'Adet'], [7, 15, 9]
+    if show_angles:
+        headers.extend(['Açı 1', 'Açı 2'])
+        widths.extend([10, 10])
+    total_column = len(headers) + 1
+    headers.append('Toplam (m)')
+    widths.append(14)
+    if show_parts:
+        headers.append('Parça')
+        widths.append(42)
+    last_column = get_column_letter(len(headers))
+    for column, width in enumerate(widths, 1):
+        sheet.column_dimensions[get_column_letter(column)].width = width
+
+    sheet.title = 'Kesim listesi'
+    sheet.sheet_view.showGridLines = False
+    sheet.sheet_format.defaultRowHeight = 19
+    ink, muted = '111827', '4B5563'
+    left = Alignment(horizontal='left', vertical='center', indent=1)
+    wrapped = Alignment(horizontal='left', vertical='center', indent=1, wrap_text=True)
+    right = Alignment(horizontal='right', vertical='center', indent=1)
+    bold_number = Font(bold=True, color=ink)
+    part_font = Font(color=muted)
+    group_fill = PatternFill('solid', fgColor='E8EEF4')
+    alternate_fill = PatternFill('solid', fgColor=BAND_FILL)
+
+    def text_row(value, *, size=11, color=muted, bold=False, fill=None):
+        cell, *_ = _excel_row(sheet, [value])
+        sheet.merge_cells(start_row=cell.row, start_column=1, end_row=cell.row, end_column=len(headers))
+        cell.font = Font(size=size, bold=bold, color=color)
+        cell.alignment = wrapped
+        if fill is not None:
+            cell.fill = fill
+        line_count = _wrapped_lines(value, sum(widths) * 10 // size - 7)
+        sheet.row_dimensions[cell.row].height = min(409, line_count * (size + 4) + 6)
+
+    text_row('Profil kesim listesi', size=20, color=ink, bold=True)
+    source = subtitle(cut_list)
+    if source:
+        text_row(source)
+    stats = f'{cut_list.count} parça · {len(cut_list.groups)} profil · toplam {metres(cut_list.total)} m'
+    text_row(f'{stats} · {cut_list.created}' if cut_list.created else stats, color=ink, bold=True)
+    sheet.freeze_panes = f'A{sheet.max_row + 1}'
+    first_header = None
+    position = 0
+
+    for group in cut_list.groups:
+        checkpoint(stop)
+        sheet.row_dimensions[sheet.max_row + 1].height = 8
+        sheet.append([])
+        material = group.material if group.material not in ('', '<belirli değil>') else 'belirtilmedi'
+        text_row(f'{group.profile} · Malzeme {material} · {group.count} adet · {metres(group.total)} m',
+                 color=ink, bold=True, fill=group_fill)
+        sheet.append(headers)
+        header = sheet.max_row
+        first_header = first_header or header
+        style_header(sheet, header)
+        sheet.row_dimensions[header].height = 23
+        for cell in sheet[header][:total_column]:
+            cell.alignment = right
+        if show_parts:
+            sheet.cell(header, len(headers)).alignment = left
+
+        for index, line in enumerate(group.lines):
+            if index % 256 == 0:
+                checkpoint(stop)
+            position += 1
+            values = [position, line.length, line.count]
+            angle_values = []
+            if show_angles:
+                for value in (line.angle1, line.angle2):
+                    try:
+                        angle_values.append(number(value))
+                    except ValueError:
+                        angle_values.append(value or None)
+                values.extend(angle_values)
+            values.append(line.total / 1000)
+            if show_parts:
+                values.append(', '.join(line.parts) or None)
+            row = _excel_row(sheet, values)
+            if index % 2:
+                for cell in row:
+                    cell.fill = alternate_fill
+            for cell in row[:total_column]:
+                cell.alignment = right
+            row[1].number_format = _excel_decimals(line.length)
+            row[2].number_format = '#,##0'
+            row[1].font = row[2].font = bold_number
+            if show_angles:
+                for cell, value in zip(row[3:5], angle_values):
+                    if isinstance(value, Decimal):
+                        cell.number_format = _excel_decimals(value) + '"°"'
+            row[total_column - 1].number_format = '0.00'
+            if show_parts:
+                part = row[-1]
+                part.font = part_font
+                part.alignment = wrapped
+                if part.value:
+                    line_count = _wrapped_lines(part.value, widths[-1] - 8)
+                    if line_count > 1:
+                        sheet.row_dimensions[part.row].height = min(409, 15 * line_count + 4)
+    if not cut_list.groups:
+        text_row('Kesilecek profil bulunamadı.')
+    if cut_list.missing:
+        text_row('Boyu veya adedi okunamayan parçalar “Eksik bilgi” sayfasında listelenir.', size=9)
+    note = 'Boylar milimetre, toplam boylar metre cinsindedir.'
+    if show_angles:
+        note += ' Boş açı hücreleri için kaynakta değer yok.'
+    text_row(note, size=9)
+
+    print_setup(sheet, sheet.title, first_header or 1, len(headers))
+    if first_header is None:
+        sheet.print_title_rows = None
+    sheet.oddHeader.left.text = sheet.oddHeader.right.text = None
+    sheet.page_margins.top = sheet.page_margins.bottom = 0.48
+    sheet.print_area = f'A1:{last_column}{sheet.max_row}'
+
+
 def export_excel(cut_list, path, *, plan=None, stop=None):
     from openpyxl import Workbook
-    from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
-    from openpyxl.utils import get_column_letter
+    from openpyxl.styles import Font
     from shared.report_style import autofit, print_setup, style_header, table
-
-    head_fill = PatternFill('solid', fgColor='1F2937')
-    group_fill = PatternFill('solid', fgColor='E5E7EB')
-    thin = Side(style='thin', color='D1D5DB')
-    border = Border(bottom=thin)
-    white = Font(bold=True, color='FFFFFF')
 
     def write(temporary):
         book = Workbook()
-        sheet = book.active; sheet.title = 'Kesim listesi'
-        sheet.append(['Profil kesim listesi']); sheet['A1'].font = Font(bold=True, size=14)
-        sheet.append([subtitle(cut_list)])
-        sheet.append([f'{cut_list.count} parça · toplam {metres(cut_list.total)} m · {cut_list.created}'])
-        sheet['A3'].font = Font(color='4B5563')
-        sheet.append([])
-        headers = ['Poz', 'Profil', 'Malzeme', 'Boy (mm)', 'Adet', 'Açı 1 (°)', 'Açı 2 (°)', 'Toplam boy (m)', 'Parça']
-        sheet.append(headers)
-        header_row = sheet.max_row
-        for cell in sheet[header_row]:
-            cell.font = white; cell.fill = head_fill; cell.alignment = Alignment(horizontal='center', vertical='center')
-        position = 0
-        for group in cut_list.groups:
-            checkpoint(stop)
-            sheet.append(['', f'{group.profile}', group.material, '', group.count, '', '', float(group.total / 1000), ''])
-            for cell in sheet[sheet.max_row]:
-                cell.font = Font(bold=True); cell.fill = group_fill
-            for line in group.lines:
-                position += 1
-                sheet.append([position, line.profile, line.material, float(line.length), line.count,
-                              float(line.angle1) if _numeric(line.angle1) else (line.angle1 or None),
-                              float(line.angle2) if _numeric(line.angle2) else (line.angle2 or None),
-                              float(line.total / 1000), ', '.join(line.parts)])
-                for cell in sheet[sheet.max_row]:
-                    cell.border = border
-        sheet.append([])
-        sheet.append(['', 'TOPLAM', '', '', cut_list.count, '', '', float(cut_list.total / 1000), ''])
-        for cell in sheet[sheet.max_row]:
-            cell.font = Font(bold=True)
-        for row in sheet.iter_rows(min_row=header_row + 1):
-            row[3].number_format = '0.##'; row[5].number_format = row[6].number_format = '0.##'
-            row[7].number_format = '0.00'
-            for index in (0, 3, 4, 5, 6, 7):
-                row[index].alignment = Alignment(horizontal='right')
-        if not any(line.parts for group in cut_list.groups for line in group.lines):
-            sheet.delete_cols(9)                       # no part names (typed list): no empty column
-        for index, title in ((7, 'Açı 2 (°)'), (6, 'Açı 1 (°)')):
-            if not any(_numeric(line.angle1 if index == 6 else line.angle2) or (line.angle1 if index == 6 else line.angle2)
-                       for group in cut_list.groups for line in group.lines):
-                sheet.delete_cols(index)                # no angle anywhere: straight cuts only
-        last_column = get_column_letter(sheet.max_column)
-        sheet.freeze_panes = sheet.cell(row=header_row + 1, column=1)
-        sheet.auto_filter.ref = f'A{header_row}:{last_column}{sheet.max_row}'
-        autofit(sheet, first_row=header_row)
-        print_setup(sheet, 'Profil kesim listesi', header_row, sheet.max_column)
+        _cut_list_sheet(book.active, cut_list, stop)
 
         summary = book.create_sheet('Özet')
         summary.append(['Profil', 'Malzeme', 'Adet', 'Toplam boy (m)'])
-        for cell in summary[1]:
-            cell.font = white; cell.fill = head_fill
+        style_header(summary, 1)
         for group in cut_list.groups:
-            summary.append([group.profile, group.material, group.count, float(group.total / 1000)])
-            summary.cell(row=summary.max_row, column=4).number_format = '0.00'
-        summary.append(['TOPLAM', '', cut_list.count, float(cut_list.total / 1000)])
-        for cell in summary[summary.max_row]:
+            row = _excel_row(summary, [group.profile, group.material, group.count, group.total / 1000])
+            row[3].number_format = '0.00'
+        total = _excel_row(summary, ['TOPLAM', '', cut_list.count, cut_list.total / 1000])
+        for cell in total:
             cell.font = Font(bold=True)
-        summary.cell(row=summary.max_row, column=4).number_format = '0.00'
+        total[3].number_format = '0.00'
         autofit(summary); print_setup(summary, 'Profil kesim listesi · özet', 1, 4)
 
         if cut_list.missing:
             gaps = book.create_sheet('Eksik bilgi')
-            gaps.append(['Parça', 'Neden']); [setattr(c, 'font', Font(bold=True)) for c in gaps[1]]
+            gaps.append(['Parça', 'Neden'])
             for part, reason in cut_list.missing:
-                gaps.append([part, reason])
+                _excel_row(gaps, [part, reason])
             style_header(gaps, 1); autofit(gaps); print_setup(gaps, 'Eksik bilgi', 1, 2)
 
         if plan is not None:
@@ -248,13 +343,6 @@ def export_excel(cut_list, path, *, plan=None, stop=None):
 def subtitle(cut_list):
     """Source line under the heading; nothing when it would only repeat 'Kesim listesi'."""
     return '' if cut_list.title.strip().casefold() in ('kesim listesi', '') else cut_list.title
-
-
-def _numeric(value):
-    try:
-        number(value); return True
-    except ValueError:
-        return False
 
 
 # ----------------------------------------------------------------------------- PDF

@@ -11,6 +11,7 @@ from shapely import affinity, prepare
 from .geometry import polygons, violates_clearance
 from .models import Placement
 from .rotations import search_angles
+from .core.orientation import orient_geometry
 from .validation import validate_result
 
 
@@ -43,8 +44,8 @@ class _PlacementSearch:
 
     def _rotated(self, key):
         if key not in self.rotations:
-            part_id, angle = key
-            self.rotations[key] = affinity.rotate(self.shapes[part_id], angle, origin=(0,0))
+            part_id, angle, mirrored = key
+            self.rotations[key] = orient_geometry(self.shapes[part_id], angle, mirrored)
         return self.rotations[key]
 
     def _occupancy(self, sheet, rows):
@@ -54,9 +55,9 @@ class _PlacementSearch:
         fixed = []
         for row in rows:
             self.checkpoint()
-            key = (row.part_id,row.angle,row.x,row.y,sheet.id)
+            key = (row.part_id,row.angle,row.mirrored,row.x,row.y,sheet.id)
             if key not in self.poses:
-                shape = affinity.translate(self._rotated(key[:2]),row.x,row.y)
+                shape = affinity.translate(self._rotated(key[:3]),row.x,row.y)
                 prepare(shape)
                 left,bottom,right,top = shape.bounds
                 x,y = max(0,math.floor(left/pitch)),max(0,math.floor(bottom/pitch))
@@ -103,13 +104,16 @@ class _PlacementSearch:
         pitch = self.pitch
         edge = self.options.margin+self.options.kerf/2+sheet.geometry_error+part.geometry_error
         clearance = max(self.options.gap,self.options.kerf)+part.geometry_error
-        seed_angles = Counter(row.angle for row in rows if row.part_id==part.id)
-        angles = list(dict.fromkeys([*(a for a,_ in seed_angles.most_common(8)),*search_angles(part,self.options)]))
+        seed_angles = Counter((row.angle,row.mirrored) for row in rows if row.part_id==part.id)
+        variants = ((False, True) if part.allow_mirror else (False,))
+        allowed = [(angle,mirror) for mirror in variants
+                   for angle in search_angles(part,self.options,sheet,mirrored=mirror)[:12]]
+        angles = list(dict.fromkeys([*(pose for pose,_ in seed_angles.most_common(8)),*allowed]))
         proposals = []
         low = math.ceil(edge/pitch)
-        for angle in angles[:(24 if eject else 12)]:
+        for angle,mirrored in angles[:(24 if eject or part.allow_mirror else 12)]:
             self.checkpoint()
-            key = (part.id,angle)
+            key = (part.id,angle,mirrored)
             shape = self._rotated(key)
             x0,y0,x1,y1 = shape.bounds
             span_x,span_y = x1-x0,y1-y0
@@ -141,7 +145,7 @@ class _PlacementSearch:
                 moving = affinity.translate(shape,px,py)
                 blockers = self._blockers(moving,fixed,clearance,eject)
                 if len(blockers)<=eject:
-                    row = Placement(part.id,instance,sheet.id,number,px,py,angle)
+                    row = Placement(part.id,instance,sheet.id,number,px,py,angle,mirrored)
                     rank = (sum(self.area[old.part_id] for old in blockers),len(blockers),y,x)
                     if not blockers:
                         yield rank,row,blockers

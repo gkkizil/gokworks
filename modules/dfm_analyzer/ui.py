@@ -1,24 +1,28 @@
 """DFM Analyzer page: settings | 2D preview with findings | results and details."""
 
 import copy
-from pathlib import Path
+from html import escape
+from pathlib import Path, PureWindowsPath
 
 from PySide6.QtCore import Qt, QSortFilterProxyModel
 from PySide6.QtGui import QStandardItem, QStandardItemModel, QColor
 from PySide6.QtWidgets import (QComboBox, QFileDialog, QFormLayout, QHBoxLayout, QLineEdit, QListWidget,
                                QListWidgetItem, QSplitter, QTableView, QTabWidget, QTextBrowser, QVBoxLayout,
-                               QWidget, QCheckBox, QMenu)
+                               QWidget, QCheckBox, QMenu, QToolButton)
 
 from gui_qt.components import empty_state, BasePage, button, configure_view, fit_columns, label, pane, scroll, NumberSpinBox, section_header
 from gui_qt.theme import COLORS
 from . import controller, reporting
-from .models import SEVERITY_TITLES, STATUS_TITLES, ERROR, WARNING, INFO, NOT_EVALUATED, FAILED
+from .models import SEVERITY_TITLES, ERROR, WARNING, INFO, NOT_EVALUATED, FAILED, PASSED
 from .profiles import load as load_profile
 from .rules import REGISTRY
 from .visualization.view import DfmView
 
-UNITS = (('Otomatik ($INSUNITS)', None), ('mm', 'mm'), ('cm', 'cm'), ('m', 'm'), ('inch', 'inch'))
+UNITS = (('Otomatik', None), ('mm', 'mm'), ('cm', 'cm'), ('m', 'm'), ('inç', 'inch'))
 SEVERITY_ORDER = {ERROR: 0, WARNING: 1, INFO: 2}
+CHECK_STATUS = {PASSED: 'Sorun yok', FAILED: 'İşaret var', NOT_EVALUATED: 'Yapılamadı'}
+PROFILE_TITLES = {'geometry_basic': 'Çizim hataları', 'laser_generic': 'Lazer ve büküm (örnek)'}
+DETAIL_HINT = 'Çizimde bir işarete veya listede bir satıra tıklayın.'
 
 
 class FindingFilter(QSortFilterProxyModel):
@@ -42,27 +46,48 @@ def _number(value):
     return '' if value is None else f'{value:.3f}'.rstrip('0').rstrip('.').replace('.', ',')
 
 
+def _rule_title(rule_id, fallback):
+    rule = REGISTRY.get(rule_id)
+    return rule.name if rule is not None else fallback
+
+
+def _result_headline(summary):
+    if summary['error']:
+        return 'Çizimde hata işaretlendi.', 'warning'
+    if summary['warning']:
+        return 'İşaretli yerleri kontrol edin.', 'warning'
+    if not summary['rules'] or summary['not_evaluated'] == summary['rules']:
+        return 'Kontrol yapılamadı.', 'warning'
+    if summary['not_evaluated']:
+        return 'Bazı kontroller yapılamadı.', 'warning'
+    if summary['info']:
+        return 'Çizimle ilgili bilgi notları var.', 'muted'
+    return 'Yapılan kontrollerde sorun bulunmadı.', 'success'
+
+
 class DfmPage(BasePage):
     def __init__(self, context):
-        super().__init__(context, 'DFM · İmalat uygunluk analizi',
-                         'DXF kesim geometrisini makine kurallarına göre kontrol edin; '
-                         'bulgular çizimin üzerinde gösterilir.')
+        super().__init__(context, 'İmalat uygunluğu',
+                         'DXF çiziminde kesim ve büküm öncesi gözden geçirilecek yerleri bulun.')
         self.result = None
+        self.result_inputs = None
+        self.running_inputs = None
+        self.needs_unit = False
         self.profiles = controller.profiles()
         self.custom_profile = None
-        self.start_button = self.action('Analiz et', self.start, primary=True)
+        self.start_button = self.action('Kontrol et', self.start, primary=True)
         self.stop_button = self.action('Durdur', self.jobs.cancel, locked=False)
         self.open_button = self.action('Sonucu aç…', self.open_result)
         self.save_button = self.action('Rapor kaydet', None)
         menu = QMenu(self.save_button)
-        menu.addAction('JSON analiz sonucu…', lambda: self.save_report('json'))
-        menu.addAction('CSV bulgu listesi…', lambda: self.save_report('csv'))
+        menu.addAction('Sonucu kaydet (JSON)…', lambda: self.save_report('json'))
+        menu.addAction('Bulgu listesini kaydet (CSV)…', lambda: self.save_report('csv'))
         self.save_button.setMenu(menu); self.save_button.setEnabled(False)
         self.controls.remove(self.save_button)
 
         # ---- left: analysis settings --------------------------------------------------
         left = QWidget(); left_layout = QVBoxLayout(left); left_layout.setContentsMargins(0, 0, 4, 0)
-        source, source_layout = pane('Kaynak')
+        source, source_layout = pane('DXF çizimi')
         row = QHBoxLayout(); self.path = QLineEdit(str(self.settings.get('dfm_path', '') or ''))
         self.path.setPlaceholderText('DXF dosyası'); self.path.setClearButtonEnabled(True)
         self.path.setAccessibleName('DXF dosyası')
@@ -72,119 +97,162 @@ class DfmPage(BasePage):
         self.unit = QComboBox()
         for title, value in UNITS:
             self.unit.addItem(title, value)
-        self.unit.setToolTip('DXF $INSUNITS içermiyorsa analiz birim seçmenizi ister.')
-        form.addRow('Birim', self.unit)
-        self.tolerance = NumberSpinBox(3); self.tolerance.setRange(.001, .1); self.tolerance.setSingleStep(.005)
-        self.tolerance.setValue(float(self.settings.get('dfm_tolerance', .01) or .01))
-        self.tolerance.setToolTip('Yay ve eğrilerin düzleştirme hatası; ölçümler bu kadar sapabilir.')
-        form.addRow('Eğri doğruluğu · mm', self.tolerance)
-        self.excluded = QLineEdit(str(self.settings.get('dfm_excluded', '') or ''))
-        self.excluded.setPlaceholderText('ör. ÖLÇÜ; YAZI')
-        form.addRow('Hariç katmanlar', self.excluded)
+        self.unit.setAccessibleName('Çizim birimi')
+        self.unit.setToolTip('DXF dosyasının kendi birimi kullanılır. Çizimde birim bilgisi yoksa burada seçin.')
+        form.addRow('Birim yoksa', self.unit)
         source_layout.addLayout(form)
         left_layout.addWidget(source)
 
-        process, process_layout = pane('Profil ve malzeme', rule=True)
+        process, process_layout = pane('Kontrol ayarları', rule=True)
         pform = QFormLayout(); pform.setSpacing(6)
+        pform.setRowWrapPolicy(QFormLayout.WrapAllRows)
         self.profile = QComboBox()
         self.profile.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
         self.profile.setMinimumContentsLength(10)
         self.fill_profiles()
         self.profile.currentIndexChanged.connect(self.profile_changed)
-        self.load_profile_button = button('Profil dosyası…', self.choose_profile)
-        pform.addRow('Kural profili', self.profile)
-        pform.addRow('', self.load_profile_button)
-        self.material = QLineEdit(str(self.settings.get('dfm_material', '') or ''))
-        self.material.setPlaceholderText('ör. S235JR')
-        pform.addRow('Malzeme', self.material)
+        pform.addRow('Kontrol türü', self.profile)
         self.thickness = NumberSpinBox(3); self.thickness.setRange(0, 200); self.thickness.setSingleStep(.5)
-        self.thickness.setSpecialValueText('girilmedi')
+        self.thickness.setSpecialValueText('Girilmedi')
         self.thickness.setValue(float(self.settings.get('dfm_thickness', 0) or 0))
-        self.thickness.setToolTip('0 = girilmedi: kalınlığa bağlı kurallar “değerlendirilemedi” olur.')
-        pform.addRow('Sac kalınlığı · mm', self.thickness)
+        self.thickness.setToolTip('Lazer kesim ve bükümde bazı ölçü sınırları sac kalınlığına göre hesaplanır.')
+        pform.addRow('Sac kalınlığı (mm)', self.thickness)
+        self.thickness_label = pform.labelForField(self.thickness)
         process_layout.addLayout(pform)
         self.profile_note = label('', 'muted')
         process_layout.addWidget(self.profile_note)
         left_layout.addWidget(process)
 
-        rules, rules_layout = pane('Analiz kuralları', rule=True)
-        self.rule_list = QListWidget(); self.rule_list.setAccessibleName('Analiz kuralları')
+        self.advanced_toggle = QToolButton()
+        self.advanced_toggle.setText('Ayrıntılı ayarlar')
+        self.advanced_toggle.setCheckable(True)
+        self.advanced_toggle.setArrowType(Qt.RightArrow)
+        self.advanced_toggle.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
+        left_layout.addWidget(self.advanced_toggle, alignment=Qt.AlignLeft)
+        self.advanced, advanced_layout = pane()
+        advanced_form = QFormLayout(); advanced_form.setSpacing(6)
+        advanced_form.setRowWrapPolicy(QFormLayout.WrapLongRows)
+        self.material = QLineEdit(str(self.settings.get('dfm_material', '') or ''))
+        self.material.setPlaceholderText('ör. S235JR')
+        self.material.setToolTip('Kontrol ayarlarında malzeme listesi varsa çizimde kullanılacak malzemeyi girin.')
+        advanced_form.addRow('Malzeme', self.material)
+        self.tolerance = NumberSpinBox(3); self.tolerance.setRange(.001, .1); self.tolerance.setSingleStep(.005)
+        self.tolerance.setValue(float(self.settings.get('dfm_tolerance', .01) or .01))
+        self.tolerance.setToolTip('Ölçüm için eğrileri düz parçalara ayırırken kullanılan tolerans.')
+        advanced_form.addRow('Eğri toleransı (mm)', self.tolerance)
+        self.excluded = QLineEdit(str(self.settings.get('dfm_excluded', '') or ''))
+        self.excluded.setPlaceholderText('ör. ÖLÇÜ; YAZI')
+        self.excluded.setToolTip('Kontrol dışı bırakacağınız çizim katmanlarının adını noktalı virgülle ayırın.')
+        advanced_form.addRow('Atlanacak katmanlar', self.excluded)
+        advanced_layout.addLayout(advanced_form)
+        self.load_profile_button = button('Özel kontrol ayarları aç…', self.choose_profile)
+        advanced_layout.addWidget(self.load_profile_button)
+        advanced_layout.addWidget(label('Yapılacak kontroller', 'section'))
+        self.rule_list = QListWidget(); self.rule_list.setAccessibleName('Yapılacak kontroller')
         self.rule_list.setMinimumHeight(160); self.rule_list.setTextElideMode(Qt.ElideRight)
         self.rule_list.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        rules_layout.addWidget(self.rule_list)
-        left_layout.addWidget(rules, 1)
+        advanced_layout.addWidget(self.rule_list)
+        left_layout.addWidget(self.advanced)
+        self.advanced.hide()
+        self.advanced_toggle.toggled.connect(self.advanced.setVisible)
+        self.advanced_toggle.toggled.connect(lambda on: self.advanced_toggle.setArrowType(Qt.DownArrow if on else Qt.RightArrow))
+        left_layout.addStretch(1)
         self.controls += [self.path, self.browse, self.unit, self.tolerance, self.excluded, self.profile,
                           self.load_profile_button, self.material, self.thickness, self.rule_list]
 
         # ---- centre: preview ----------------------------------------------------------
         centre = QWidget(); centre_layout = QVBoxLayout(centre); centre_layout.setContentsMargins(4, 0, 4, 0)
-        self.show_marks = QCheckBox('Bulguları göster'); self.show_marks.setChecked(True)
+        self.show_marks = QCheckBox('İşaretleri göster'); self.show_marks.setChecked(True)
         self.show_marks.toggled.connect(lambda on: self.view.set_show_findings(on))
         self.fit_button = button('Sığdır', lambda: self.view.fit())
-        centre_layout.addWidget(section_header('Geometri önizlemesi', self.show_marks, self.fit_button))
+        centre_layout.addWidget(section_header('Çizim', self.show_marks, self.fit_button))
         self.view = DfmView(); self.view.set_appearance(self.context.appearance)
         self.view.findingClicked.connect(self.select_finding_row)
         centre_layout.addWidget(self.view, 1)
-        self.view_caption = label('Bir DXF seçip “Analiz et” deyin. Kırmızı: hata · Turuncu: uyarı · Gri: bilgi.', 'muted')
+        self.view_caption = label('Çizim, kontrolden sonra burada görünür.', 'muted')
         centre_layout.addWidget(self.view_caption)
 
         # ---- right: results -----------------------------------------------------------
         right = QWidget(); right_layout = QVBoxLayout(right); right_layout.setContentsMargins(4, 0, 0, 0)
-        self.summary = label('Henüz analiz yok.', 'muted')
+        self.summary = label('', 'section')
+        self.result_info = label('', 'muted')
+        self.result_info.setTextFormat(Qt.PlainText)
+        self.result_hint = label('', 'muted')
+        self.input_notice = label('', 'muted')
+        for info in (self.summary, self.result_info, self.result_hint, self.input_notice):
+            info.hide()
         right_layout.addWidget(section_header('Sonuçlar'))
-        right_layout.addWidget(self.summary)
+        for info in (self.summary, self.result_info, self.result_hint, self.input_notice):
+            right_layout.addWidget(info)
         filters = QHBoxLayout()
-        self.search = QLineEdit(); self.search.setPlaceholderText('Bulgu, kural veya parça ara…')
+        self.search = QLineEdit(); self.search.setPlaceholderText('Sonuçlarda ara…')
         self.search.setClearButtonEnabled(True)
         self.severity = QComboBox()
-        for title, value in (('Tüm önemler', ''), ('Hata', ERROR), ('Uyarı', WARNING), ('Bilgi', INFO)):
+        for title, value in (('Tümü', ''), ('Hatalar', ERROR), ('Uyarılar', WARNING), ('Bilgi notları', INFO)):
             self.severity.addItem(title, value)
+        self.severity.setAccessibleName('Sonuç türüne göre süz')
         filters.addWidget(self.search, 1); filters.addWidget(self.severity)
-        right_layout.addLayout(filters)
         self.tabs = QTabWidget()
         self.model = QStandardItemModel(0, 6)
-        self.model.setHorizontalHeaderLabels(['Önem', 'Kural', 'Bulgu', 'Ölçülen', 'Sınır', 'Parça'])
+        self.model.setHorizontalHeaderLabels(['Tür', 'Kontrol', 'Çizimde ne bulundu?', 'Ölçülen', 'Sınır', 'Parça'])
         self.proxy = FindingFilter(self); self.proxy.setSourceModel(self.model)
         self.proxy.setFilterCaseSensitivity(Qt.CaseInsensitive); self.proxy.setFilterKeyColumn(-1)
         self.proxy.setSortRole(Qt.UserRole + 1)
         self.table = QTableView(); self.table.setModel(self.proxy); configure_view(self.table)
-        empty_state(self.table, 'Henüz analiz yapılmadı', 'DXF dosyası seçip Analiz et’e basın; bulgular önem sırasıyla burada listelenir.', 'dfm_analyzer')
+        empty_state(self.table, 'Henüz sonuç yok', 'DXF dosyanızı seçin ve Kontrol et’e basın.', 'dfm_analyzer')
         self.table.setTextElideMode(Qt.ElideRight)
-        fit_columns(self.table, elastic=2, minimum=136, autofit=(0, 1, 3, 4, 5), settings=self.settings, key='dfm_findings')
+        fit_columns(self.table, elastic=2, minimum=100, autofit=(0,), settings=self.settings, key='dfm_findings_simple')
+        for column in (1, 3, 4, 5):
+            self.table.hideColumn(column)
         self.table.selectionModel().selectionChanged.connect(self.finding_selected)
         self.search.textChanged.connect(self.apply_filter); self.severity.currentIndexChanged.connect(self.apply_filter)
         findings_tab = QWidget(); ft = QVBoxLayout(findings_tab); ft.setContentsMargins(0, 4, 0, 0)
+        ft.addLayout(filters)
         ft.addWidget(self.table, 2)
-        self.details = QTextBrowser(); self.details.setOpenLinks(False); self.details.setAccessibleName('Bulgu ayrıntısı')
-        ft.addWidget(self.details, 1)
-        self.tabs.addTab(findings_tab, 'Bulgular')
-        self.outcomes = QStandardItemModel(0, 4)
-        self.outcomes.setHorizontalHeaderLabels(['Durum', 'Kural', 'Sınır', 'Açıklama'])
+        self.details = QTextBrowser(); self.details.setOpenLinks(False); self.details.setAccessibleName('Ölçü ve öneri')
+        self.details.anchorClicked.connect(lambda _: self.show_finding_check())
+        self.details.hide()
+        ft.addWidget(self.details, 2)
+        self.tabs.addTab(findings_tab, 'İşaretli yerler')
+        self.outcomes = QStandardItemModel(0, 2)
+        self.outcomes.setHorizontalHeaderLabels(['Durum', 'Kontrol'])
         self.outcome_table = QTableView(); self.outcome_table.setModel(self.outcomes); configure_view(self.outcome_table)
-        empty_state(self.outcome_table, 'Kural sonucu yok', 'Analizden sonra her kuralın sonucu burada görünür.')
-        fit_columns(self.outcome_table, elastic=3, minimum=180, autofit=(0, 1, 2), settings=self.settings, key='dfm_outcomes')
-        self.tabs.addTab(self.outcome_table, 'Kural sonuçları')
+        self.outcome_table.setTextElideMode(Qt.ElideRight)
+        empty_state(self.outcome_table, 'Henüz kontrol yapılmadı')
+        fit_columns(self.outcome_table, elastic=1, minimum=105, autofit=(0,), settings=self.settings, key='dfm_checks_simple')
+        checks_tab = QWidget(); check_layout = QVBoxLayout(checks_tab); check_layout.setContentsMargins(0, 4, 0, 0)
+        check_layout.addWidget(self.outcome_table, 1)
+        self.outcome_details = QTextBrowser(); self.outcome_details.setAccessibleName('Kontrol açıklaması')
+        self.outcome_details.setOpenLinks(False)
+        check_layout.addWidget(self.outcome_details, 1)
+        self.outcome_table.selectionModel().selectionChanged.connect(self.outcome_selected)
+        self.tabs.addTab(checks_tab, 'Kontroller')
         self.notes = QTextBrowser()
-        self.tabs.addTab(self.notes, 'Kapsam ve notlar')
+        self.tabs.addTab(self.notes, 'Kapsam')
         right_layout.addWidget(self.tabs, 1)
 
         self.splitter = QSplitter(Qt.Horizontal)
         left_scroll = scroll(left); left_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        right.setMinimumWidth(252)
         self.splitter.addWidget(left_scroll); self.splitter.addWidget(centre); self.splitter.addWidget(right)
         self.splitter.setStretchFactor(0, 0); self.splitter.setStretchFactor(1, 3); self.splitter.setStretchFactor(2, 2)
-        self.splitter.setSizes([320, 540, 600])
+        self.splitter.setSizes([246, 460, 420])
         self.layout.addWidget(self.splitter, 1)
         self.finish_layout()
         self.profile_changed()
+        for signal in (self.path.textChanged, self.unit.currentIndexChanged, self.profile.currentIndexChanged,
+                       self.thickness.valueChanged, self.material.textChanged, self.tolerance.valueChanged,
+                       self.excluded.textChanged, self.rule_list.itemChanged):
+            signal.connect(self.update_input_notice)
 
     # ---- profiles --------------------------------------------------------------------
     def fill_profiles(self):
-        wanted = self.settings.get('dfm_profile', 'laser_generic')
+        wanted = self.settings.get('dfm_profile', 'geometry_basic')
         self.profile.blockSignals(True); self.profile.clear()
         for pid, p in self.profiles.items():
-            self.profile.addItem(p.name + ('' if p.verified else '  (doğrulanmamış örnek)'), pid)
+            self.profile.addItem(PROFILE_TITLES.get(pid, p.name), pid)
         if self.custom_profile is not None:
-            self.profile.addItem(self.custom_profile.name + ' · dosya', '__custom__')
+            self.profile.addItem(self.custom_profile.name, '__custom__')
         index = self.profile.findData(wanted)
         self.profile.setCurrentIndex(index if index >= 0 else 0)
         self.profile.blockSignals(False)
@@ -198,28 +266,41 @@ class DfmPage(BasePage):
         if profile is None:
             return
         self.settings.set('dfm_profile', self.profile.currentData())
-        verified = 'Doğrulanmış profil.' if profile.verified else 'Doğrulanmamış örnek başlangıç profili.'
-        first = profile.note.split('. ')[0].rstrip('.') + '.' if profile.note else ''
-        self.profile_note.setText(f'{verified} Sürüm {profile.profile_version}. {first}'.strip())
-        self.profile_note.setToolTip(profile.note)
+        geometry_only = all(REGISTRY[rid].process == 'geometry' and not cfg.get('factor_t')
+                            for rid, cfg in profile.rules.items())
+        if geometry_only:
+            info = 'Açık, kopya ve kesişen çizgiler gibi çizim hatalarına bakar.'
+        elif self.profile.currentData() == 'laser_generic':
+            info = 'Kalınlığı girin. Büküm için çizimde büküm çizgileri gerekir.'
+        else:
+            info = 'Açtığınız dosyadaki kontrol sınırları kullanılır.'
+            if profile.materials:
+                info += ' Ayrıntılı ayarlardan malzeme girin.'
+        self.profile_note.setText(info)
+        self.profile.setToolTip(profile.note)
+        self.thickness.setVisible(not geometry_only)
+        self.thickness_label.setVisible(not geometry_only)
         self.rule_list.clear()
         for rid, cfg in profile.rules.items():
             rule = REGISTRY[rid]
-            limit = []
-            if cfg.get('factor_t'):
-                limit.append(f'{_number(cfg["factor_t"])}×t')
-            if cfg.get('min_mm') is not None:
-                limit.append(f'≥ {_number(cfg["min_mm"])} mm')
-            text = f'{rid} · {rule.name}' + (f'  ({", ".join(limit)})' if limit else '')
-            item = QListWidgetItem(text)
+            item = QListWidgetItem(rule.name)
             item.setData(Qt.UserRole, rid)
-            item.setToolTip(f'{rule.description}\nKullanılan geometri: {rule.uses}\n{rule.assumptions}'.strip())
+            minimum, factor = cfg.get('min_mm'), cfg.get('factor_t')
+            limit_parts = []
+            if minimum is not None:
+                limit_parts.append(f'{_number(minimum)} mm')
+            if factor:
+                limit_parts.append(f'sac kalınlığının {_number(factor)} katı')
+            limit = f'\nKontrol sınırı: {" veya ".join(limit_parts)}' if limit_parts else ''
+            if len(limit_parts) > 1:
+                limit += ' (büyük olan değer).'
+            item.setToolTip(f'{rule.description}{limit}\n{rid}')
             item.setFlags(item.flags() | Qt.ItemIsUserCheckable)
             item.setCheckState(Qt.Checked if cfg.get('enabled', True) else Qt.Unchecked)
             self.rule_list.addItem(item)
 
     def choose_profile(self):
-        path, _ = QFileDialog.getOpenFileName(self, 'DFM profil dosyası', '', 'DFM profili (*.json)')
+        path, _ = QFileDialog.getOpenFileName(self, 'Özel kontrol ayarlarını aç', '', 'Kontrol ayarları (*.json)')
         if not path:
             return
         try:
@@ -228,7 +309,18 @@ class DfmPage(BasePage):
             self.set_status(str(error), True); return
         self.settings.set('dfm_profile', '__custom__')
         self.fill_profiles(); self.profile_changed()
-        self.set_status(f'Profil okundu: {self.custom_profile.name}')
+        self.update_input_notice()
+        self.set_status(f'Kontrol ayarları açıldı: {self.custom_profile.name}')
+
+    def input_signature(self):
+        return (self.path.text().strip(), self.current_profile(), self.unit.currentData(),
+                self.thickness.value(), self.material.text().strip(), self.tolerance.value(),
+                self.excluded.text(), tuple(self.rule_list.item(i).checkState() for i in range(self.rule_list.count())))
+
+    def update_input_notice(self, *args):
+        changed = self.result_inputs is not None and self.result_inputs != self.input_signature()
+        self.input_notice.setText('Bu sonuç önceki ayarlara ait. Yenilemek için Kontrol et’e basın.' if changed else '')
+        self.input_notice.setVisible(changed)
 
     # ---- analysis --------------------------------------------------------------------
     def choose_file(self):
@@ -241,13 +333,16 @@ class DfmPage(BasePage):
             return
         path = Path(self.path.text().strip())
         if not self.path.text().strip() or not path.is_file():
-            self.set_status('Önce mevcut bir DXF dosyası seçin.', True); return
+            self.set_status('Kontrol etmek için bir DXF dosyası seçin.', True); return
         profile = copy.deepcopy(self.current_profile())
         for i in range(self.rule_list.count()):
             item = self.rule_list.item(i)
             profile.rules[item.data(Qt.UserRole)]['enabled'] = item.checkState() == Qt.Checked
         if not any(cfg.get('enabled', True) for cfg in profile.rules.values()):
-            self.set_status('En az bir kural seçin.', True); return
+            self.set_status('Ayrıntılı ayarlardan en az bir kontrol seçin.', True)
+            self.advanced_toggle.setChecked(True)
+            self.rule_list.setFocus()
+            return
         thickness = self.thickness.value() or None
         options = dict(thickness=thickness, material=self.material.text().strip(), unit=self.unit.currentData(),
                        tolerance=self.tolerance.value(),
@@ -255,7 +350,8 @@ class DfmPage(BasePage):
         for key, value in (('dfm_path', str(path)), ('dfm_thickness', thickness or 0), ('dfm_material', options['material']),
                            ('dfm_tolerance', options['tolerance']), ('dfm_excluded', self.excluded.text())):
             self.settings.set(key, value)
-        self.set_status('DFM analizi başlatıldı…')
+        self.running_inputs = self.input_signature()
+        self.set_status('Çizim kontrol ediliyor…')
         self.jobs.start(self, controller.worker(str(path), profile, options))
 
     def handle_events(self, events):
@@ -265,28 +361,53 @@ class DfmPage(BasePage):
                 self.set_status(f'{text}…')
                 self.progressChanged.emit(index, total)
             elif kind == 'dfm_result':
-                self.show_result(value)
-            elif kind == 'job_error' and 'birim' in str(value.get('error', '')).casefold():
-                self.unit.setFocus()
+                self.show_result(value, inputs=self.running_inputs)
+            elif kind == 'dfm_units_required':
+                self.needs_unit = True
+                self.set_status(value, True)
         super().handle_events(events)
+
+    def job_finished(self):
+        if self.needs_unit:
+            self.needs_unit = False
+            self.unit.setFocus()
 
     def set_busy(self, busy):
         super().set_busy(busy)
         self.save_button.setEnabled(not busy and self.result is not None)
 
     # ---- results ---------------------------------------------------------------------
-    def show_result(self, result):
+    def show_result(self, result, *, inputs=None):
         self.result = result
+        self.result_inputs = inputs
+        self.update_input_notice()
         self.view.set_result(result)
         s = result.summary()
-        self.summary.setText(f'{s["rules"]} kural · {s["passed"]} geçti · {s["failed"]} bulgulu · '
-                             f'{s["not_evaluated"]} değerlendirilemedi\n'
-                             f'{s["error"]} hata · {s["warning"]} uyarı · {s["info"]} bilgi · {len(result.parts)} parça')
-        colours = COLORS[self.context.appearance]
-        tone = {ERROR: colours['danger'], WARNING: colours['warning'], INFO: colours['muted']}
+        headline, tone = _result_headline(s)
+        self.summary.setText(headline)
+        self.summary.show()
+        counts = [f'{s[k]} {title}' for k, title in (('error', 'hata'), ('warning', 'uyarı'), ('info', 'bilgi notu'),
+                                                     ('not_evaluated', 'kontrol yapılamadı')) if s[k]]
+        if not counts:
+            counts = [f'{s["passed"]} kontrol yapıldı']
+        self.result_hint.setText(' · '.join(counts))
+        self.result_hint.show()
+        kind = 'Kontrol edilen çizim' if inputs is not None else 'Kaydedilmiş sonuç'
+        file = PureWindowsPath(result.source).name
+        profile_title = result.profile_name
+        thickness = f' · {_number(result.thickness_mm)} mm sac' if result.thickness_mm is not None else ''
+        source_hint = ''
+        if result.profile_id == 'laser_generic' and not result.profile_verified:
+            source_hint = '\nÖrnek sınırlar · Makineye göre doğrulayın.'
+        elif not result.profile_verified:
+            source_hint = '\nAyar dosyasındaki sınırlar doğrulanmamış.'
+        self.result_info.setText(f'{kind}: {file}\n{profile_title}{thickness}{source_hint}')
+        self.result_info.setToolTip(result.source)
+        self.result_info.show()
         self.model.removeRows(0, self.model.rowCount())
         for index, f in enumerate(result.findings):
-            cells = [SEVERITY_TITLES[f.severity], f.rule_id, f.message, _number(f.measured), _number(f.limit), f.part]
+            cells = [SEVERITY_TITLES[f.severity], f'{f.rule_id} {_rule_title(f.rule_id, f.rule_name)}',
+                     f.message, _number(f.measured), _number(f.limit), f.part]
             sort = [SEVERITY_ORDER[f.severity], f.rule_id, f.message, f.measured if f.measured is not None else -1,
                     f.limit if f.limit is not None else -1, f.part]
             row = []
@@ -294,33 +415,50 @@ class DfmPage(BasePage):
                 item = QStandardItem(text); item.setEditable(False)
                 item.setData(index, Qt.UserRole); item.setData(key, Qt.UserRole + 1)
                 row.append(item)
-            row[0].setForeground(QColor(tone[f.severity])); row[0].setData(f.severity, Qt.UserRole + 2)
+            row[0].setData(f.severity, Qt.UserRole + 2)
+            row[2].setToolTip(f.message)
             self.model.appendRow(row)
         self.proxy.sort(0)
         self.outcomes.removeRows(0, self.outcomes.rowCount())
-        for o in result.outcomes:
-            cells = [STATUS_TITLES[o.status], f'{o.rule_id} · {o.rule_name}', _number(o.limit),
-                     o.reason if o.status == NOT_EVALUATED else (f'{o.findings} bulgu' if o.status == FAILED else o.reason)]
+        order = {NOT_EVALUATED: 0, FAILED: 1, PASSED: 2}
+        for index, o in sorted(enumerate(result.outcomes), key=lambda item: order[item[1].status]):
+            cells = [CHECK_STATUS[o.status], _rule_title(o.rule_id, o.rule_name)]
             items = [QStandardItem(c) for c in cells]
             for item in items:
                 item.setEditable(False)
-            if o.status == NOT_EVALUATED:
-                items[0].setForeground(QColor(colours['warning']))
+                item.setData(index, Qt.UserRole)
+                item.setToolTip(f'{cells[1]}\n{o.reason}' if o.reason else cells[1])
             self.outcomes.appendRow(items)
+        self.colour_rows()
         self.notes.setPlainText('\n'.join([result.scope, ''] + result.notes +
-                                          ['', f'Profil: {result.profile_name} · sürüm {result.profile_version}'
-                                           + ('' if result.profile_verified else ' · doğrulanmamış örnek'),
-                                           f'Kaynak: {result.source}', f'SHA-256: {result.sha256}',
-                                           f'Analiz: {result.analysed_at}']))
-        self.details.clear()
-        self.save_button.setEnabled(True)
-        self.view_caption.setText(f'{Path(result.source).name} · {len(result.findings)} bulgu. Bulguya tıklayınca geometrisine gidilir.')
-        if s['error'] or s['warning']:
-            self.set_status(f'Analiz tamamlandı: {s["error"]} hata, {s["warning"]} uyarı, {s["not_evaluated"]} kural değerlendirilemedi.',
-                            tone='warning')
+                                          ['', f'Kontrol ayarları: {profile_title} · sürüm {result.profile_version}',
+                                           f'Kaynak dosya: {result.source}']))
+        empty_state(self.table, 'Çizimde işaret yok',
+                    'Yapılamayan kontrolleri Kontroller sekmesinden inceleyin.' if s['not_evaluated'] else '', 'dfm_analyzer')
+        self.details.setPlainText(DETAIL_HINT if result.findings else '')
+        self.details.setVisible(bool(result.findings))
+        self.outcome_details.setPlainText('Açıklamasını görmek için bir kontrol seçin.')
+        self.save_button.setEnabled(not self.busy)
+        self.view_caption.setText('Kırmızı: hata · Turuncu: uyarı · Gri: bilgi' if result.findings else '')
+        if result.findings:
+            self.tabs.setCurrentIndex(0)
+        elif s['not_evaluated']:
+            self.tabs.setCurrentIndex(1)
+            self.outcome_table.selectRow(0)
         else:
-            self.set_status(f'Analiz tamamlandı: seçili kurallarda bulgu yok ({s["not_evaluated"]} kural değerlendirilemedi).',
-                            tone='success')
+            self.tabs.setCurrentIndex(0)
+        self.set_status(headline, tone=tone)
+
+    def colour_rows(self):
+        colours = COLORS[self.context.appearance]
+        tone = {ERROR: colours['danger'], WARNING: colours['warning'], INFO: colours['muted']}
+        for index in range(self.model.rowCount()):
+            item = self.model.item(index, 0)
+            item.setForeground(QColor(tone[item.data(Qt.UserRole + 2)]))
+        for index in range(self.outcomes.rowCount()):
+            item = self.outcomes.item(index, 0)
+            if self.result.outcomes[item.data(Qt.UserRole)].status == NOT_EVALUATED:
+                item.setForeground(QColor(colours['warning']))
 
     def apply_filter(self, *args):
         self.proxy.set_filter(self.severity.currentData() or '', self.search.text().strip())
@@ -328,34 +466,69 @@ class DfmPage(BasePage):
     def finding_selected(self, *args):
         rows = self.table.selectionModel().selectedRows()
         if not rows or self.result is None:
+            if self.result is not None:
+                self.details.setPlainText(DETAIL_HINT if self.result.findings else '')
+                self.view.select(None)
             return
         index = rows[0].data(Qt.UserRole)
         f = self.result.findings[index]
         self.view.select(index)
-        lines = [f'<b>{f.rule_id} · {f.rule_name}</b>', f'Önem: {SEVERITY_TITLES[f.severity]}' + (f' · {f.part}' if f.part else ''),
-                 '', f.message]
+        lines = [f'<b>{escape(_rule_title(f.rule_id, f.rule_name))}</b>',
+                 escape(SEVERITY_TITLES[f.severity] + (f' · {f.part}' if f.part else '')),
+                 '', escape(f.message)]
+        measures = []
         if f.measured is not None:
-            lines.append(f'Ölçülen değer: {_number(f.measured)} {f.unit}')
+            measures.append(f'Ölçülen: {_number(f.measured)} {f.unit}')
         if f.limit is not None:
-            lines.append(f'Profil sınırı: {_number(f.limit)} {f.unit}')
-        if f.difference is not None and f.measured is not None and f.limit is not None:
-            lines.append(f'Fark: {_number(f.difference)} {f.unit}')
-        lines += ['', f'<b>Öneri:</b> {f.suggestion}']
-        rule = REGISTRY.get(f.rule_id)
-        if rule is not None:
-            outcome = next((o for o in self.result.outcomes if o.rule_id == f.rule_id), None)
-            reference = outcome.reference if outcome is not None else rule.reference
-            if reference:
-                lines.append(f'Kaynak: {reference}')
-            if rule.assumptions:
-                lines.append(f'Varsayım: {rule.assumptions}')
-        if f.entities:
-            lines.append('DXF nesneleri: ' + ', '.join(f.entities[:12]))
+            measures.append(f'Kontrol sınırı: {_number(f.limit)} {f.unit}')
+        if measures:
+            lines.append(escape(' · '.join(measures)))
+        if f.suggestion:
+            lines.extend(['', f'<b>Ne yapabilirsiniz?</b><br>{escape(f.suggestion)}'])
+        if any(o.rule_id == f.rule_id for o in self.result.outcomes):
+            lines.extend(['', '<a href="check">Ölçüm yöntemini ve sınırın kaynağını göster</a>'])
         self.details.setHtml('<br>'.join(lines))
+
+    def show_finding_check(self):
+        rows = self.table.selectionModel().selectedRows()
+        if not rows or self.result is None:
+            return
+        rule_id = self.result.findings[rows[0].data(Qt.UserRole)].rule_id
+        for row in range(self.outcomes.rowCount()):
+            outcome = self.result.outcomes[self.outcomes.item(row, 0).data(Qt.UserRole)]
+            if outcome.rule_id == rule_id:
+                self.tabs.setCurrentIndex(1)
+                self.outcome_table.selectRow(row)
+                self.outcome_table.scrollTo(self.outcomes.index(row, 0))
+                break
+
+    def outcome_selected(self, *args):
+        rows = self.outcome_table.selectionModel().selectedRows()
+        if not rows or self.result is None:
+            self.outcome_details.setPlainText('Açıklamasını görmek için bir kontrol seçin.')
+            return
+        outcome = self.result.outcomes[rows[0].data(Qt.UserRole)]
+        lines = [f'<b>{escape(_rule_title(outcome.rule_id, outcome.rule_name))}</b>',
+                 escape(CHECK_STATUS[outcome.status])]
+        if outcome.status == FAILED:
+            lines.append(f'{outcome.findings} işaret var. İşaretli yerler sekmesinden inceleyin.')
+        if outcome.reason:
+            reason_label = 'Neden yapılamadı?' if outcome.status == NOT_EVALUATED else 'Bakılan öğeler'
+            lines.extend(['', f'<b>{reason_label}</b>', escape(outcome.reason)])
+        if outcome.limit is not None:
+            lines.append(escape(f'Kontrol sınırı: {_number(outcome.limit)} {outcome.unit}'))
+        if outcome.assumptions:
+            lines.extend(['', '<b>Ölçüm yöntemi ve girdiler</b>',
+                          '<br>'.join(escape(str(value)) for value in outcome.assumptions.splitlines())])
+        if outcome.reference:
+            lines.extend(['', '<b>Sınırın kaynağı</b>', escape(str(outcome.reference))])
+        lines.append(f'<small>{escape(outcome.rule_id)}</small>')
+        self.outcome_details.setHtml('<br>'.join(lines))
 
     def select_finding_row(self, index):
         for row in range(self.proxy.rowCount()):
             if self.proxy.index(row, 0).data(Qt.UserRole) == index:
+                self.tabs.setCurrentIndex(0)
                 self.table.selectRow(row); break
 
     # ---- files -----------------------------------------------------------------------
@@ -363,8 +536,8 @@ class DfmPage(BasePage):
         if self.result is None:
             return
         stem = Path(self.result.source).stem + '_DFM'
-        filters = {'json': 'DFM analiz sonucu (*.json)', 'csv': 'CSV (*.csv)'}
-        path, _ = QFileDialog.getSaveFileName(self, 'DFM raporu kaydet', f'{stem}.{kind}', filters[kind])
+        filters = {'json': 'Kontrol sonucu (*.json)', 'csv': 'Bulgu listesi (*.csv)'}
+        path, _ = QFileDialog.getSaveFileName(self, 'Raporu kaydet', f'{stem}.{kind}', filters[kind])
         if not path:
             return
         try:
@@ -374,17 +547,17 @@ class DfmPage(BasePage):
         self.set_status(f'Rapor kaydedildi: {path}')
 
     def open_result(self):
-        path, _ = QFileDialog.getOpenFileName(self, 'DFM analiz sonucu aç', '', 'DFM analiz sonucu (*.json)')
+        path, _ = QFileDialog.getOpenFileName(self, 'Kaydedilmiş sonucu aç', '', 'Kontrol sonucu (*.json)')
         if not path:
             return
         try:
             result = reporting.read_json(path)
         except (OSError, ValueError, TypeError, KeyError) as error:
-            self.set_status(f'Analiz sonucu açılamadı: {error}', True); return
+            self.set_status(f'Kontrol sonucu açılamadı: {error}', True); return
         self.show_result(result)
-        self.set_status(f'Analiz sonucu açıldı: {Path(path).name}')
+        self.set_status(f'Kontrol sonucu açıldı: {Path(path).name}')
 
     def theme_changed(self):
         self.view.set_appearance(self.context.appearance)
         if self.result is not None:
-            self.show_result(self.result)
+            self.colour_rows()

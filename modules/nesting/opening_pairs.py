@@ -48,7 +48,8 @@ def build_pairs(options, parts, checkpoint):
         for insert in candidates:
             checkpoint()
             if (not remaining[insert.id] or insert.id==host.id or sizes[insert.id]>=area
-                    or angles[host.id]!=angles[insert.id]):
+                    or angles[host.id]!=angles[insert.id] or host.allow_mirror or insert.allow_mirror
+                    or host.grain_locked != insert.grain_locked or host.grain_angle != insert.grain_angle):
                 continue
             shape = geometry[insert.id]
             left,bottom,right,top = shape.bounds

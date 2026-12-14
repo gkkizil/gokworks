@@ -37,21 +37,64 @@ def test_cut_list_merges_identical_pieces_groups_by_section_and_sorts_longest_fi
     assert cut.missing and 'PLATFORM / 60 x 40 x 5.0<9>' == cut.missing[0][0]
 
 
-def test_excel_has_one_row_per_piece_with_numbers_angles_and_totals(tmp_path):
+def test_excel_groups_pieces_for_printing_and_keeps_numeric_values(tmp_path):
     path = tmp_path/'kesim.xlsx'
     export_excel(from_scan(scan_result()), path)
     book = load_workbook(path)
     assert book.sheetnames == ['Kesim listesi', 'Özet', 'Eksik bilgi']
     sheet = book['Kesim listesi']
-    rows = [r for r in sheet.iter_rows(values_only=True) if isinstance(r[0], int)]
-    assert [(r[1], r[3], r[4], r[5], r[6]) for r in rows] == [
-        ('40 x 40 x 3.2', 861.76, 2, None, None),
-        ('60 x 40 x 5.0', 857.32, 2, 45.0, 45.0), ('60 x 40 x 5.0', 152.9, 6, 45.0, 0.0),
-        ('100 x 50 x 4.0', 255.0, 2, 30.0, None)]
-    total = next(r for r in sheet.iter_rows(values_only=True) if r[1] == 'TOPLAM')
-    assert total[4] == 12
+    assert sheet['A1'].value == 'Profil kesim listesi'
+    assert sheet['A2'].value == 'PLATFORM.SLDPRT · Varsayılan'
+    rows = list(sheet.values)
+    headers = [row for row in rows if row[0] == 'Poz']
+    assert headers == [('Poz', 'Boy (mm)', 'Adet', 'Açı 1', 'Açı 2', 'Toplam (m)', 'Parça')] * 3
+    assert [row[0] for row in rows if isinstance(row[0], str) and 'Malzeme' in row[0]] == [
+        '40 x 40 x 3.2 · Malzeme ST-37 · 2 adet · 1,72 m',
+        '60 x 40 x 5.0 · Malzeme ST-37 · 8 adet · 2,63 m',
+        '100 x 50 x 4.0 · Malzeme ST-37 · 2 adet · 0,51 m',
+    ]
+    parts = [row for row in rows if isinstance(row[0], int)]
+    assert [row[:5] for row in parts] == [
+        (1, 861.76, 2, None, None), (2, 857.32, 2, 45, 45),
+        (3, 152.9, 6, 45, 0), (4, 255, 2, 30, None),
+    ]
+    assert [row[5] for row in parts] == pytest.approx([1.72352, 1.71464, 0.9174, 0.51])
+    assert parts[2][6] == '60 x 40 x 5.0<55>, 60 x 40 x 5.0<57>'
+    assert sheet['E12'].number_format == '0"°"'
+    assert sheet['B12'].number_format == '0.0'
+    assert sheet['B12'].font.bold and sheet['A12'].fill.fgColor.rgb.endswith('F3F4F6')
+    assert sheet['A6'].fill.fgColor.rgb.endswith('1F2937')
+    assert sheet.print_title_rows == '$6:$6'
+    assert sheet.page_setup.orientation == 'portrait'
+    assert sheet.page_setup.paperSize == int(sheet.PAPERSIZE_A4)
+    assert sheet.page_setup.fitToWidth == 1
     summary = list(book['Özet'].iter_rows(values_only=True))
     assert summary[2][:3] == ('60 x 40 x 5.0', 'ST-37', 8)
+    assert summary[-1][2:] == pytest.approx((12, 4.86556))
+    assert book['Eksik bilgi']['A2'].value == 'PLATFORM / 60 x 40 x 5.0<9>'
+
+
+def test_excel_omits_empty_columns_for_a_manual_cut_list(tmp_path):
+    path = tmp_path/'manuel.xlsx'
+    project = Project([Demand('a', '40×40×2', 'S235JR', '1200', 4)])
+    export_excel(from_project(project), path)
+    sheet = load_workbook(path).active
+    assert sheet.max_column == 4
+    assert [row for row in sheet.values if isinstance(row[0], int)] == [(1, 1200, 4, 4.8)]
+    assert ('Poz', 'Boy (mm)', 'Adet', 'Toplam (m)') in list(sheet.values)
+
+
+def test_excel_wraps_long_part_names_without_interpreting_them_as_formulas(tmp_path):
+    path = tmp_path/'parca.xlsx'
+    label = '=Konsol ' + 'takviye profili ' * 8
+    rows = [ScanRow('1', 'C:/m/PLATFORM.SLDPRT', '', label, '60 x 40', 'S235', '255', 2, '', '0')]
+    export_excel(from_scan(ScanResult('C:/m/PLATFORM.SLDPRT', '', rows)), path)
+    sheet = load_workbook(path).active
+    assert sheet['D6'].value == 'Açı 1' and sheet['E6'].value == 'Açı 2'
+    assert sheet['D7'].value is None and sheet['E7'].value == 0
+    part = sheet['G7']
+    assert part.value == label and part.data_type == 's' and part.alignment.wrap_text
+    assert sheet.row_dimensions[part.row].height > sheet.sheet_format.defaultRowHeight
 
 
 @pytest.mark.skipif(not shutil.which('pdftotext'), reason='pdftotext not installed')
@@ -81,5 +124,7 @@ def test_solidworks_tab_buttons_save_the_scanned_cut_list(page, qtbot, tmp_path,
     monkeypatch.setattr(QFileDialog, 'getSaveFileName', lambda *a, **k: (str(target), ''))
     p.scan_excel_button.click(); qtbot.waitUntil(lambda: not w.jobs.busy, timeout=10000)
     assert (tmp_path/'liste.xlsx').is_file() and 'Kesim listesi kaydedildi' in p.status_text
+    sheet = load_workbook(tmp_path/'liste.xlsx').active
+    assert [row[0] for row in sheet.values].count('Poz') == 3
     p.scan_pdf_button.click(); qtbot.waitUntil(lambda: not w.jobs.busy, timeout=10000)
     assert (tmp_path/'liste.pdf').read_bytes().startswith(b'%PDF-')

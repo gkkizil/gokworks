@@ -76,7 +76,7 @@ MODULES = (
     ('hydraulic_unit', 'Hidrolik ünite', 'MÜHENDİSLİK HESAPLARI'),
     ('profile_cutting', 'Profil kesim', 'MÜHENDİSLİK HESAPLARI'),
     ('shaft_generator', 'Parametrik mil', 'ÜRETİM'),
-    ('dfm_analyzer', 'DFM · İmalat uygunluğu', 'ÜRETİM'),
+    ('dfm_analyzer', 'İmalat uygunluğu', 'ÜRETİM'),
     ('sheet_unfolding', 'Sac açınımı', 'ÜRETİM'),
     ('press_brake', 'Abkant simülasyonu', 'ÜRETİM'),
     ('automatic_drawing', 'Otomatik teknik resim', 'ÜRETİM'),

@@ -38,6 +38,12 @@ def refine_stock(project, plates, place, bounds, checkpoint, commit, *, pending=
         p = parts[row.part_id]
         return p.material==sheet.material and abs(p.thickness-sheet.thickness)<=1e-7
 
+    def row_bounds(row):
+        return bounds(row.part_id, row.angle, True) if row.mirrored else bounds(row.part_id, row.angle)
+
+    def direction_fits(row, sheet):
+        return angle_allowed(parts[row.part_id], project.options, row.angle, sheet, mirrored=row.mirrored)
+
     def normalize(draft):
         counts = Counter(); normalized = []
         for sheet,_,rows in draft:
@@ -57,7 +63,7 @@ def refine_stock(project, plates, place, bounds, checkpoint, commit, *, pending=
         original = []
         for row in rows:
             guard()
-            x0,y0,x1,y1 = bounds(row.part_id,row.angle)
+            x0,y0,x1,y1 = row_bounds(row)
             pad = parts[row.part_id].geometry_error
             original.append((row,row.x+x0-pad,row.y+y0-pad,row.x+x1+pad,row.y+y1+pad))
         left = min(p[1] for p in original)
@@ -70,8 +76,6 @@ def refine_stock(project, plates, place, bounds, checkpoint, commit, *, pending=
             for row in rows:
                 guard()
                 angle = (row.angle+turn)%360
-                if not angle_allowed(parts[row.part_id],project.options,angle):
-                    break
                 x,y = (-row.y,row.x) if turn==90 else (row.y,-row.x)
                 rotated.append(replace(row,x=x,y=y,angle=angle))
             else:
@@ -85,7 +89,8 @@ def refine_stock(project, plates, place, bounds, checkpoint, commit, *, pending=
             return None
         edge = project.options.margin+project.options.kerf/2+sheet.geometry_error
         for left,bottom,right,top,rows in options:
-            if right-left+2*edge <= sheet.width+1e-7 and top-bottom+2*edge <= sheet.height+1e-7:
+            if (right-left+2*edge <= sheet.width+1e-7 and top-bottom+2*edge <= sheet.height+1e-7
+                    and all(direction_fits(row, sheet) for row in rows)):
                 dx,dy = edge-left,edge-bottom
                 return [replace(row,x=row.x+dx,y=row.y+dy) for row in rows]
         return None
@@ -170,8 +175,9 @@ def refine_stock(project, plates, place, bounds, checkpoint, commit, *, pending=
                 point = place(parts[old.part_id],sheet,previous,precise,guard)
                 guard()
                 if point is not None:
-                    x,y,angle = point
-                    previous.append(replace(old,sheet_id=sheet.id,sheet_number=number,x=x,y=y,angle=angle))
+                    x,y,angle,*orientation = point
+                    previous.append(replace(old,sheet_id=sheet.id,sheet_number=number,x=x,y=y,angle=angle,
+                                            mirrored=bool(orientation and orientation[0])))
                     break
             else:
                 return None
@@ -197,7 +203,7 @@ def refine_stock(project, plates, place, bounds, checkpoint, commit, *, pending=
                 extents = []
                 for row in rows:
                     guard()
-                    x0,y0,x1,y1 = bounds(row.part_id,row.angle)
+                    x0,y0,x1,y1 = row_bounds(row)
                     pad = parts[row.part_id].geometry_error
                     extents.append((row,row.x+x0-pad,row.y+y0-pad,row.x+x1+pad,row.y+y1+pad))
                 xs = [edge-left]
@@ -213,7 +219,8 @@ def refine_stock(project, plates, place, bounds, checkpoint, commit, *, pending=
                         for row,x0,y0,x1,y1 in extents:
                             guard()
                             if (x0+dx>=edge-1e-7 and y0+dy>=edge-1e-7
-                                    and x1+dx<=sheet.width-edge+1e-7 and y1+dy<=sheet.height-edge+1e-7):
+                                    and x1+dx<=sheet.width-edge+1e-7 and y1+dy<=sheet.height-edge+1e-7
+                                    and direction_fits(row, sheet)):
                                 keep.append(replace(row,x=row.x+dx,y=row.y+dy))
                             else:
                                 move.append(row)
@@ -285,7 +292,7 @@ def refine_stock(project, plates, place, bounds, checkpoint, commit, *, pending=
                 raise YieldBeam()
 
         def poses(rows):
-            return tuple(sorted((p.part_id, p.angle, p.x, p.y) for p in rows))
+            return tuple(sorted((p.part_id, p.angle, p.mirrored, p.x, p.y) for p in rows))
 
         def rank(plates):
             occupied = [p for p in plates if p[2]]
@@ -315,8 +322,9 @@ def refine_stock(project, plates, place, bounds, checkpoint, commit, *, pending=
                         point = tested[query]
                         if point is None:
                             continue
-                        x, y, angle = point
-                        placed = replace(old, sheet_id=sheet.id, sheet_number=number, x=x, y=y, angle=angle)
+                        x, y, angle, *orientation = point
+                        placed = replace(old, sheet_id=sheet.id, sheet_number=number, x=x, y=y, angle=angle,
+                                         mirrored=bool(orientation and orientation[0]))
                         child = state[:index] + ((sheet, number, (*previous, placed)),) + state[index+1:]
                         signature = tuple(sorted((s.id, poses(rows)) for s, _, rows in child))
                         children.setdefault(signature, child)

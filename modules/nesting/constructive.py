@@ -11,12 +11,12 @@ from datetime import datetime, timezone
 import random
 import time
 
-from shapely import affinity
 
 from . import ENGINE, ENGINE_VERSION
-from .layout_score import layout_score
+from .layout_score import layout_rank
 from .models import Placement, Result
 from .rotations import allowed_angles, search_angles
+from .core.orientation import orient_geometry
 from .validation import validate_result
 
 
@@ -58,7 +58,7 @@ def nest(project, *, deadline, initial=None, stop=None, progress=None, cardinal_
         ENGINE,ENGINE_VERSION,0.,0,datetime.now(timezone.utc).isoformat())
     if initial is not None:
         validate_result(project,best,complete=False)
-    best_score = layout_score(project,best); attempts = 0; shapes = {}; orientations = {}
+    best_score = layout_rank(project,best); attempts = 0; shapes = {}; orientations = {}
     gap = max(o.gap,o.kerf); edge = o.margin+o.kerf/2
     instances = [(p,i) for p in project.parts for i in range(1,p.quantity+1)]
     rng = random.Random(o.seed)
@@ -73,37 +73,41 @@ def nest(project, *, deadline, initial=None, stop=None, progress=None, cardinal_
             shapes[part.id] = part.polygon
         return shapes[part.id]
 
-    def variants(part):
-        if part.id not in orientations:
+    def variants(part, sheet):
+        stock_key = (part.id, sheet.grain_angle)
+        if stock_key not in orientations:
             checkpoint()
             shape = contour(part)
-            angles = (0.,90.) if cardinal_only and allowed_angles(part,o) is None else search_angles(part,o)
-            # Proposals only: leave exhaustive/free-angle work to Sparrow/NFP.
-            if len(angles) > 16 and o.angles is not None:
-                selected = {min(angles,key=lambda a:abs((a-360*i/16+180)%360-180)) for i in range(16)}
-                angles = [a for a in angles if a in selected]
-            angles = angles[:16]
             padding = gap/2+part.geometry_error
             rows = []; seen = set()
-            left,bottom,right,top = shape.bounds
-            for angle in angles:
-                checkpoint()
-                if angle==0.:
-                    a,b,c,d = left,bottom,right,top
-                elif angle==90.:
-                    a,b,c,d = -top,left,-bottom,right
-                else:
-                    a,b,c,d = affinity.rotate(shape,angle,origin=(0,0)).bounds
-                key = (round(c-a,9),round(d-b,9))
-                if key in seen: continue
-                seen.add(key)
-                rows.append((c-a+2*padding,d-b+2*padding,angle,a,b,padding))
-            orientations[part.id] = rows
-        return orientations[part.id]
+            for mirrored in ((False, True) if part.allow_mirror else (False,)):
+                allowed = allowed_angles(part,o,sheet,mirrored=mirrored)
+                angles = (0.,90.) if cardinal_only and allowed is None else search_angles(part,o,sheet,mirrored=mirrored)
+                # Proposals only: leave exhaustive/free-angle work to Sparrow/NFP.
+                if len(angles) > 16 and allowed is not None:
+                    selected = {min(angles,key=lambda a:abs((a-360*i/16+180)%360-180)) for i in range(16)}
+                    angles = [a for a in angles if a in selected]
+                left,bottom,right,top = shape.bounds
+                if mirrored:
+                    bottom,top = -top,-bottom
+                for angle in angles[:16]:
+                    checkpoint()
+                    if angle==0.:
+                        a,b,c,d = left,bottom,right,top
+                    elif angle==90.:
+                        a,b,c,d = -top,left,-bottom,right
+                    else:
+                        a,b,c,d = orient_geometry(shape,angle,mirrored).bounds
+                    key = (round(c-a,9),round(d-b,9))
+                    if key in seen: continue
+                    seen.add(key)
+                    rows.append((c-a+2*padding,d-b+2*padding,angle,a,b,padding,mirrored))
+            orientations[stock_key] = rows
+        return orientations[stock_key]
 
-    def position(part, free, rule, along_y):
+    def position(part, sheet, free, rule, along_y):
         winner = None
-        for width,height,angle,x0,y0,padding in variants(part):
+        for width,height,angle,x0,y0,padding,mirrored in variants(part,sheet):
             for left,bottom,right,top in free:
                 checkpoint()
                 dw,dh = right-left-width,top-bottom-height
@@ -115,7 +119,7 @@ def nest(project, *, deadline, initial=None, stop=None, progress=None, cardinal_
                        (*corner,short,area) if rule == 'bottom' else (short,long,area))
                 key = (*key,*corner,angle)
                 if winner is None or key < winner[0]:
-                    winner = (key,left+padding-x0,bottom+padding-y0,angle,
+                    winner = (key,left+padding-x0,bottom+padding-y0,angle,mirrored,
                               (left,bottom,left+width,bottom+height))
         return winner
 
@@ -156,7 +160,7 @@ def nest(project, *, deadline, initial=None, stop=None, progress=None, cardinal_
                 area,long,short,noise = metrics[item[0].id]
                 return ((long,area) if ordering == 'long' else (short,area) if ordering == 'short'
                         else (area*(.75+.5*noise),long) if ordering == 'noise' else (area,long))
-            pending = sorted(waiting,key=rank,reverse=True)
+            pending = sorted(waiting,key=lambda item: (item[0].priority,rank(item)),reverse=True)
             while pending:
                 checkpoint()
                 part,instance = pending.pop(0)
@@ -167,17 +171,17 @@ def nest(project, *, deadline, initial=None, stop=None, progress=None, cardinal_
                 for sheet in choices:
                     checkpoint()
                     free = [(edge-gap/2,edge-gap/2,sheet.width-edge+gap/2,sheet.height-edge+gap/2)]
-                    point = position(part,free,rule,along_y)
+                    point = position(part,sheet,free,rule,along_y)
                     if point is not None:
                         opening = (sheet,free,point); break
                 if opening is None: continue
                 sheet,free,point = opening; counts[sheet.id] += 1
                 def add(part,instance,point, *, counts=counts, rows=rows, sheet=sheet):
                     nonlocal free
-                    _,x,y,angle,used = point
+                    _,x,y,angle,mirrored,used = point
                     # Finish the free-space transaction before recording a pose.
                     next_free = _split(free,used,checkpoint)
-                    rows.append(Placement(part.id,instance,sheet.id,counts[sheet.id],x,y,angle))
+                    rows.append(Placement(part.id,instance,sheet.id,counts[sheet.id],x,y,angle,mirrored))
                     free = next_free
                 add(part,instance,point)
                 blocked = set(); index = 0
@@ -187,7 +191,7 @@ def nest(project, *, deadline, initial=None, stop=None, progress=None, cardinal_
                     if (part.id in blocked or part.material != sheet.material
                             or abs(part.thickness-sheet.thickness) > 1e-7):
                         index += 1; continue
-                    point = position(part,free,rule,along_y)
+                    point = position(part,sheet,free,rule,along_y)
                     if point is None:
                         blocked.add(part.id); index += 1
                     else:
@@ -198,11 +202,11 @@ def nest(project, *, deadline, initial=None, stop=None, progress=None, cardinal_
         used = {(p.part_id,p.instance) for p in rows}
         draft = Result(digest,rows,[p.id for p,i in instances if (p.id,i) not in used],
                        ENGINE,ENGINE_VERSION,0.,attempts,datetime.now(timezone.utc).isoformat())
-        score = layout_score(project,draft)
+        score = layout_rank(project,draft)
         if score < best_score:
             validate_result(project,draft,complete=False)
             best,best_score = draft,score
-            if progress: progress(min(99,100*attempts/len(plan_choices)),f'MaxRects · {len(rows)} parça · {score[1]} plaka')
+            if progress: progress(min(99,100*attempts/len(plan_choices)),f'MaxRects · {len(rows)} parça · {score[2]} plaka')
         if stopped and (not extend or (stop is not None and stop.is_set()) or time.monotonic() >= deadline):
             break
     best.iterations = attempts
