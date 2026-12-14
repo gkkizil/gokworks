@@ -273,6 +273,7 @@ QStatusBar QLabel[role="warning"] { color: %(warning)s; }
 QStatusBar QLabel[role="success"] { color: %(success)s; }
 QStatusBar QPushButton { border: 0; background: transparent; font-size: %(size_caption)spx; padding: 2px 8px; color: %(muted)s; }
 QStatusBar QPushButton:hover { background: %(hover)s; color: %(text)s; }
+QStatusBar QPushButton#updateNotice { color: %(accent)s; font-weight: 600; }
 QLabel#connectionIndicator { font-size: 10px; padding: 0 0 0 6px; }
 QLabel#connectionIndicator[state="unknown"] { color: %(muted)s; }
 QLabel#connectionIndicator[state="connected"] { color: %(success)s; }

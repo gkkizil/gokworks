@@ -52,6 +52,10 @@ Kaynak: `7793f30` sonrası `main`.
   bilgisayarlarda da çalışır (SolidWorks 2025 SP5'te tarama ve kayıt denendi).
 
 **Diğer**
+- **Yeni sürüm uyarısı:** EXE açılışta gokworks.com'daki en yeni sürümü sorar;
+  daha yenisi varsa sağ altta *Yeni sürüm mevcut* düğmesi çıkar, kullanıcı
+  istediği zaman indirme sayfasını açar. Yalnız sürüm sorulur; bu sürümden
+  sonraki EXE'lerde çalışır.
 - Köşe kaynağı için yönsel ve basitleştirilmiş ön boyutlandırma. Kaynak ölçüsü
   boğaz a veya bacak z, dikiş sayısı ve yük kN veya kg olarak *dikiş boyunca / dikişe
   dik* girilir. Kesit ve üstten görünüş çizimi, sade dilde “yeterli / yetersiz” sonucu,
