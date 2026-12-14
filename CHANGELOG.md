@@ -46,6 +46,10 @@ Kaynak: `7793f30` sonrası `main`.
   çevrilen parça işaretlenir (canlı doğrulama gerekli).
 - İsimlendirmede **Parça no şablonu** ve yeni pakete `Parça No` özelliği
   (canlı doğrulama gerekli).
+- İsimlendirme: SolidWorks "GetPackAndGo başlatılamadı · Parametre seçime
+  bağlı değil" hatasında Pack and Go artık SolidWorks'ün tür kitaplığıyla
+  doğrudan, program içinden açılır. PowerShell'i grup ilkesiyle engelleyen
+  bilgisayarlarda da çalışır (SolidWorks 2025 SP5'te tarama ve kayıt denendi).
 
 **Diğer**
 - Köşe kaynağı için yönsel ve basitleştirilmiş ön boyutlandırma. Kaynak ölçüsü

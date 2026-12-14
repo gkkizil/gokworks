@@ -62,6 +62,8 @@ def broken_automation(tmp_path, monkeypatch):
         client = FakeClient(app);clients.append(client)
         return native.Pack(client)
     monkeypatch.setattr(native, 'open_pack', start)
+    # The in-process typed call is unavailable unless a test provides it.
+    monkeypatch.setattr(native, 'typed_pack_and_go', Mock(side_effect=RuntimeError('tür kitaplığı yok')))
     return app, ole, clients
 
 
@@ -124,6 +126,58 @@ def test_unavailable_native_host_keeps_original_binding_error(broken_automation,
     assert isinstance(caught.value.__cause__, MissingParameter)
     assert 'Parametre seçime bağlı değil' in str(caught.value)
     assert app.saves == 0
+
+
+def test_typed_call_in_this_process_comes_before_the_powershell_host(broken_automation, monkeypatch, tmp_path):
+    app, ole, clients = broken_automation
+    typed = Mock(side_effect=lambda application, extension, iid: Pack(application))
+    monkeypatch.setattr(native, 'typed_pack_and_go', typed)
+    progress = []
+    snapshot = engine.scan(app, progress=progress.append)
+    assert [doc.path for doc in snapshot.documents] == app.paths
+    assert clients == []                                   # no powershell.exe started
+    assert typed.call_args.args[0] is app and typed.call_args.args[2] == engine.MODEL_EXTENSION_IID
+    assert any('doğrudan çağrı' in line for line in progress)
+    destination = tmp_path/'paket'
+    report = engine.execute(app, snapshot, engine.plan_names(snapshot, destination, engine.Rules(prefix='P-')), destination)
+    assert report['file_references_verified'] is True and app.saves == 1 and clients == []
+
+
+def test_group_policy_block_is_reported_with_both_attempts(broken_automation, monkeypatch):
+    app, ole, clients = broken_automation
+    blocked = OSError(1260, 'Bu, grup ilkesi tarafından engellendi.')
+    monkeypatch.setattr(native, 'open_pack', Mock(side_effect=blocked))
+    with pytest.raises(RuntimeError) as caught:engine.scan(app)
+    text = str(caught.value)
+    assert 'Parametre seçime bağlı değil' in text and 'doğrudan çağrı: tür kitaplığı yok' in text
+    assert 'grup ilkesi' in text and isinstance(caught.value.__cause__, MissingParameter)
+
+
+@pytest.mark.skipif(sys.platform != 'win32', reason='Windows COM')
+def test_raw_pointer_round_trip_keeps_reference_counts():
+    import pythoncom
+    import win32com.client
+    pythoncom.CoInitialize()
+    dictionary = win32com.client.Dispatch('Scripting.Dictionary')._oleobj_
+    pointer = native._raw_pointer(dictionary, native._IID_IDISPATCH)
+    count = native.ctypes.c_uint()
+    native._method(pointer, 3, native.ctypes.POINTER(native.ctypes.c_uint))(pointer, native.ctypes.byref(count))
+    assert count.value == 1                                 # IDispatch::GetTypeInfoCount through the vtable
+    add = native._method(pointer, 1, restype=native.ctypes.c_ulong)
+    assert add(pointer) == 3                                 # pywin32 + ours + this AddRef
+    native._release(pointer); native._release(pointer)
+    assert add(pointer) == 2; native._release(pointer)      # only pywin32's reference is left
+
+
+SOLIDWORKS_LIBRARY = Path(r'C:\Program Files\SOLIDWORKS Corp\SOLIDWORKS\sldworks.tlb')
+
+
+@pytest.mark.skipif(not SOLIDWORKS_LIBRARY.is_file(), reason='SolidWorks kurulu değil')
+def test_installed_type_library_gives_the_checked_get_pack_and_go_slot():
+    slot = native._vtable_slot(SOLIDWORKS_LIBRARY, engine.MODEL_EXTENSION_IID, 'GetPackAndGo')
+    assert slot > 7                                          # after IUnknown and IDispatch
+    with pytest.raises(RuntimeError, match='bulunamadı'):
+        native._vtable_slot(SOLIDWORKS_LIBRARY, engine.MODEL_EXTENSION_IID, 'YokBoyleBirUye')
 
 
 def test_proxy_only_allows_supported_properties_and_unwraps_typed_target_array():

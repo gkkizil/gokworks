@@ -432,14 +432,23 @@ def _session(app, stop=None, progress=None, *, model=None, source_path=None, req
         if getattr(error, 'hresult', None) != -2147352561:
             raise RuntimeError(message) from error
         # A missing-parameter Automation error occurs before this zero-input
-        # getter executes. Use the installed SW dual interface through .NET;
-        # do not retry guessed InvokeTypes signatures or add dummy parameters.
+        # getter executes. Call the installed SW dual interface by its vtable:
+        # first in this process (needs no PowerShell, which group policy may
+        # forbid), then through .NET; never retry guessed InvokeTypes
+        # signatures or add dummy parameters.
         try:
             if progress:
-                progress('Pack and Go · SolidWorks .NET interop bağlantısı hazırlanıyor…')
-            pg = native.open_pack(app, root)
-        except Exception as interop_error:
-            raise RuntimeError(f'{message} · .NET interop bağlantısı: {interop_error}') from error
+                progress('Pack and Go · SolidWorks tür kitaplığıyla doğrudan çağrı…')
+            raw = native.typed_pack_and_go(app, extension, MODEL_EXTENSION_IID)
+            pg = _pack_result(raw, (pythoncom.VT_DISPATCH, 0), ())
+        except Exception as typed_error:
+            try:
+                if progress:
+                    progress('Pack and Go · SolidWorks .NET interop bağlantısı hazırlanıyor…')
+                pg = native.open_pack(app, root)
+            except Exception as interop_error:
+                raise RuntimeError(f'{message} · doğrudan çağrı: {typed_error} · '
+                                   f'.NET interop bağlantısı: {interop_error}') from error
     if pg is None:
         try:
             pg = _pack_result(raw, result_type, arguments) if hasattr(extension, '_oleobj_') else raw
