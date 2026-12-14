@@ -37,6 +37,7 @@ from modules.bolt.rules import calculate
 from modules.bolt_torque.rules import calculate as torque
 from modules.weld.rules import calculate as weld
 from modules.bearing_life.rules import calculate as bearing_life
+from modules.power_drive.rules import evaluate as power_drive
 from modules.weight.rules import calculate as weight
 from modules.iso_fits.rules import calculate as fit
 from modules.tolerance_stack.calculator import calculate as stack

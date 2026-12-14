@@ -41,6 +41,7 @@ PAGE_TYPES = {
     'gear_calculator': ('modules.gear_calculator.ui', 'GearPage'),
     'dfm_analyzer': ('modules.dfm_analyzer.ui', 'DfmPage'),
     'belt_drive': ('modules.belt_drive.ui', 'BeltDrivePage'),
+    'power_drive': ('modules.power_drive.ui', 'PowerDrivePage'),
     'sheet_unfolding': ('modules.sheet_unfolding.ui', 'UnfoldPage'),
     'press_brake': ('modules.press_brake.ui', 'PressBrakePage'),
     'hydraulic_unit': ('modules.hydraulic_unit.ui', 'HydraulicPage'),
@@ -82,6 +83,7 @@ MODULES = (
     ('automatic_drawing', 'Otomatik teknik resim', 'ÜRETİM'),
     ('gear_calculator', 'Dişli hesabı', 'MAKİNE ELEMANLARI'),
     ('belt_drive', 'Kayış–kasnak tasarımı', 'MAKİNE ELEMANLARI'),
+    ('power_drive', 'Güç–devir hesabı', 'MAKİNE ELEMANLARI'),
 )
 
 
