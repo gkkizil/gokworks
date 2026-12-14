@@ -40,7 +40,9 @@ assert len(calls)==1 and calls[0][1:3]==['-m','PyInstaller']
 assert '--'+mode in calls[0]
 assert 'PyInstaller' not in sys.modules and 'PySide6' not in sys.modules
 info=json.loads((builder.parents[1]/'build/application-info.json').read_text(encoding='utf-8'))
-import os;assert info=={**dict(schema=1,revision='a'*40,build=os.environ.get('GITHUB_RUN_ID'),version=os.environ.get('GOKWORKS_VERSION') or None,validation_profile='full'),'source_commit':info.get('source_commit')},info
+import os,datetime;built=datetime.datetime.fromisoformat(info['built']);assert built.utcoffset()==datetime.timedelta(0),info
+assert abs((datetime.datetime.now(datetime.timezone.utc)-built).total_seconds())<600,info
+assert info=={**dict(schema=1,revision='a'*40,build=os.environ.get('GITHUB_RUN_ID'),version=os.environ.get('GOKWORKS_VERSION') or None,validation_profile='full',built=info['built']),'source_commit':info.get('source_commit')},info
 print(json.dumps(dict(mode=mode,revision=info['revision'],build_started=False)))
 '''
 

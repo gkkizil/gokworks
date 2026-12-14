@@ -76,6 +76,11 @@ Derleme no: `48263926641` · Derlenen commit: `235b9dd` (uygulama koduna yalnız
 EXE, yukarıdaki uygulama kodundan derlenmiştir; kaynak koddaki daha yeni değişiklikleri içermez. Yeni EXE yalnız derlemesi ve açılış kontrolü başarılı olunca bu bağlantının yerini alır.
 <!-- windows-release:end -->
 
+**Yeni sürüm uyarısı:** EXE açılırken gokworks.com'a yalnız en yeni sürümü sorar.
+Daha yeni bir EXE yayındaysa sağ altta **Yeni sürüm mevcut** düğmesi çıkar;
+istediğiniz zaman tıklayıp indirme sayfasını açarsınız. Kişisel veya kullanım
+verisi gönderilmez; çevrimdışıyken uyarı çıkmaz.
+
 Bu rehber güncel kaynak kodu anlatır. İndirdiğiniz paketin sürümünü uygulamadaki
 **Hakkında** ekranında görebilirsiniz. Daha yeni özellikleri denemek için
 [kaynak koddan çalıştırın](#kaynak-koddan-çalıştırma). Sürümler arasındaki değişiklikler

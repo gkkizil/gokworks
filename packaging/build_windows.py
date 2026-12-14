@@ -1,5 +1,6 @@
 """Build a standalone Windows executable; run on Windows with Python 3.13 x64."""
 
+from datetime import datetime, timezone
 import hashlib
 import json
 import os
@@ -120,7 +121,9 @@ def main():
     requested=json.loads(build_request.read_text(encoding='utf-8')) if build_request.exists() else {}
     info.write_text(json.dumps(dict(schema=1,revision=source_revision(ROOT),source_commit=requested.get('source_commit'),
                                     build=os.environ.get('GITHUB_RUN_ID'),version=os.environ.get('GOKWORKS_VERSION') or None,
-                                    validation_profile=requested.get('validation_profile','full'))),encoding='utf-8')
+                                    validation_profile=requested.get('validation_profile','full'),
+                                    # built: UTC time; the app's new-release check compares it with the site's upload time.
+                                    built=datetime.now(timezone.utc).isoformat(timespec='seconds'))),encoding='utf-8')
     # Opening image shown by the EXE while it unpacks, before Python starts; drawn by gui_qt.splash.save_boot_image.
     splash=ROOT/'assets/splash.png'
     args = [sys.executable, '-m', 'PyInstaller', '--noconfirm', '--clean', '--'+mode, '--windowed', '--noupx',

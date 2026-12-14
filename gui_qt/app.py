@@ -2,7 +2,7 @@
 
 import os
 import sys
-from PySide6.QtCore import Qt, QTimer, QEvent, QPoint
+from PySide6.QtCore import Qt, QTimer, QEvent, QPoint, Signal
 from PySide6.QtGui import QIcon, QKeySequence, QShortcut, QGuiApplication, QSurfaceFormat
 from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QHBoxLayout, QLabel,
     QVBoxLayout, QStackedWidget, QProgressBar, QComboBox, QMessageBox,
@@ -86,6 +86,8 @@ MODULES = (
 
 
 class MainWindow(QMainWindow):
+    updateFound = Signal(object)        # emitted from the release-check thread
+
     def __init__(self, settings_path=None):
         super().__init__()
         self._graphics_anchor=None
@@ -160,6 +162,14 @@ class MainWindow(QMainWindow):
                                           'hangisine bağlanılacağını buradan seçin.')
         self.session_name = ''
         self.statusBar().addPermanentWidget(self.connection_button)
+        # Shown only when gokworks.com has a newer EXE; the user updates whenever they like.
+        self.update_notice = button('Yeni sürüm mevcut', self.show_update)
+        self.update_notice.setObjectName('updateNotice'); self.update_notice.hide()
+        self.statusBar().insertPermanentWidget(0, self.update_notice)
+        self.update_release = None
+        self.updateFound.connect(self.update_available)
+        if getattr(sys, 'frozen', False):
+            QTimer.singleShot(4000, self.check_for_update)
         # Only the restored initial module is constructed at startup. Existing
         # mapping access still loads any module explicitly requested by callers.
         self.pages = PageRegistry(PAGE_TYPES, self.create_page)
@@ -487,6 +497,53 @@ class MainWindow(QMainWindow):
         dialog=AboutDialog(self)
         try:dialog.exec()
         finally:dialog.deleteLater()
+
+    def check_for_update(self):
+        import threading
+        from shared import update_check
+        def run():
+            release = update_check.check()
+            try:
+                self.updateFound.emit(release)
+            except RuntimeError:        # the window was closed while the site answered
+                pass
+        threading.Thread(target=run, name='gokworks-update-check', daemon=True).start()
+
+    def update_available(self, release):
+        if not release:
+            return
+        self.update_release = release
+        date = release.get('date')
+        self.update_notice.setText('Yeni sürüm mevcut' + (f' · {date}' if date else ''))
+        self.update_notice.setToolTip('GOKWORKS\'ün yeni sürümü gokworks.com\'da yayında. '
+                                      'Ayrıntı ve indirme için tıklayın.')
+        self.update_notice.show()
+        self.show_status('Yeni GOKWORKS sürümü mevcut. İstediğiniz zaman sağ alttaki '
+                         '“Yeni sürüm mevcut” düğmesinden indirebilirsiniz.', tone='success')
+
+    def show_update(self):
+        from PySide6.QtCore import QUrl
+        from PySide6.QtGui import QDesktopServices
+        from shared import update_check
+        release = self.update_release or {}
+        date = release.get('date')
+        size = release.get('size')
+        box = QMessageBox(self)
+        box.setIcon(QMessageBox.Information)
+        box.setWindowTitle('Yeni sürüm mevcut')
+        box.setText('GOKWORKS\'ün yeni sürümü yayında' + (f' ({date}).' if date else '.'))
+        box.setInformativeText('İndirme sayfası tarayıcıda açılır. İndirilen GOKWORKS.exe\'yi bu sürümü '
+                               'kapattıktan sonra çalıştırın; kurulum gerekmez.'
+                               + (f'\nDosya boyutu: {size/1_000_000:.0f} MB.' if isinstance(size, int) else ''))
+        download = box.addButton('İndirme sayfasını aç', QMessageBox.AcceptRole)
+        box.addButton('Daha sonra', QMessageBox.RejectRole)
+        box.setDefaultButton(download)
+        try:
+            box.exec()
+            if box.clickedButton() is download:
+                QDesktopServices.openUrl(QUrl(update_check.DOWNLOAD_URL))
+        finally:
+            box.deleteLater()
 
     def show_contact(self):
         from .about import ContactDialog
