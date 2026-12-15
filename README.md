@@ -8,7 +8,7 @@
 <h3 align="center">SOLIDWORKS'ten atölyeye: tek pencerede Türkçe mühendislik araç kutusu</h3>
 
 <p align="center">
-  📧 <a href="mailto:orhangokkizilwork@gmail.com">orhangokkizilwork@gmail.com</a> ·
+  📧 <a href="mailto:orhan@gokworks.com">orhan@gokworks.com</a> ·
   💼 <a href="https://www.linkedin.com/in/orhan-g%C3%B6kk%C4%B1z%C4%B1l/">LinkedIn · Orhan Gökkızıl</a> ·
   🌐 <a href="https://gokworks.com">gokworks.com</a> ·
   🐙 <a href="https://github.com/gkkizil/gokworks">gkkizil/gokworks</a>
@@ -698,7 +698,7 @@ Windows hata günlükleri `%LOCALAPPDATA%\GOKWORKS\logs` klasöründedir.
 | Python bir modülü bulamıyor | Doğru `.venv` yorumlayıcısını kullandığınızı kontrol edip bağımlılıkları yeniden kurun. |
 
 Hata bildirirken modülü, **Hakkında** ekranındaki sürümü, yaptığınız işlemi ve
-**Ayrıntı / Günlük** metnini [e-postayla](mailto:orhangokkizilwork@gmail.com)
+**Ayrıntı / Günlük** metnini [e-postayla](mailto:orhan@gokworks.com)
 gönderin.
 
 ## Kaynak koddan çalıştırma
@@ -752,7 +752,7 @@ Gerçek SOLIDWORKS senaryoları [canlı kabul rehberinde](docs/automatic-drawing
 GOKWORKS'ün kendi kaynak kodu için bu depoda bir açık kaynak lisans dosyası
 (`LICENSE`) **yoktur**; bu nedenle kodun telif hakları geliştiriciye aittir.
 Kodu kopyalamak, değiştirmek veya yeniden dağıtmak için önce
-[iletişime geçin](mailto:orhangokkizilwork@gmail.com).
+[iletişime geçin](mailto:orhan@gokworks.com).
 
 Yazılım garanti verilmeden sunulur. Hesapların, teknik verilerin ve CAD
 çıktılarının doğruluğunu kontrol etmek kullanıcının sorumluluğundadır.
@@ -803,7 +803,7 @@ standartlarının tam metnini dağıtmaz.
 Soru, öneri ve hata bildirimleri için:
 
 - 👤 **Geliştirici:** Orhan Gökkızıl
-- 📧 **E-posta:** [orhangokkizilwork@gmail.com](mailto:orhangokkizilwork@gmail.com)
+- 📧 **E-posta:** [orhan@gokworks.com](mailto:orhan@gokworks.com)
 - 💼 **LinkedIn:** [Orhan Gökkızıl](https://www.linkedin.com/in/orhan-g%C3%B6kk%C4%B1z%C4%B1l/)
 - 🌐 **Web:** [gokworks.com](https://gokworks.com)
 - 🐙 **GitHub:** [gkkizil/gokworks](https://github.com/gkkizil/gokworks)
