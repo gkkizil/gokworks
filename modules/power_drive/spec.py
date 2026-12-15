@@ -39,17 +39,17 @@ def choice(key, label, choices, default=None, help=''):
     return Field(key, label, choices[0] if default is None else default, help, choices)
 
 
-SAFETY = number('safety', 'Emniyet katsayısı', '1,2',
-                'Hesaplanan güce eklenen pay (1–3). Darbeli, sık kalkışlı ya da belirsiz yüklerde '
+SAFETY = number('safety', 'Güç payı katsayısı', '1,2',
+                '%20 fazla güç için 1,2 girin (1–3). Sık kalkışta veya darbeli yükte payı '
                 'büyütün.', minimum=1, maximum=3)
-RATIO = number('ratio', 'Redüktör–makine arası tahvil i', '1',
-               'Redüktör çıkışı ile makine mili arasındaki zincir, kayış ya da dişli oranı. '
+RATIO = number('ratio', 'Ara aktarım oranı', '1',
+               'Redüktör çıkış devrini makine devrine bölün (zincir, kayış veya dişli). '
                'Doğrudan bağlantıda 1.')
 
 
 def efficiency(default='0,9'):
-    return number('efficiency', 'Tahrik verimi η', default,
-                  'Redüktör ve ara aktarma organlarının toplam verimi (0–1).', maximum=1)
+    return number('efficiency', 'Tahrik verimi', default,
+                  'Redüktör ve zincir/kayış kayıplarından sonra kalan güç oranı (0–1). %90 için 0,9 girin.', maximum=1)
 
 
 @dataclass(frozen=True)

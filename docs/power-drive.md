@@ -18,10 +18,19 @@ hatalar aşağıda listelenip düzeltildi.
 1. Üstteki kartlardan uygulamayı seçin. Seçili ve üzerinde durulan kart hareket eder.
 2. Solda yalnız o uygulamanın değerleri görünür; alanın ipucu ne girileceğini anlatır.
 3. Sağda **P kW · n2 1/min** başlığı, seçilen motor, tahvil ve çıkış momenti çıkar.
-   **Canlı şema** sekmesi makinenin hareketini ve ana sonuçları gösterir.
+   **Hesap ayrıntıları ve rapor** tablosunda özellik, değer ve birim ayrı sütunlardadır.
+   Örneğin 1 234,500 N ifadesinde boşluk binlikleri, virgül ondalıkları ayırır.
+   Kopyalama ve CSV çıktısında birim alan adının yanında kalır.
+   **Formüller** bölümünde simgelerin kısa açıklamaları bulunur.
 4. *Motor ve fren* bölümünde motor devri (1400/2800/900), motor gücü ve (vinç ile
    yürütmede) fren momenti ile frenleme biçimi elle seçilebilir.
 5. *Hareketli şemalar* kutusu tüm animasyonu kapatır; seçim ve uygulama hatırlanır.
+
+**Canlı şema** örnek bir makine düzenini gösterir. Hareketin hızı ve çevrim süresi
+temsilîdir. Hesaplanan değerleri tablodan okuyun. Örneğin çizimdeki iki kollu vinçte
+yük bir metre yükselirken tambur iki metre halat sarar. Yürütmede ve vinçte
+kırmızı işaret frenin devreye girdiğini gösterir. Tel ve sac inceldikçe üzerlerindeki
+işaretler birbirinden uzaklaşır ve daha hızlı ilerler.
 
 ## Ortak hesaplar
 

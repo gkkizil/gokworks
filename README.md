@@ -608,8 +608,10 @@ olarak kaydedilir. Sonuçlar ön boyutlandırma içindir.
 1. Üstteki hareketli kartlardan uygulamayı seçin (konveyör, kovalı elevatör, helezon, döner tabla,
    döner silindir, halatlı kaldırıcı, yürütme, vidalı kaldırıcı, sıvı karıştırıcı, tel çekme, haddeleme).
 2. Sol tarafta yalnız o uygulamanın değerleri görünür; her alanın ipucunda ne girileceği yazar.
-3. Sağda gereken motor gücü, redüktör çıkış devri ve momenti, önerilen motor ve tahvil oranı çıkar.
-   **Canlı şema** sekmesi makinenin hareketini gösterir; *Hareketli şemalar* kutusuyla kapatılabilir.
+3. Sağda gereken motor gücü, redüktör çıkış devri ve momenti, önerilen motor ve devir oranı çıkar.
+   **Hesap ayrıntıları ve rapor** bölümünde değer ve birim ayrı sütunlardadır.
+   **Canlı şema** örnek bir çalışma çevrimi gösterir. Vinç ve yürütmede kırmızı işaret freni gösterir.
+   Hareketi *Hareketli şemalar* kutusuyla kapatabilirsiniz.
 4. *Motor ve fren* bölümünde motor gücünü, devrini ve freni elle seçerek kalkış süresini ve duruş yolunu
    karşılaştırın. Formüller ve kabuller için [docs/power-drive.md](docs/power-drive.md).
 

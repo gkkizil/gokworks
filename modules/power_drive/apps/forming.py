@@ -6,8 +6,9 @@ from ..materials import OWN, TENSILE
 from ..spec import App, Output, RATIO, SAFETY, choice, efficiency, number
 
 MATERIALS = tuple(TENSILE) + (OWN,)
-MATERIAL = choice('material', 'Malzeme', MATERIALS)
-STRENGTH = number('strength', 'Çekme dayanımı Rm · kg/mm²', 37, 'Yalnız kendi değerim.')
+MATERIAL = choice('material', 'Malzeme', MATERIALS, help='Malzeme listede yoksa Kendi değerim seçeneğini kullanın.')
+STRENGTH = number('strength', 'Çekme dayanımı · kgf/mm²', 37,
+           'Kendi değerim seçiliyse malzeme belgesindeki kopma öncesi en yüksek gerilmeyi kgf/mm² olarak girin.')
 
 
 def flow_stress(v, strain):
@@ -18,11 +19,12 @@ def flow_stress(v, strain):
 
 WIRE_FIELDS = (
     MATERIAL, STRENGTH,
-    number('d0', 'Giriş çapı d0 · mm', 5),
-    number('d1', 'Çıkış çapı d1 · mm', 4.2),
-    number('speed', 'Çıkış hızı v · m/s', 2),
-    number('die_angle', 'Matris yarım açısı α · °', 8, maximum=45),
-    number('drum_d', 'Sarım tamburu çapı D · mm', 600),
+    number('d0', 'Giriş çapı · mm', 5, 'Telin kalıba girmeden önceki çapını ölçün.'),
+    number('d1', 'Çıkış çapı · mm', 4.2, 'Telin kalıptan çıktıktan sonraki çapını girin.'),
+    number('speed', 'Tel çıkış hızı · m/s', 2, 'Kalıptan çıkan telin saniyede aldığı yolu girin.'),
+    number('die_angle', 'Kalıp yarım açısı · °', 8,
+           'Kalıbın daralan yüzeyi ile tel ekseni arasındaki açıyı girin.', maximum=45),
+    number('drum_d', 'Sarım tamburu çapı · mm', 600, 'Telin sarıldığı yüzeyin çapını ölçün.'),
     RATIO, SAFETY, efficiency(),
 )
 
@@ -51,7 +53,7 @@ def wire_compute(v):
     return Output(power, n_out, rows, tuple(warnings), efficiency=v['efficiency'])
 
 
-WIRE = App('wire_drawing', 'Soğuk tel çekme', 'Tek matristen tel çekmede çekme kuvveti ve tambur gücü.',
+WIRE = App('wire_drawing', 'Soğuk tel çekme', 'Kalıpla tel inceltme',
            WIRE_FIELDS, wire_compute,
            'Şekil değiştirme: <b>φ = ln(A0/A1)</b>, akma: <b>σf = Rm·φ^0,3/1,3·g</b><br>'
            'Temas boyu: <b>L = (d0−d1)/(2·sin α)</b>, <b>Q = 0,88 + 0,12·h/L</b><br>'
@@ -61,11 +63,11 @@ WIRE = App('wire_drawing', 'Soğuk tel çekme', 'Tek matristen tel çekmede çek
 
 ROLL_FIELDS = (
     MATERIAL, STRENGTH,
-    number('h0', 'Giriş kalınlığı h0 · mm', 3),
-    number('h1', 'Çıkış kalınlığı h1 · mm', 2.5),
-    number('width', 'Sac genişliği b · mm', 200),
-    number('speed', 'Çıkış hızı v · m/s', '0,5'),
-    number('roll_d', 'Merdane çapı D · mm', 300),
+    number('h0', 'Giriş kalınlığı · mm', 3, 'Merdaneye girmeden önce sacı ölçün.'),
+    number('h1', 'Çıkış kalınlığı · mm', 2.5, 'Tek geçişten sonra istenen sac kalınlığını girin.'),
+    number('width', 'Sac genişliği · mm', 200, 'Sacın hareket yönüne dik olan enini ölçün.'),
+    number('speed', 'Sac çıkış hızı · m/s', '0,5', 'Merdaneden çıkan sacın bir saniyede aldığı yolu girin.'),
+    number('roll_d', 'Merdane çapı · mm', 300, 'Sacın temas ettiği merdanenin dış çapını girin.'),
     RATIO, SAFETY, efficiency(),
 )
 
@@ -93,7 +95,7 @@ def roll_compute(v):
     return Output(power, n_out, rows, efficiency=v['efficiency'])
 
 
-ROLL = App('cold_rolling', 'Soğuk haddeleme', 'İki merdaneli soğuk sac haddelemede merdane kuvveti ve güç.',
+ROLL = App('cold_rolling', 'Soğuk haddeleme', 'Sac ezme kuvveti',
            ROLL_FIELDS, roll_compute,
            'Temas boyu: <b>L = √(D/2·(h0−h1))</b>, <b>h = (h0+h1)/2</b><br>'
            'h/L ≥ 1: <b>Q = 0,3·h/L + 0,7</b>; değilse <b>Q = h/(0,08·L)·(e^(0,08·L/h) − 1)</b><br>'

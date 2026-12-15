@@ -32,20 +32,32 @@ SCOOP = {
 }
 
 FIELDS = (
-    choice('type', 'Elevatör tipi', TYPES),
-    choice('bucket', 'Kepçe biçimi', BUCKETS),
-    choice('material', 'Malzeme', BULK_NAMES),
-    choice('source', 'Kapasite', SOURCES),
-    number('capacity', 'Kapasite Q · t/h', 60),
-    number('bucket_v', 'Kepçe hacmi · L', 4, 'Kepçeden hesap için.'),
-    number('bucket_fill', 'Kepçe doluluğu', '0,7', 'Kepçeden hesap için; malzemeye göre 0,5–0,8.', maximum=1),
-    number('spacing', 'Kepçe aralığı a · m', '0,25'),
-    number('mouth', 'Kepçe ağız boyu L · m', '0,25', 'Doldurma katsayısı a/(L·v) oranından bulunur.'),
-    number('speed', 'Kepçe hızı v · m/s', '1,2'),
-    number('height', 'Taşıma yüksekliği h · m', 20),
-    number('mass_m', 'Kayış / zincir + kepçe kütlesi · kg/m', 20, 'Bir kolun metre kütlesi.'),
-    number('tension', 'Ön gerdirme kuvveti · N', 1000, 'Kol başına gergi kuvveti.', positive=False, minimum=0),
-    number('drum_d', 'Tahrik tamburu / dişlisi çapı D · mm', 500),
+    choice('type', 'Kova bağlantısı', TYPES, help='Kovaları taşıyan kayış veya zincir düzenini seçin.'),
+    choice('bucket', 'Kova biçimi', BUCKETS, help='Kullandığınız kepçenin şeklini seçin.'),
+    choice('material', 'Taşınan malzeme', BULK_NAMES,
+           help='Kovanın dolarken karşılaştığı direnç malzemeye göre değişir.'),
+    choice('source', 'Kapasite hesabı', SOURCES,
+           help='Saatlik ton miktarını biliyorsanız doğrudan girin. Aksi halde kepçeden hesaplayın.'),
+    number('capacity', 'Saatlik yük · t/h', 60,
+           'Kapasiteyi kendiniz giriyorsanız saatte kaç ton taşınacağını yazın.'),
+    number('bucket_v', 'Bir kovanın hacmi · L', 4,
+           'Kepçeden hesapta tek kovanın tam dolu hacmini litre olarak girin.'),
+    number('bucket_fill', 'Kova doluluk oranı', '0,7', 'Kepçeden hesapta örneğin %70 doluluk için 0,7 girin.',
+           maximum=1),
+    number('spacing', 'Kova aralığı · m', '0,25',
+           'Ardışık iki kovanın aynı bağlantı noktaları arasını ölçün.'),
+    number('mouth', 'Kova ağzı boyu · m', '0,25',
+           'Doldurma hesabı için kepçe çizimindeki ağız uzunluğunu girin.'),
+    number('speed', 'Kova hızı · m/s', '1,2', 'Kayışın veya zincirin saniyede aldığı yolu girin.'),
+    number('height', 'Kaldırma yüksekliği · m', 20,
+           'Malzemenin alındığı ve boşaltıldığı yerler arasındaki düşey mesafeyi girin.'),
+    number('mass_m', 'Kovalı kayış veya zincir · kg/m', 20,
+           'Tek koldaki bir metre kayışın ya da zincirin boş kovalarla toplam ağırlığını girin.'),
+    number('tension', 'İlk gergi kuvveti · N', 1000,
+           'Çalışmaya başlamadan önce her kola uygulanan gergi kuvvetini girin.', positive=False,
+           minimum=0),
+    number('drum_d', 'Tambur veya dişli çapı · mm', 500,
+           'Kayışta çekici tamburun çapını, zincirde dişlinin bölüm çapını girin.'),
     RATIO, SAFETY, efficiency(),
 )
 
@@ -99,7 +111,7 @@ def compute(v):
     return Output(power, n_out, tuple(rows), tuple(warnings), efficiency=v['efficiency'], velocity=speed)
 
 
-APP = App('bucket_elevator', 'Kovalı elevatör', 'Dikey kovalı elevatörün kaldırma, doldurma ve sürtünme gücü.',
+APP = App('bucket_elevator', 'Kovalı elevatör', 'Kovayla dik taşıma',
           FIELDS, compute, FORMULAS,
           'Doldurma direnci malzeme sınıfına ve hıza göre tablodan alınır; tablo sonunda doğrusal uzatılır. '
           'Kalkışta motor yaklaşık 1,5 kat güç ister.')
