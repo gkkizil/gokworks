@@ -78,7 +78,9 @@ EXE, yukarıdaki uygulama kodundan derlenmiştir; kaynak koddaki daha yeni deği
 
 **Yeni sürüm uyarısı:** EXE açılırken gokworks.com'a yalnız en yeni sürümü sorar.
 Daha yeni bir EXE yayındaysa sağ altta **Yeni sürüm mevcut** düğmesi çıkar;
-istediğiniz zaman tıklayıp indirme sayfasını açarsınız. Kişisel veya kullanım
+istediğiniz zaman tıklayıp **Şimdi güncelle** dersiniz: yeni EXE aynı klasöre iner,
+eskisinin yerine geçer ve GOKWORKS isterseniz yeniden başlar (kaydedilmemiş işler önce
+sorulur). Klasör yazmaya kapalıysa indirme sayfası açılır. Kişisel veya kullanım
 verisi gönderilmez; çevrimdışıyken uyarı çıkmaz.
 
 Bu rehber güncel kaynak kodu anlatır. İndirdiğiniz paketin sürümünü uygulamadaki

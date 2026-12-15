@@ -73,6 +73,11 @@ Kaynak: `7793f30` sonrası `main`.
   daha yenisi varsa sağ altta *Yeni sürüm mevcut* düğmesi çıkar, kullanıcı
   istediği zaman indirme sayfasını açar. Yalnız sürüm sorulur; bu sürümden
   sonraki EXE'lerde çalışır.
+- **Uygulama içinden güncelleme:** *Yeni sürüm mevcut → Şimdi güncelle* yeni EXE'yi
+  ilerleme çubuğuyla aynı klasöre indirir, boyutunu ve dosya türünü denetler, eski
+  EXE'nin yerine koyar ve isterseniz GOKWORKS'ü yeniden başlatır (kaydedilmemiş işler
+  önce sorulur). İndirme yarım kalırsa ya da klasör yazmaya kapalıysa eski EXE
+  yerinde kalır ve indirme sayfası önerilir.
 - Köşe kaynağı için yönsel ve basitleştirilmiş ön boyutlandırma. Kaynak ölçüsü
   boğaz a veya bacak z, dikiş sayısı ve yük kN veya kg olarak *dikiş boyunca / dikişe
   dik* girilir. Kesit ve üstten görünüş çizimi, sade dilde “yeterli / yetersiz” sonucu,
