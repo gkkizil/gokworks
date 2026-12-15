@@ -62,6 +62,7 @@ Kaynak: `7793f30` sonrası `main`.
   bilgisayarlarda da çalışır (SolidWorks 2025 SP5'te tarama ve kayıt denendi).
 
 **Diğer**
+- İletişim e-postası **orhan@gokworks.com** oldu (Hakkında / İletişim ve README).
 - **Yeni sürüm uyarısı:** EXE açılışta gokworks.com'daki en yeni sürümü sorar;
   daha yenisi varsa sağ altta *Yeni sürüm mevcut* düğmesi çıkar, kullanıcı
   istediği zaman indirme sayfasını açar. Yalnız sürüm sorulur; bu sürümden

@@ -6,7 +6,7 @@ import sys
 
 AUTHOR = 'Orhan Gökkızıl'
 GITHUB_URL = 'https://github.com/gkkizil/gokworks'
-EMAIL = 'orhangokkizilwork@gmail.com'
+EMAIL = 'orhan@gokworks.com'
 LINKEDIN_URL = 'https://www.linkedin.com/in/orhan-g%C3%B6kk%C4%B1z%C4%B1l/'
 COPYRIGHT = '© 2026 Orhan Gökkızıl — GOKWORKS.'
 DISCLAIMER = ('GOKWORKS, mühendislik ve teknik tasarım süreçlerini kolaylaştırmak amacıyla geliştirilmiş '
