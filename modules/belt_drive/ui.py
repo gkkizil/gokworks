@@ -6,15 +6,17 @@ invalidates every shown result as soon as an input changes.
 """
 
 from dataclasses import replace
+import re
 from pathlib import Path
 
 from PySide6.QtCore import Qt, QTimer, Slot
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QFileDialog, QFormLayout,
-                               QHeaderView, QLineEdit, QSpinBox, QSplitter, QStackedWidget, QTableWidget,
+                               QGridLayout, QStyledItemDelegate, QLineEdit, QSpinBox, QSplitter, QStackedWidget, QTableWidget,
                                QTableWidgetItem, QTabWidget, QTextBrowser, QVBoxLayout, QWidget)
 
-from gui_qt.components import BasePage, Disclosure, NumberSpinBox, button, label, scroll, section_header, turkish_locale
+from gui_qt.technical import table_number
+from gui_qt.components import card, BasePage, Disclosure, NumberSpinBox, button, label, scroll, section_header, turkish_locale, fit_columns
 from gui_qt.theme import COLORS, ROW_HEIGHT
 from shared.files import write_text_atomic
 
@@ -63,26 +65,76 @@ def optional(box):
     return None if box.specialValueText() and box.value() == box.minimum() else box.value()
 
 
+class DecimalDelegate(QStyledItemDelegate):
+    def initStyleOption(self, option, index):
+        super().initStyleOption(option, index)
+        option.text += index.data(Qt.UserRole) or ''
+
+
+class Summary(QWidget):
+    def __init__(self):
+        super().__init__()
+        grid = QGridLayout(self)
+        grid.setContentsMargins(0, 0, 0, 0)
+        grid.setSpacing(6)
+        self.items = []
+        for k, title in enumerate(('Çıkış devri', 'Kayış boyu', 'Mil arası C', 'Kayış hızı')):
+            box, layout = card()
+            layout.setSpacing(2)
+            value = label('—', 'result')
+            value.setAccessibleName(title)
+            value.setTextInteractionFlags(Qt.TextSelectableByMouse)
+            hint = label('', 'muted')
+            for widget in (label(title, 'muted'), value, hint):
+                layout.addWidget(widget)
+            self.items.append((value, hint))
+            grid.addWidget(box, *divmod(k, 2))
+            grid.setColumnStretch(k % 2, 1)
+
+    def show_values(self, rows):
+        for (value, hint), (text, note) in zip(self.items, rows):
+            value.setText(text)
+            hint.setText(note)
+
+
+NUMERIC = re.compile(r'[-+]?\d[\d ]*(,\d+)?')
+
+
 def table(headers, *, stretch=None):
     view = QTableWidget(0, len(headers)); view.setHorizontalHeaderLabels(headers)
-    view.verticalHeader().setVisible(False); view.verticalHeader().setDefaultSectionSize(ROW_HEIGHT)
+    view.verticalHeader().setVisible(False); view.verticalHeader().setDefaultSectionSize(max(34, ROW_HEIGHT))
+    view.setItemDelegate(DecimalDelegate(view))
+    view.setHorizontalScrollMode(QAbstractItemView.ScrollPerPixel)
     view.setEditTriggers(QAbstractItemView.NoEditTriggers); view.setSelectionBehavior(QAbstractItemView.SelectRows)
     view.setSelectionMode(QAbstractItemView.SingleSelection); view.setShowGrid(False); view.setWordWrap(False)
     view.setAlternatingRowColors(True)
     header = view.horizontalHeader(); header.setDefaultAlignment(Qt.AlignLeft | Qt.AlignVCenter)
-    header.setHighlightSections(False); header.setSectionResizeMode(QHeaderView.ResizeToContents)
-    if stretch is not None:
-        header.setSectionResizeMode(stretch, QHeaderView.Stretch)
+    header.setHighlightSections(False)
+    # Shared spreadsheet-like columns: draggable, contents-fitted, one elastic column.
+    fit_columns(view, elastic=stretch, minimum=80)
     view.setMinimumHeight(90)
     return view
 
 
 def fill(view, rows, colours=None):
     view.setRowCount(0)
+    decimals = {}
+    for row in rows:
+        for c, value in enumerate(row):
+            if NUMERIC.fullmatch(str(value)):
+                decimals[c] = max(decimals.get(c, 0), len(str(value).partition(',')[2]))
     for r, row in enumerate(rows):
         view.insertRow(r)
         for c, value in enumerate(row):
             item = QTableWidgetItem(str(value)); item.setToolTip(str(value))
+            if str(value).startswith(('Ø ', 'z₁=', 'z₂=', 'z = ')):
+                item.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
+            if c in decimals and NUMERIC.fullmatch(str(value)):
+                item.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
+                frac = str(value).partition(',')[2]
+                if decimals[c]:
+                    # Punctuation and figure spaces belong only to the display delegate.
+                    item.setData(Qt.UserRole, (' ' if not frac else '') + ' ' * (decimals[c]-len(frac)))
             if colours and colours[r] and c == 0:
                 item.setForeground(QColor(colours[r]))
             view.setItem(r, c, item)
@@ -206,12 +258,15 @@ class BeltDrivePage(BasePage):
         self.pitch_label = label('', 'muted')
         belt.addRow('Kayış ailesi', self.family); belt.addRow('Profil', self.profile); belt.addRow('', self.pitch_label)
         self.count = whole(1, 1, 100000)
+        belt.addRow('Kayış adedi', self.count)
+        self.count.setToolTip('Kasnağa yan yana takılacak V kayışlarını sayın.')
+        self.belt_form = belt
 
         pulley_host, pulley = form()
         self.d1 = real(100., .000001, 1e7, 6); self.d2 = real(200., .000001, 1e7, 6)
         self.z1 = whole(20, 1, 1000000); self.z2 = whole(40, 1, 1000000)
-        self.d1_row = ('Sürücü datum çapı D₁ · mm', self.d1); self.d2_row = ('Sürülen datum çapı D₂ · mm', self.d2)
-        for title, widget in (self.d1_row, self.d2_row, ('Sürücü diş sayısı z₁', self.z1), ('Sürülen diş sayısı z₂', self.z2)):
+        self.d1_row = ('Motor kasnağı çapı D₁ · mm', self.d1); self.d2_row = ('Makine kasnağı çapı D₂ · mm', self.d2)
+        for title, widget in (self.d1_row, self.d2_row, ('Motor kasnağı diş sayısı z₁', self.z1), ('Makine kasnağı diş sayısı z₂', self.z2)):
             pulley.addRow(title, widget)
         self.pulley_form = pulley
 
@@ -222,15 +277,15 @@ class BeltDrivePage(BasePage):
         self.power = real(5., .000001, 1e9, 6); self.torque = real(30., .000001, 1e10, 6)
         self.efficiency = real(0., 0., 1., 6, empty='verilmedi', step=.01)
         self.service = real(0., 0., 1000., 6, empty='verilmedi', step=.1)
-        for title, widget in (('Giriş devri n₁ · dev/dak', self.rpm), ('Yük girişi', self.load_mode),
-                              ('Giriş gücü P · kW', self.power), ('Giriş torku T₁ · N·m', self.torque)):
+        for title, widget in (('Motor devri n₁ · dev/dak', self.rpm), ('Yük girişi', self.load_mode),
+                              ('Motor gücü P · kW', self.power), ('Motor torku T₁ · N·m', self.torque)):
             load.addRow(title, widget)
         self.load_form = load
 
         center_host, center = form()
         self.center_mode = QComboBox()
-        self.center_mode.addItem('Eksen mesafesi C → kayış uzunluğu', 'center')
-        self.center_mode.addItem('Seçilen kayış uzunluğu → eksen mesafesi', 'length')
+        self.center_mode.addItem('Mil arası biliniyor', 'center')
+        self.center_mode.addItem('Kayış boyu biliniyor', 'length')
         self.center_mode.setAccessibleName('Eksen yöntemi')
         self.distance = real(400., .000001, 1e8, 6); self.length = real(1300., .000001, 1e9, 6)
         self.belt_teeth = whole(110, 1, 100000000)
@@ -238,25 +293,41 @@ class BeltDrivePage(BasePage):
         self.origin_x = real(0., -1e8, 1e8, 6); self.origin_y = real(0., -1e8, 1e8, 6)
         self.rotation = QComboBox(); self.rotation.addItem('Saat yönünün tersi (CCW)', 'ccw'); self.rotation.addItem('Saat yönü (CW)', 'cw')
         self.pretension = real(0., 0., 1e10, 6, empty='verilmedi')
-        for title, widget in (('Ne biliniyor?', self.center_mode), ('Eksen mesafesi C · mm', self.distance),
-                              ('Datum uzunluğu Ld · mm', self.length), ('Kayış diş adedi N', self.belt_teeth)):
+        for title, widget in (('Ne biliniyor?', self.center_mode), ('Mil arası C · mm', self.distance),
+                              ('Kayış boyu Ld (datum) · mm', self.length), ('Kayış diş adedi N', self.belt_teeth)):
             center.addRow(title, widget)
         self.center_form = center
         self.length_hint = label('', 'muted')
         advanced_host, advanced = form()
-        for title, widget in (('Kayış adedi (V, kullanıcı seçimi)', self.count), ('Verim η', self.efficiency),
+        for title, widget in (('Verim η', self.efficiency),
                               ('Servis faktörü K', self.service), ('Kayış başına ön germe F₀ · N', self.pretension),
-                              ('Sürücü dönüş yönü', self.rotation), ('Eksen açısı · °', self.angle),
+                              ('Motorun dönüş yönü', self.rotation), ('Mil hattının eğimi · °', self.angle),
                               ('Sürücü merkezi X · mm', self.origin_x), ('Sürücü merkezi Y · mm', self.origin_y)):
             advanced.addRow(title, widget)
+        for field, tip in (
+            (self.d1, 'Motor kasnağında kayışın oturduğu çapı (datum) katalogdan alın. Dış çapı girmeyin.'),
+            (self.d2, 'Makine kasnağının kanalındaki datum çapını katalogdan alın.'),
+            (self.z1, 'Motor milindeki kasnağın çevresindeki dişleri sayın.'),
+            (self.z2, 'Makine milindeki kasnağın çevresindeki dişleri sayın.'),
+            (self.rpm, 'Motor etiketindeki yük altı devrini girin.'),
+            (self.power, 'Motor etiketindeki mil gücünü kW olarak girin.'),
+            (self.torque, 'Motor milinde ölçülen döndürme momentini girin.'),
+            (self.distance, 'Motor ve makine millerinin merkezleri arasını ölçün.'),
+            (self.length, 'Kayışın üzerindeki veya katalogdaki Ld boyunu kullanın.'),
+            (self.belt_teeth, 'Kayışın iç yüzündeki toplam diş sayısını girin.'),
+            (self.profile, 'Kayış sırtındaki kesit kodunu seçin.'),
+            (self.pretension, 'Motor dururken tek kayışta ölçülen ön germe kuvvetini girin.'),
+            (self.service, 'Çalışma süresi ve darbe yükü için üreticinin verdiği katsayıyı girin.'),
+        ):
+            field.setToolTip(tip)
         self.advanced_form = advanced
         advanced_box = panel(advanced_host, label('Boş bırakılan verim, servis faktörü ve ön germe için otomatik katsayı atanmaz; '
                                                   'ilgili sonuçlar "değerlendirilmedi" olur.', 'muted'), margins=(0, 0, 0, 0))
         self.manual_advanced = Disclosure('Gelişmiş ayarlar (isteğe bağlı)', advanced_box)
 
-        inputs = panel(label('Kayış ve kasnak ölçülerini, devri ve gücü girin; sonuç anında hesaplanır.', 'muted'),
+        inputs = panel(label('Motor etiketindeki devri ve yükü girin. Ölçüyü değiştirdiğinizde sonuç yenilenir.', 'muted'),
                        label('1 · Kayış', 'section'), belt_host, label('2 · Kasnaklar', 'section'), pulley_host,
-                       label('3 · Devir ve yük', 'section'), load_host, label('4 · Eksen mesafesi veya kayış boyu', 'section'),
+                       label('3 · Motor ve yük', 'section'), load_host, label('4 · Mil arası / kayış boyu', 'section'),
                        center_host, self.length_hint, self.manual_advanced, 1)
         self.manual_inputs = inputs
         self.manual_scroll = scroll(inputs); self.manual_scroll.setMinimumWidth(250)
@@ -268,22 +339,24 @@ class BeltDrivePage(BasePage):
         self.animate.setCheckable(True); self.animate.toggled.connect(self.canvas.set_animating)
         self.canvas.animationChanged.connect(self.sync_animation_button)
         viewer = panel(section_header('Kayış güzergâhı', self.animate), self.canvas,
-                       label('Animasyon yalnız nominal kinematiktir: kaymasız, rijit; iki kasnak aynı yönde, ω₂ = ω₁/i.', 'muted'))
+                       label('Kasnaklar aynı yönde döner. Motor, yatak ve kesit temsili gösterilir.', 'muted'))
         viewer.layout().setStretch(1, 1)
 
         self.manual_status = label('', 'muted')
-        self.summary = table(['Sonuç', 'Değer'], stretch=0); self.summary.horizontalHeader().hide()
-        self.result_table = table(['Büyüklük', 'Değer', 'Birim'], stretch=0); self.result_table.setMinimumHeight(260)
+        self.summary = Summary()
+        self.result_table = table(['Özellik', 'Değer', 'Birim'], stretch=0); self.result_table.setMinimumHeight(390)
+        self.result_table.horizontalHeaderItem(1).setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
         self.check_table = QTextBrowser(); self.check_table.setAccessibleName('Mühendislik kontrolleri')
         self.check_table.setMinimumHeight(220)
         self.assumptions = QTextBrowser(); self.assumptions.setMinimumHeight(120)
         self.all_results = Disclosure('Tüm sonuçlar', self.result_table)
+        self.all_results.set_expanded(True)
         self.checks_box = Disclosure('Kontrol edilmeyen konular', self.check_table)
         self.assumption_box = Disclosure('Hesap varsayımları', self.assumptions)
         result_body = panel(self.summary, self.all_results, self.checks_box, self.assumption_box, 1, margins=(0, 0, 0, 0))
         results = panel(label('Sonuçlar', 'section'), self.manual_status, scroll(result_body))
         results.layout().setStretch(2, 1)
-        self.manual_workspace = Workspace((self.manual_scroll, viewer, results), ('Parametreler', 'Görünüm', 'Sonuçlar'), (300, 560, 420))
+        self.manual_workspace = Workspace((self.manual_scroll, viewer, results), ('Parametreler', 'Görünüm', 'Sonuçlar'), (320, 545, 440))
 
         for widget in (self.family, self.profile, self.load_mode, self.center_mode, self.rotation):
             widget.currentIndexChanged.connect(self.manual_changed)
@@ -319,6 +392,7 @@ class BeltDrivePage(BasePage):
         self.profile.setCurrentIndex(index if index >= 0 else (self.profile.findData('A') if family == 'v' else self.profile.findData('HTD_5M')))
         self.profile.blockSignals(False)
         timing = family == 'timing'
+        self.belt_form.setRowVisible(self.count, not timing)
         for widget in (self.d1, self.d2):
             self._row_visible(self.pulley_form, widget, not timing)
         for widget in (self.z1, self.z2):
@@ -426,7 +500,12 @@ class BeltDrivePage(BasePage):
         if self.manual_result is not None:
             self.manual_result = None
             self.canvas.set_drive(None, STALE)
+            self.example.set_drive(None, STALE)
             self.manual_status.setText(STALE)
+            self.summary.show_values([('—', '')]*4)
+            fill(self.result_table, [])
+            self.check_table.clear()
+            self.assumptions.clear()
         self.manual_timer.start()
 
     def calculate_manual(self):
@@ -435,18 +514,20 @@ class BeltDrivePage(BasePage):
         if profile:
             p = get_profile(profile)
             self.pitch_label.setText(f'Adım p = {number(p.pitch_mm)} mm · bölüm çizgisi' if p.family == 'timing'
-                                     else 'Datum çapı ve datum uzunluğu ile hesaplanır.')
-            if p.family == 'timing':
+                                     else 'Çapı kayışın oturduğu hattan (datum) alın.')
+            if p.family == 'timing' and self.center_mode.currentData() == 'length':
                 self.length_hint.setText(f'Bölüm uzunluğu Lp = N × p = {number(self.belt_teeth.value() * p.pitch_mm)} mm')
             else:
-                self.length_hint.setText('')
+                self.length_hint.setText('Merkezden merkeze ölçün.' if self.center_mode.currentData() == 'center' else 'Kayışın üzerindeki Ld ölçüsünü alın.')
         try:
             result = calculate(self.manual_specification())
         except SpecificationError as error:
             self.manual_result = None
             self.canvas.set_drive(None, 'Tasarım hesaplanamadı. Sağdaki hataları düzeltin.')
-            self.manual_status.setText('Hesap yapılamadı; girdileri düzeltin.')
-            fill(self.result_table, []); fill(self.summary, [])
+            self.manual_status.setText('Hesap yapılamadı. Girdileri düzeltin.')
+            self.example.set_drive(None)
+            self.summary.show_values([('—', '')]*4)
+            fill(self.result_table, [])
             self.show_checks([(item.code, item.message, 'ERROR') for item in error.issues])
             self.assumptions.clear()
             return None
@@ -457,56 +538,58 @@ class BeltDrivePage(BasePage):
         self.manual_result = r
         self._manual_appearance = self.context.appearance
         self.canvas.set_drive(r)
+        self.example.set_drive(r)
         timing = r.specification.belt.family == 'timing'
-        self.manual_status.setText('Nominal hesap güncel. Bu sonuç güç kapasitesi, ömür veya üretim onayı değildir.')
-        fill(self.summary, [
-            ('Çıkış devri' + (' (ideal, kayma hariç)' if not timing else ''), f'{number(r.nominal_output_rpm, 1)} dev/dak'),
-            ('Aktarma oranı', number(r.ratio, 3)),
-            ('Kayış boyu' + (' (bölüm)' if timing else ' (datum)'), f'{number(r.length_exact_mm, 1)} mm'
-             + (f' · {number(r.selected_belt_teeth or r.theoretical_belt_teeth, 2)} diş' if timing else '')),
-            ('Eksen mesafesi', f'{number(r.center_mm, 1)} mm'),
-            ('Kayış hızı', f'{number(r.speed_m_s, 2)} m/s'),
-            ('Küçük kasnakta sarılma', f'{number(min(r.driver_wrap_deg, r.driven_wrap_deg), 1)}°'),
-            ('Giriş torku', f'{number(r.input_torque_nm, 2)} N·m'),
+        self.manual_status.setText('Nominal hesap · Kapasite, ömür ve üretim onayı ayrıca gerekir.')
+        length_note = 'Seçilen boy (datum)' if r.selected_length_mm is not None else 'Hesaplanan boy (datum)'
+        if timing:
+            length_note = (f'{r.selected_belt_teeth} diş · seçilen' if r.selected_belt_teeth else
+                           f'{table_number(r.theoretical_belt_teeth)} diş · teorik')
+        self.summary.show_values([
+            (f'{table_number(r.nominal_output_rpm)} dev/dak', 'Kayma hariç'),
+            (f'{table_number(r.length_exact_mm)} mm', length_note),
+            (f'{table_number(r.center_mm)} mm', 'Merkezden merkeze'),
+            (f'{table_number(r.speed_m_s)} m/s', 'Kayışın çizgisel hızı'),
         ])
         rows = [
-            ('Referans çizgisi', 'bölüm çizgisi' if r.reference_line == 'pitch' else 'datum', ''),
-            ('Sürücü referans çapı D₁', number(r.driver_reference_diameter_mm), 'mm'),
-            ('Sürülen referans çapı D₂', number(r.driven_reference_diameter_mm), 'mm'),
-            ('Aktarma oranı i', number(r.ratio, 5), ''),
-            ('İdeal çıkış devri n₂ (kayma hariç)' if not timing else 'Nominal çıkış devri n₂', number(r.nominal_output_rpm), 'dev/dak'),
-            ('Giriş gücü P', number(r.input_power_kw, 4), 'kW'),
-            ('Giriş torku T₁', number(r.input_torque_nm, 4), 'N·m'),
-            ('İdeal çıkış torku T₂', number(r.ideal_output_torque_nm, 4), 'N·m'),
-            ('η ile çıkış gücü', number(r.efficiency_output_power_kw, 4) if r.efficiency_output_power_kw is not None else 'değerlendirilmedi', 'kW'),
-            ('η ile çıkış torku (nominal devirde)', number(r.efficiency_output_torque_nm, 4) if r.efficiency_output_torque_nm is not None else 'değerlendirilmedi', 'N·m'),
-            ('Tasarım gücü P·K', number(r.design_power_kw, 4) if r.design_power_kw is not None else 'değerlendirilmedi', 'kW'),
-            ('Kayış hızı v', number(r.speed_m_s, 4), 'm/s'),
-            ('Etkin kuvvet farkı Ft = F₁ − F₂', number(r.effective_force_delta_n, 2), 'N'),
-            ('Tasarım etkin kuvvet farkı', number(r.design_force_delta_n, 2) if r.design_force_delta_n is not None else 'değerlendirilmedi', 'N'),
-            ('Eksen mesafesi C', number(r.center_mm, 4), 'mm'),
-            ('Kayış uzunluğu (tam)', number(r.length_exact_mm, 4), 'mm'),
-            ('Yaklaşık formül uzunluğu', number(r.length_approximate_mm, 4), 'mm'),
-            ('Yaklaşık − tam', number(r.approximation_minus_exact_mm, 4), 'mm'),
+            ('Küçük kasnakta sarılma β₁', table_number(min(r.driver_wrap_deg, r.driven_wrap_deg)), '°'),
+            ('Referans çizgisi', 'bölüm' if timing else 'datum', ''),
+            ('Motor kasnağı çapı D₁', table_number(r.driver_reference_diameter_mm), 'mm'),
+            ('Makine kasnağı çapı D₂', table_number(r.driven_reference_diameter_mm), 'mm'),
+            ('Çevrim oranı i (D₂ / D₁)', table_number(r.ratio), ''),
+            ('İdeal çıkış devri n₂ (kayma hariç)' if not timing else 'Nominal çıkış devri n₂', table_number(r.nominal_output_rpm), 'dev/dak'),
+            ('Motor gücü P', table_number(r.input_power_kw), 'kW'),
+            ('Motor torku T₁', table_number(r.input_torque_nm), 'N·m'),
+            ('İdeal çıkış torku T₂', table_number(r.ideal_output_torque_nm), 'N·m'),
+            ('η ile çıkış gücü', table_number(r.efficiency_output_power_kw) if r.efficiency_output_power_kw is not None else 'değerlendirilmedi', 'kW'),
+            ('η ile çıkış torku (nominal devirde)', table_number(r.efficiency_output_torque_nm) if r.efficiency_output_torque_nm is not None else 'değerlendirilmedi', 'N·m'),
+            ('Tasarım gücü P·K', table_number(r.design_power_kw) if r.design_power_kw is not None else 'değerlendirilmedi', 'kW'),
+            ('Kayış hızı v', table_number(r.speed_m_s), 'm/s'),
+            ('Etkin kuvvet farkı Ft = F₁ − F₂', table_number(r.effective_force_delta_n), 'N'),
+            ('Tasarım etkin kuvvet farkı', table_number(r.design_force_delta_n) if r.design_force_delta_n is not None else 'değerlendirilmedi', 'N'),
+            ('Mil arası C', table_number(r.center_mm), 'mm'),
+            ('Kayış uzunluğu (tam)', table_number(r.length_exact_mm), 'mm'),
+            ('Yaklaşık formül uzunluğu', table_number(r.length_approximate_mm), 'mm'),
+            ('Yaklaşık − tam', table_number(r.approximation_minus_exact_mm), 'mm'),
         ]
         if r.selected_length_mm is not None:
-            rows += [('Seçilen uzunluk', number(r.selected_length_mm, 4), 'mm'),
-                     ('Ters çözüm kalanı', number(r.inverse_residual_mm, 9), 'mm')]
-        rows += [('Sürücü sarılma açısı β₁', number(r.driver_wrap_deg, 3), '°'),
-                 ('Sürülen sarılma açısı β₂', number(r.driven_wrap_deg, 3), '°')]
+            rows += [('Seçilen uzunluk', table_number(r.selected_length_mm), 'mm'),
+                     ('Ters çözüm kalanı', f'{r.inverse_residual_mm:.3g}'.replace('.', ','), 'mm')]
+        rows += [('Motor kasnağında sarılma', table_number(r.driver_wrap_deg), '°'),
+                 ('Makine kasnağında sarılma', table_number(r.driven_wrap_deg), '°')]
         if timing:
-            rows += [('Teorik kayış diş adedi L/p', number(r.theoretical_belt_teeth, 4), 'diş'),
-                     ('Seçilen kayış diş adedi', number(r.selected_belt_teeth), 'diş'),
-                     ('Kavrayan diş tahmini (sürücü)', number(r.engaged_driver_teeth_estimate, 2), 'diş'),
-                     ('Kavrayan diş tahmini (sürülen)', number(r.engaged_driven_teeth_estimate, 2), 'diş')]
+            rows += [('Teorik kayış diş adedi L/p', table_number(r.theoretical_belt_teeth), 'diş'),
+                     ('Seçilen kayış diş adedi', str(r.selected_belt_teeth or '—'), 'diş'),
+                     ('Kavrayan diş tahmini (sürücü)', table_number(r.engaged_driver_teeth_estimate), 'diş'),
+                     ('Kavrayan diş tahmini (sürülen)', table_number(r.engaged_driven_teeth_estimate), 'diş')]
         forces = r.shaft_forces
         if forces is None:
-            rows.append(('Mil bileşke kuvveti', 'değerlendirilmedi (F₀ verilmedi)', ''))
+            rows.append(('Mil bileşke kuvveti', 'değerlendirilmedi', ''))
         else:
-            rows += [('Gergin kol F₁ (kayış başına)', number(forces.tight_per_belt_n, 2), 'N'),
-                     ('Gevşek kol F₂ (kayış başına)', number(forces.slack_per_belt_n, 2), 'N'),
-                     ('Sürücü mili kuvveti Fx / Fy', f'{number(forces.driver_fx_n, 2)} / {number(forces.driver_fy_n, 2)}', 'N'),
-                     ('Mil bileşke kuvveti (basitleştirilmiş)', number(forces.resultant_n, 2), 'N')]
+            rows += [('Gergin kol F₁ (kayış başına)', table_number(forces.tight_per_belt_n), 'N'),
+                     ('Gevşek kol F₂ (kayış başına)', table_number(forces.slack_per_belt_n), 'N'),
+                     ('Sürücü mili kuvveti Fx / Fy', f'{table_number(forces.driver_fx_n)} / {table_number(forces.driver_fy_n)}', 'N'),
+                     ('Mil bileşke kuvveti (basitleştirilmiş)', table_number(forces.resultant_n), 'N')]
         fill(self.result_table, rows)
         self.show_checks([(i.code, i.message, i.severity) for i in r.checks])
         self.assumptions.setPlainText('\n'.join('• ' + a for a in r.assumptions))
@@ -518,6 +601,11 @@ class BeltDrivePage(BasePage):
         html = []
         for code, message, severity in sorted(items, key=lambda x: order.get(x[2], 9)):
             colour = colours[SEVERITY_TOKENS.get(severity, 'muted')]
+            if severity == 'NOT_EVALUATED':
+                if not any('Değerlendirilmedi' in line for line in html):
+                    html.append('<b>Değerlendirilmedi</b>')
+                html.append(f'<p style="margin:4px 0">• {message}</p>')
+                continue
             html.append(f'<p style="margin:0 0 4px 0"><span style="color:{colour}"><b>{SEVERITY_TITLES.get(severity, severity)}</b></span>'
                         f' · <code>{code}</code><br>{message}</p>')
         self.check_table.setHtml(''.join(html))
@@ -528,6 +616,11 @@ class BeltDrivePage(BasePage):
         self.checks_box.toggle.setText(' · '.join(parts))
         if errors or warnings:
             self.checks_box.set_expanded(True)
+        if errors:
+            self.all_results.set_expanded(False)
+        elif getattr(self, '_had_errors', False):
+            self.all_results.set_expanded(True)
+        self._had_errors = bool(errors)
         self.check_codes = tuple((code, severity) for code, message, severity in items)
 
     # ======================================================================================
@@ -536,8 +629,8 @@ class BeltDrivePage(BasePage):
     def build_auto(self):
         host, f = form()
         self.a_basis=QComboBox()
-        self.a_basis.addItem('Genel geometrik ön boyutlandırma · katalog gerekmez','nominal')
-        self.a_basis.addItem('Tosyalı dar V · Optibelt SK referansı · kanal hesabı','tosyali')
+        self.a_basis.addItem('Ön hesap (katalogsuz)','nominal')
+        self.a_basis.addItem('Dar V · kanal hesabı','tosyali')
         self.a_basis.addItem('Katalogdan ürün seçimi','catalog')
         self.a_basis.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
         self.a_basis.setMinimumContentsLength(16)
@@ -554,17 +647,17 @@ class BeltDrivePage(BasePage):
         self.a_target_c = real(400., 0., 1e6, 2, empty='otomatik'); self.a_tolerance = real(0., -1., 1e5, 3, empty='verilmedi')
         self.a_cmin = real(0., 0., 1e6, 2, empty='verilmedi'); self.a_cmax = real(0., 0., 1e6, 2, empty='verilmedi')
         self.a_rpm_error = real(1., -1., 100., 3, empty='sınırsız')
-        for title, widget in (('Motor gücü P · kW', self.a_power), ('Giriş devri n₁ · dev/dak', self.a_rpm),
-                              ('İstenen çıkış devri · dev/dak', self.a_target), ('İzin verilen devir sapması · %', self.a_rpm_error),
-                              ('Kayış ailesi', self.a_family), ('Profil / kesit',self.a_profile), ('Eksen mesafesi', self.a_mode), ('C hedefi · mm', self.a_target_c),
+        for title, widget in (('Motor gücü P · kW', self.a_power), ('Motor devri n₁ · dev/dak', self.a_rpm),
+                              ('İstenen çıkış devri · dev/dak', self.a_target), ('Devir sapması en çok · %', self.a_rpm_error),
+                              ('Kayış ailesi', self.a_family), ('Profil / kesit',self.a_profile), ('Mil arası C', self.a_mode), ('C hedefi · mm', self.a_target_c),
                               ('C toleransı ± mm', self.a_tolerance), ('C en az · mm', self.a_cmin), ('C en çok · mm', self.a_cmax)):
             f.addRow(title, widget)
         self.auto_form = f
         self.a_length_policy=QComboBox()
         self.a_length_policy.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
         self.a_length_policy.setMinimumContentsLength(16)
-        self.a_length_policy.addItem('Tercihli boy seç; C mesafesini yeniden çöz','preferred')
-        self.a_length_policy.addItem('C mesafesinden gerekli teorik boyu hesapla','required')
+        self.a_length_policy.addItem('Tercihli boya göre mil arası','preferred')
+        self.a_length_policy.addItem('Mil arasına göre boy','required')
         f.addRow('Kayış boyu',self.a_length_policy)
         limits_host, limits = form()
         self.auto_limits_form=limits
@@ -613,9 +706,14 @@ class BeltDrivePage(BasePage):
         self.auto_catalog_label = label('', 'muted')
         advanced = panel(label('Filtreler ve sınırlar', 'section'), limits_host, label('Sıralama ve kapsam', 'section'), rank_host,
                          label('Boş sınırlar gizli varsayılanla doldurulmaz.', 'muted'), margins=(0, 0, 0, 0))
-        self.auto_advanced = Disclosure('Gelişmiş ayarlar (filtre, sınır, sıralama)', advanced)
-        inputs = panel(label('Hedef devir ve geometrik sınırlara göre kasnak ve kayış boyunu hesaplayın. '
-                             'Güçten kesit ve adet seçimi için üretici kapasite verisi gerekir.', 'muted'), self.auto_catalog_label, host,
+        self.auto_advanced = Disclosure('Gelişmiş ayarlar', advanced)
+        self.method_help = label('', 'muted')
+        self.a_power.setToolTip(self.power.toolTip())
+        self.a_rpm.setToolTip(self.rpm.toolTip())
+        self.a_target_c.setToolTip(self.distance.toolTip())
+        self.a_target.setToolTip('Makine milinde istenen devri girin.')
+        self.a_service.setToolTip(self.service.toolTip())
+        inputs = panel(self.auto_catalog_label, Disclosure('Bu yöntem nedir?', self.method_help), host,
                        self.search_button, self.pairs_button, self.auto_advanced, 1)
         self.auto_inputs = inputs
         self.auto_scroll = scroll(inputs); self.auto_scroll.setMinimumWidth(260)
@@ -623,15 +721,20 @@ class BeltDrivePage(BasePage):
         self.controls += [inputs]
 
         self.coverage = label('Henüz arama yapılmadı.', 'muted')
-        self.candidates = table(['Sürücü', 'Sürülen', 'Kayış / boy', 'Çıkış devri · dev/dak', 'Sapma %', 'C · mm',
+        self.candidates = table(['Motor', 'Makine', 'Kayış / boy', 'Çıkış · dev/dak', 'Sapma · %', 'C · mm',
                                  'Adet / genişlik', 'Kapasite', 'Durum'])
+        for col in (3, 4, 5):
+            self.candidates.horizontalHeaderItem(col).setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
         self.candidates.itemSelectionChanged.connect(self.candidate_selected)
         self.pair_banner = label('Kasnak çifti sonuçları tam aktarım değildir: kayış ürünü, gerçekleşen C ve kapasite seçilmedi.', 'muted')
-        self.pair_table = table(['Sürücü', 'Sürülen', 'z₁', 'z₂', 'Oran', 'İdeal n₂ · dev/dak', 'Sapma %', 'Seri'])
+        self.pair_table = table(['Motor', 'Makine', 'z₁', 'z₂', 'Oran', 'İdeal n₂ · dev/dak', 'Sapma · %', 'Seri'])
         self.result_stack = QStackedWidget()
         self.result_stack.addWidget(self.candidates)
         self.result_stack.addWidget(panel(self.pair_banner, self.pair_table, margins=(0, 0, 0, 0)))
         self.auto_canvas = BeltCanvas()
+        self.example = BeltCanvas()
+        self.example.setMaximumHeight(240)
+        self.example.setAccessibleName('Manuel tasarım örneği')
         self.auto_canvas.set_drive(None, 'Bir tam tasarım adayı seçin.')
         middle = QSplitter(Qt.Vertical); middle.addWidget(panel(section_header('Adaylar'), self.coverage, self.result_stack))
         middle.addWidget(self.auto_canvas); middle.setSizes([360, 260])
@@ -639,12 +742,17 @@ class BeltDrivePage(BasePage):
         self.add_compare = button('Karşılaştırmaya ekle', self.add_to_compare)
         self.to_manual.setEnabled(False); self.add_compare.setEnabled(False)
         self.candidate_details = QTextBrowser()
+        self.candidate_details.document().setDocumentMargin(10)
         self.rejections = table(['Elenme nedeni', 'Adet'], stretch=0)
         self.rejection_box = Disclosure('Elenen kombinasyonlar', self.rejections)
-        details = panel(label('Seçilen aday', 'section'), self.to_manual, self.add_compare, self.candidate_details,
+        self.detail_stack = QStackedWidget()
+        self.detail_stack.addWidget(panel(label('Hesaplayın ve listeden bir aday seçin. Ölçüleri burada inceleyebilirsiniz.'),
+                                          label('Manuel tasarım örneği', 'section'), self.example, 1))
+        self.detail_stack.addWidget(self.candidate_details)
+        details = panel(label('Seçilen aday', 'section'), self.to_manual, self.add_compare, self.detail_stack,
                         self.rejection_box)
         details.layout().setStretch(3, 1)
-        self.auto_workspace = Workspace((self.auto_scroll, middle, details), ('İstek', 'Adaylar', 'Ayrıntı'), (300, 620, 340))
+        self.auto_workspace = Workspace((self.auto_scroll, middle, details), ('İstek', 'Adaylar', 'Ayrıntı'), (330, 654, 321))
 
         for widget in (self.a_family, self.a_profile, self.a_manufacturer, self.a_series, self.a_mode, self.a_priority):
             widget.currentIndexChanged.connect(self.auto_changed)
@@ -680,14 +788,14 @@ class BeltDrivePage(BasePage):
             families={get_profile(p.profile).family for p in (*self.catalog.belts,*self.catalog.pulleys)}
             if families and self.a_family.currentData() not in families:
                 self.a_family.setCurrentIndex(self.a_family.findData(sorted(families)[0]))
-        self.a_mode.setItemText(0,'Otomatik · C isteğe bağlı' if nominal else 'Otomatik · katalogdaki seçenekler')
+        self.a_mode.setItemText(0,'Otomatik' if nominal else 'Katalogdan seç')
         self.auto_form.setRowVisible(self.a_length_policy,nominal)
         for widget in (self.a_manufacturer,self.a_series,self.a_odmax,self.a_width,self.a_belts,self.a_install,self.a_tension):
             self.auto_limits_form.setRowVisible(widget,not nominal)
         if tosyali:
             for widget in (self.a_odmax,self.a_belts):self.auto_limits_form.setRowVisible(widget,True)
         self.auto_limits_form.labelForField(self.a_service).setText('Servis faktörü (gerekli)' if tosyali else 'Servis faktörü (isteğe bağlı)')
-        self.a_length_policy.setItemText(0,'Optibelt SK listesinden boy seç; C mesafesini yeniden çöz' if tosyali else 'Tercihli boy seç; C mesafesini yeniden çöz')
+        self.a_length_policy.setItemText(0,'Listedeki boya göre mil arası' if tosyali else 'Tercihli boya göre mil arası')
         self.a_unverified.setEnabled(not nominal)
         self.a_unverified.setToolTip('Katalog adaylarının görünürlüğüdür; genel hesap sonuçları her zaman gösterilir.')
         for i in range(self.a_priority.count()):
@@ -701,18 +809,23 @@ class BeltDrivePage(BasePage):
         self.update_auto_hint()
 
     def update_auto_hint(self):
+        self.auto_catalog_label.setText(
+            '708 dar V kasnağı taranır. Gelişmiş ayarlara servis faktörünü girin.' if self.tosyali_mode() else
+            'Hedef devre göre çap ve boy bulunur. Güçten kesit ve adet seçilmez.' if self.nominal_mode() else
+            'Katalogdaki kasnak ve kayışları hedef devre göre eşleştirin.')
+        self.method_help.setText('Güçten kesit ve adet seçimi için üretici kapasite verisi gerekir.')
         if self.tosyali_mode():
-            self.auto_catalog_label.setText('708 Tosyalı kasnak · SPZ / SPA / SPB / SPC. Kanal adedi Optibelt SK 2018 güç tablosu, '
+            self.method_help.setText('708 Tosyalı kasnak · SPZ / SPA / SPB / SPC. Kanal adedi Optibelt SK 2018 güç tablosu, '
                 'sarılma ve boy katsayılarıyla hesaplanır. Servis faktörünü gelişmiş ayarlardan girin. '
                 'Başka kayış markası/serisi için geçerli değildir; güncel ürün uygunluğu ayrıca kontrol edilir.')
         elif self.nominal_mode():
             scope=(f'R40 çap arama kapsamı varsayılan {number(self.nominal_options.diameter_min_mm)}–{number(self.nominal_options.diameter_max_mm)} mm'
                    if self.a_family.currentData()=='v' else
                    f'Kasnak diş arama kapsamı varsayılan {self.nominal_options.teeth_min}–{self.nominal_options.teeth_max}')
-            self.auto_catalog_label.setText('Genel hesap; ürün kodu gerekmez. '+scope+' (gelişmiş ayarlardan değişir). '
+            self.method_help.setText('Genel hesap; ürün kodu gerekmez. '+scope+' (gelişmiş ayarlardan değişir). '
                 'C boşsa D₁+D₂ başlangıç mesafesi kullanılır. Kesit/adet güç tablosuyla seçilmiş sayılmaz.')
         elif self.catalog is not None:
-            self.auto_catalog_label.setText(f'Katalog: {self.catalog_title} — {len(self.catalog.pulleys)} kasnak, '
+            self.method_help.setText(f'Katalog: {self.catalog_title} — {len(self.catalog.pulleys)} kasnak, '
                 f'{len(self.catalog.belts)} kayış, {len(self.catalog.ratings)} kapasite tablosu.')
 
     def use_catalog_mode(self):
@@ -724,7 +837,7 @@ class BeltDrivePage(BasePage):
         self.auto_limits_form.setRowVisible(self.a_engaged,family=='timing')
         current=self.a_profile.currentData()
         self.a_profile.blockSignals(True); self.a_profile.clear()
-        if not self.nominal_mode() or self.tosyali_mode():self.a_profile.addItem('Tümü · güç hesabıyla karşılaştır',None)
+        if not self.nominal_mode() or self.tosyali_mode():self.a_profile.addItem('Tüm kesitler',None)
         for profile in profiles(family):
             if self.tosyali_mode() and profile.key not in ('SPZ','SPA','SPB','SPC'):continue
             self.a_profile.addItem(profile_title(profile), profile.key)
@@ -802,6 +915,7 @@ class BeltDrivePage(BasePage):
     def clear_search(self, message):
         self.report = self.pairs = self.request = None
         self.candidates.setRowCount(0); self.pair_table.setRowCount(0); self.rejections.setRowCount(0)
+        self.detail_stack.setCurrentIndex(0)
         self.candidate_details.clear(); self.auto_canvas.set_drive(None, message)
         self.coverage.setText(message)
         self.to_manual.setEnabled(False); self.add_compare.setEnabled(False)
@@ -883,7 +997,7 @@ class BeltDrivePage(BasePage):
         if kind.startswith('belt_pairs'):
             self.pairs = report; self.result_stack.setCurrentIndex(1)
             fill(self.pair_table, [(a.driver_code, a.driven_code, number(a.driver_teeth), number(a.driven_teeth),
-                                    number(a.ratio, 5), number(a.nominal_output_rpm), number(a.rpm_error_percent),
+                                    table_number(a.ratio), table_number(a.nominal_output_rpm), table_number(a.rpm_error_percent),
                                     a.series_id) for a in report.alternatives])
             state = 'iptal edildi, kapsam eksik' if report.cancelled else ('tamamlandı' if report.search_complete else 'iş sınırında durdu, kapsam eksik')
             self.coverage.setText(f'Kasnak çifti araması {state}: {report.pairs_visited} çift tarandı, {report.matching_count} '
@@ -899,8 +1013,8 @@ class BeltDrivePage(BasePage):
             for c in items:
                 r = c.result
                 amount = self.amount(c)
-                rows.append((c.driver.code, c.driven.code, c.belt.code, number(r.nominal_output_rpm, 1), number(c.rpm_error_percent, 2),
-                             number(r.center_mm, 1), amount, CAPACITY_TITLES.get(c.capacity.status, c.capacity.status), group))
+                rows.append((c.driver.code, c.driven.code, c.belt.code, table_number(r.nominal_output_rpm), table_number(c.rpm_error_percent),
+                             table_number(r.center_mm), amount, CAPACITY_TITLES.get(c.capacity.status, c.capacity.status), group))
                 colours.append(colors['muted'] if group == 'Doğrulanmamış' else colors['text'])
         self._row_candidates = (*report.capacity_verified, *report.unverified)
         fill(self.candidates, rows, colours)
@@ -934,10 +1048,10 @@ class BeltDrivePage(BasePage):
         if not isinstance(c,NominalCandidate):return c.driver.code,c.driven.code,c.belt.code
         r=c.result
         timing=r.specification.belt.family=='timing'
-        driver=f'z₁={r.specification.driver.teeth}' if timing else f'Ø {number(r.driver_reference_diameter_mm,2)} datum'
-        driven=f'z₂={r.specification.driven.teeth}' if timing else f'Ø {number(r.driven_reference_diameter_mm,2)} datum'
+        driver=f'z₁={r.specification.driver.teeth}' if timing else f'Ø {table_number(r.driver_reference_diameter_mm)} mm'
+        driven=f'z₂={r.specification.driven.teeth}' if timing else f'Ø {table_number(r.driven_reference_diameter_mm)} mm'
         kind={'required':'hesaplanan','preferred_r40':'R40 tercihli','integer_pitch':'tam dişli nominal'}[c.length_kind]
-        belt=f'{r.specification.belt.profile} · L{"p" if timing else "d"} {number(r.length_exact_mm,2)} mm · {kind}'
+        belt=f'{r.specification.belt.profile} · L{"p" if timing else "d"} {table_number(r.length_exact_mm)} mm · {kind}'
         return driver,driven,belt
 
     def show_nominal_report(self,report):
@@ -946,7 +1060,7 @@ class BeltDrivePage(BasePage):
         rows=[]
         for c in report.candidates:
             labels=self.candidate_labels(c);r=c.result
-            rows.append((*labels,number(r.nominal_output_rpm,2),number(c.rpm_error_percent,3),number(r.center_mm,3),
+            rows.append((*labels,table_number(r.nominal_output_rpm),table_number(c.rpm_error_percent),table_number(r.center_mm),
                          self.amount(c) if isinstance(c,TosyaliCandidate) else 'Boyutlandırılmadı',
                          f'{number(c.belt_count*c.rating.per_belt_power_kw,3)} kW · SK referansı' if isinstance(c,TosyaliCandidate) else 'Değerlendirilmedi',
                          'Referans hesabı' if isinstance(c,TosyaliCandidate) else 'Geometrik hesap'))
@@ -978,25 +1092,25 @@ class BeltDrivePage(BasePage):
               'integer_pitch':'Tam kayış diş sayısından bölüm boyu (stok ürünü değildir)'}[c.length_kind]
         lines=[f'<b>{labels[0]} → {labels[1]}</b>',f'Profil / kesit: {r.specification.belt.profile}',
             'Genel geometrik hesap; üretici/katalog ürünü seçilmedi.',
-            f'İdeal çıkış devri: {number(r.nominal_output_rpm,4)} dev/dak · sapma %{number(c.rpm_error_percent,4)}',
-            f'Çap oranı: {number(r.ratio,6)}',
+            f'İdeal çıkış devri: {table_number(r.nominal_output_rpm)} dev/dak · sapma %{table_number(c.rpm_error_percent)}',
+            f'Çap oranı: {table_number(r.ratio)}',
             '<br><b>Kayış boyu ve eksen mesafesi</b>',
-            f'İlk geometrik çözüm için gerekli teorik boy: {number(c.required_length_mm,6)} mm',
-            f'Hesapta kullanılan boy: {number(r.length_exact_mm,6)} mm · {kind}',
-            f'Bu boydaki C: {number(r.center_mm,6)} mm · hedef farkı {number(c.center_deviation_mm,6)} mm',
-            f'Sürücü / sürülen referans çapı: {number(r.driver_reference_diameter_mm,4)} / {number(r.driven_reference_diameter_mm,4)} mm',
-            f'Sarılma açıları: {number(r.driver_wrap_deg,3)}° / {number(r.driven_wrap_deg,3)}°',
-            f'Kayış hızı: {number(r.speed_m_s,4)} m/s',f'Etkin kuvvet farkı Ft: {number(r.effective_force_delta_n,3)} N',
-            f'Giriş gücü: {number(r.input_power_kw,4)} kW · tasarım gücü: {number(r.design_power_kw,4) if r.design_power_kw is not None else "servis faktörü verilmedi"}',
-            f'Giriş / ideal çıkış torku: {number(r.input_torque_nm,3)} / {number(r.ideal_output_torque_nm,3)} N·m',
+            f'İlk geometrik çözüm için gerekli teorik boy: {table_number(c.required_length_mm)} mm',
+            f'Hesapta kullanılan boy: {table_number(r.length_exact_mm)} mm · {kind}',
+            f'Bu boydaki C: {table_number(r.center_mm)} mm · hedef farkı {table_number(c.center_deviation_mm)} mm',
+            f'Sürücü / sürülen referans çapı: {table_number(r.driver_reference_diameter_mm)} / {table_number(r.driven_reference_diameter_mm)} mm',
+            f'Sarılma açıları: {table_number(r.driver_wrap_deg)}° / {table_number(r.driven_wrap_deg)}°',
+            f'Kayış hızı: {table_number(r.speed_m_s)} m/s',f'Etkin kuvvet farkı Ft: {table_number(r.effective_force_delta_n)} N',
+            f'Giriş gücü: {table_number(r.input_power_kw)} kW · tasarım gücü: {table_number(r.design_power_kw) if r.design_power_kw is not None else "servis faktörü verilmedi"}',
+            f'Giriş / ideal çıkış torku: {table_number(r.input_torque_nm)} / {table_number(r.ideal_output_torque_nm)} N·m',
             '<br><b>Seçim sınırları</b>',
             'Kesit ve gerekli adet güç tablosuyla seçilmedi; kapasite, germe, dış gövde ve ömür onayı yoktur.']
         if r.specification.belt.family=='timing':
-            lines.extend((f'Teorik kayış diş adedi Lp/p: {number(r.theoretical_belt_teeth,6)}',
+            lines.extend((f'Teorik kayış diş adedi Lp/p: {table_number(r.theoretical_belt_teeth)}',
                           f'Seçilen tam kayış diş adedi: {r.selected_belt_teeth if r.selected_belt_teeth is not None else "henüz seçilmedi"}'))
         lines.extend(f'{SEVERITY_TITLES.get(i.severity,i.severity)} · {i.message}' for i in c.checks)
         lines.extend(report_line for report_line in self.report.assumptions)
-        self.candidate_details.setHtml('<br>'.join(lines))
+        self.candidate_details.setHtml('<div style="line-height:125%">' + '<br>'.join(lines) + '</div>')
 
     def show_tosyali_candidate(self,c):
         r=c.result;p=c.rating
@@ -1017,7 +1131,7 @@ class BeltDrivePage(BasePage):
                '<a href="https://www.mmintercom.com/upload/publish/347/optibelt-v-belt-drives_68ad71e7ae502.pdf">Optibelt üretici teknik kılavuzu · 2018</a>']
         lines.extend(i.message for i in c.checks)
         lines.extend(self.report.assumptions)
-        self.candidate_details.setHtml('<br>'.join(lines))
+        self.candidate_details.setHtml('<div style="line-height:125%">' + '<br>'.join(lines) + '</div>')
 
     @staticmethod
     def amount(c):
@@ -1036,9 +1150,12 @@ class BeltDrivePage(BasePage):
 
     def candidate_selected(self):
         c = self.selected_candidate()
+        self.detail_stack.setCurrentIndex(int(c is not None))
         self.to_manual.setEnabled(c is not None); self.add_compare.setEnabled(c is not None)
         if c is None:
-            self.candidate_details.clear(); return
+            self.candidate_details.clear()
+            self.auto_canvas.set_drive(None, 'Güzergâhı görmek için bir aday seçin.')
+            return
         self.auto_canvas.set_drive(c.result)
         if isinstance(c,NominalCandidate):
             self.show_nominal_candidate(c)
@@ -1068,7 +1185,7 @@ class BeltDrivePage(BasePage):
                  '<br><b>Kasnaklar</b>', pulley(c.driver), pulley(c.driven),
                  '<br><b>Kontroller</b>']
         lines += [f'{SEVERITY_TITLES.get(i.severity, i.severity)} · {i.code}: {i.message}' for i in c.checks]
-        self.candidate_details.setHtml('<br>'.join(lines))
+        self.candidate_details.setHtml('<div style="line-height:125%">' + '<br>'.join(lines) + '</div>')
 
     def transfer_to_manual(self):
         c = self.selected_candidate()
@@ -1169,8 +1286,7 @@ class BeltDrivePage(BasePage):
             f'{len(catalog.ratings)} kapasite tablosu · {", ".join(families) or "ürün yok"}.'
             + (' Kayış ürünü ve kapasite tablosu olmadığı için tam aktarım araması aday üretmez; yalnız kasnak çifti araması '
                'kullanılabilir.' if not catalog.belts else ''))
-        self.auto_catalog_label.setText(f'Katalog: {title} — {len(catalog.pulleys)} kasnak, {len(catalog.belts)} kayış, '
-                                        f'{len(catalog.ratings)} kapasite tablosu.')
+        self.update_auto_hint()
         fill(self.sources, [(s.manufacturer, s.document or '—', s.revision or '—', s.page or '—',
                              SOURCE_TITLES.get(s.verification_status, s.verification_status),
                              SOURCE_TITLES.get(s.effective_status, s.effective_status), s.usage_permission or '—',
@@ -1209,8 +1325,10 @@ class BeltDrivePage(BasePage):
     # Comparison and projects
     # ======================================================================================
     def build_compare(self):
-        self.compare = table(['Sürücü', 'Sürülen', 'Kayış', 'Sapma %', 'C · mm', 'L · mm', 'Küçük sarılma · °', 'v · m/s',
+        self.compare = table(['Motor', 'Makine', 'Kayış', 'Sapma · %', 'C · mm', 'L · mm', 'Sarılma · °', 'v · m/s',
                               'Adet / genişlik', 'Kapasite', 'Uyarılar'], stretch=10)
+        for col in (3, 4, 5, 6, 7):
+            self.compare.horizontalHeaderItem(col).setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
         self.remove_compare = button('Seçileni çıkar', self.remove_from_compare)
         self.export_compare = button('Karşılaştırma JSON kaydet…', self.save_comparison)
         self.compare_note = label('Karşılaştırma güncel aramanın adaylarından oluşur. Arama girdileri değişirse liste temizlenir; '
@@ -1242,15 +1360,24 @@ class BeltDrivePage(BasePage):
     def refresh_compare(self):
         known = self._candidates_by_id()
         self.compare_ids = [i for i in self.compare_ids if i in known]
+        notices = {
+            'SECTION_AND_COUNT': 'Kesit ve adet seçilmedi',
+            'CAPACITY': 'Kapasite doğrulanmadı',
+            'TARGET_CENTER_ADJUSTED': 'Mil arası değişti',
+            'TIMING_LENGTH_UNSELECTED': 'Diş sayısı seçilmedi',
+        }
         rows = []
         for identifier in self.compare_ids:
             c = known[identifier]; r = c.result
             amount = self.amount(c)
-            warnings = '; '.join(f'{i.code}' for i in c.checks if i.severity in ('WARNING', 'NOT_EVALUATED'))
-            rows.append((*self.candidate_labels(c), number(c.rpm_error_percent), number(r.center_mm, 2),
-                         number(r.length_exact_mm, 2), number(min(r.driver_wrap_deg, r.driven_wrap_deg), 2),
-                         number(r.speed_m_s, 3), amount, 'SK 2018 referans hesabı' if isinstance(c,TosyaliCandidate) else 'Değerlendirilmedi' if isinstance(c,NominalCandidate) else CAPACITY_TITLES.get(c.capacity.status,c.capacity.status), warnings))
+            warnings = ' · '.join(notices.get(i.code, i.message) for i in c.checks if i.severity in ('WARNING', 'NOT_EVALUATED'))
+            rows.append((*self.candidate_labels(c), table_number(c.rpm_error_percent), table_number(r.center_mm),
+                         table_number(r.length_exact_mm), table_number(min(r.driver_wrap_deg, r.driven_wrap_deg)),
+                         table_number(r.speed_m_s), amount, 'SK 2018 referans hesabı' if isinstance(c,TosyaliCandidate) else 'Değerlendirilmedi' if isinstance(c,NominalCandidate) else CAPACITY_TITLES.get(c.capacity.status,c.capacity.status), warnings))
         fill(self.compare, rows)
+        for row, identifier in enumerate(self.compare_ids):
+            self.compare.item(row, 10).setToolTip('\n'.join(
+                i.message for i in known[identifier].checks if i.severity in ('WARNING', 'NOT_EVALUATED')))
         self.export_compare.setEnabled(bool(rows) and not self.busy)
 
     def save_comparison(self):
@@ -1435,7 +1562,7 @@ class BeltDrivePage(BasePage):
                 self.clear_search('Arama sonuç üretmeden bitti.')
 
     def theme_changed(self):
-        for view in (self.canvas, self.auto_canvas):
+        for view in (self.canvas, self.auto_canvas, self.example):
             view.set_appearance(self.context.appearance)
         if self.manual_result is not None and self._manual_appearance != self.context.appearance:
             self.show_manual(self.manual_result)

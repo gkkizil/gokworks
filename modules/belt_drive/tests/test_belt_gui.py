@@ -5,7 +5,7 @@ import math
 import threading
 
 import pytest
-from PySide6.QtCore import QCoreApplication, QEvent
+from PySide6.QtCore import QCoreApplication, QEvent, Qt
 from PySide6.QtWidgets import QFileDialog
 
 from gui_qt.app import MainWindow, create_application, MODULES
@@ -49,11 +49,39 @@ def test_menu_entry_and_reference_v_design(page):
     assert r is not None and r.ratio == pytest.approx(2.) and r.length_exact_mm == pytest.approx(1277.4970744746527)
     values = {page.result_table.item(i, 0).text(): page.result_table.item(i, 1).text() for i in range(page.result_table.rowCount())}
     assert values['İdeal çıkış devri n₂ (kayma hariç)'] == '725'
-    assert values['Etkin kuvvet farkı Ft = F₁ − F₂'] == '658,57'
+    assert round(r.effective_force_delta_n, 2) == 658.57
+    assert values['Etkin kuvvet farkı Ft = F₁ − F₂'] == '658,6'
     assert values['Tasarım gücü P·K'] == 'değerlendirilmedi'          # no service factor: no hidden 1.0
     assert values['Mil bileşke kuvveti'].startswith('değerlendirilmedi')
     assert ('POWER_CAPACITY', 'NOT_EVALUATED') in page.check_codes
     assert 'Değerlendirilmedi' in page.check_table.toPlainText() and 'Başarılı' not in page.check_table.toPlainText()
+
+
+def test_manual_cards_and_columns_follow_the_current_design(page):
+    assert [v.text() for v, _ in page.summary.items] == ['725 dev/dak', '1 277 mm', '400 mm', '7,59 m/s']
+    assert page.result_table.item(0, 1).textAlignment() & Qt.AlignRight.value
+    assert page.example.result is page.manual_result
+    page.distance.setValue(100.)
+    assert all(v.text() == '—' for v, _ in page.summary.items)
+    assert page.example.result is None and not page.result_table.rowCount()
+
+
+def test_timing_motion_advances_one_pitch_on_both_pulleys(page, monkeypatch):
+    page.family.setCurrentIndex(page.family.findData('timing'))
+    page.center_mode.setCurrentIndex(page.center_mode.findData('length'))
+    result = page.calculate_manual()
+    canvas = page.canvas
+    pitch = result.length_exact_mm / result.selected_belt_teeth
+    seconds = pitch / (result.speed_m_s * 1000 * canvas.visual_scale)
+    distance, first, second = canvas.kinematic_state(seconds)
+    assert distance == pytest.approx(-pitch)
+    assert first * page.z1.value() == pytest.approx(math.tau)
+    assert second * page.z2.value() == pytest.approx(math.tau)
+    canvas.set_animating(True)
+    monkeypatch.setattr(canvas, 'elapsed', lambda: 0.)
+    start = canvas.grab().toImage()
+    monkeypatch.setattr(canvas, 'elapsed', lambda: seconds)
+    assert start != canvas.grab().toImage()
 
 
 def test_default_catalog_loads_only_when_opened_without_changing_calculation_method(page):
