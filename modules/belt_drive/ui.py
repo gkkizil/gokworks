@@ -12,11 +12,11 @@ from pathlib import Path
 from PySide6.QtCore import Qt, QTimer, Slot
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QFileDialog, QFormLayout,
-                               QGridLayout, QStyledItemDelegate, QHeaderView, QLineEdit, QSpinBox, QSplitter, QStackedWidget, QTableWidget,
+                               QGridLayout, QStyledItemDelegate, QLineEdit, QSpinBox, QSplitter, QStackedWidget, QTableWidget,
                                QTableWidgetItem, QTabWidget, QTextBrowser, QVBoxLayout, QWidget)
 
 from gui_qt.technical import table_number
-from gui_qt.components import card, BasePage, Disclosure, NumberSpinBox, button, label, scroll, section_header, turkish_locale
+from gui_qt.components import card, BasePage, Disclosure, NumberSpinBox, button, label, scroll, section_header, turkish_locale, fit_columns
 from gui_qt.theme import COLORS, ROW_HEIGHT
 from shared.files import write_text_atomic
 
@@ -109,9 +109,9 @@ def table(headers, *, stretch=None):
     view.setSelectionMode(QAbstractItemView.SingleSelection); view.setShowGrid(False); view.setWordWrap(False)
     view.setAlternatingRowColors(True)
     header = view.horizontalHeader(); header.setDefaultAlignment(Qt.AlignLeft | Qt.AlignVCenter)
-    header.setHighlightSections(False); header.setSectionResizeMode(QHeaderView.ResizeToContents)
-    if stretch is not None:
-        header.setSectionResizeMode(stretch, QHeaderView.Stretch)
+    header.setHighlightSections(False)
+    # Shared spreadsheet-like columns: draggable, contents-fitted, one elastic column.
+    fit_columns(view, elastic=stretch, minimum=80)
     view.setMinimumHeight(90)
     return view
 
