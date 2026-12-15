@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (QAbstractButton, QButtonGroup, QCheckBox, QComboB
 
 from gui_qt.calculations import CalculationPage
 from gui_qt.components import Disclosure, card, label, section_header
+from gui_qt.technical import num, table_number
 from gui_qt.theme import COLORS
 from gui_qt.models import Column, TableModel
 from . import rules
@@ -137,29 +138,6 @@ def _message(text):
 
 def short(value):
     return f'{value:g}'.replace('.', ',')
-
-
-def table_number(value):
-    """Readable table value: whole numbers bare, otherwise fewer decimals as the value grows."""
-    if isinstance(value, str):
-        return value
-    if value and (abs(value) < .0005 or abs(value) >= 1e10):
-        return num(value)
-    size = abs(value)
-    if float(value).is_integer():
-        return num(value, 0)
-    text = num(value, 0 if size >= 1000 else 1 if size >= 100 else 2 if size >= 1 else 3)
-    return text.rstrip('0').rstrip(',') if ',' in text else text
-
-
-def num(value, digits=None):
-    if isinstance(value, str):
-        return value
-    if value and (abs(value) < .0005 or abs(value) >= 1e10):
-        return f'{value:.3e}'.replace('.', ',')
-    if digits is None:
-        digits = 3 if abs(value) < 1 else 2
-    return f'{value:,.{digits}f}'.replace(',', ' ').replace('.', ',')
 
 
 class AppCard(QAbstractButton):

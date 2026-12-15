@@ -27,6 +27,15 @@ Kaynak: `7793f30` sonrası `main`.
 - Uygulamalar hareketli şemalı kartlarla seçilir; sağdaki **Canlı şema** makinenin
   hareketini gösterir, *Hareketli şemalar* kutusuyla kapatılır.
 
+**Kayış–kasnak tasarımı**
+- Şema teknik katalog tarzında: kanallı/dişli kasnak, göbek, kama ve burç; kızaklı motor ve
+  rulman yatağı; kalınlıklı kayış, gergin/gevşek kol ve köşede profil kesiti. Kayış işaretleri
+  hesaplanan hızla ilerler, kasnaklar ω = v/R ile döner. D₁, D₂, C, β₁ ölçüleri şemada.
+- Girişler sahadaki dille (ör. *Motor kasnağı çapı D₁*, *Mil arası C (merkezden merkeze)*),
+  ipuçları ölçünün nereden alınacağını söylüyor. Üstte dört sonuç kartı (çıkış devri, kayış boyu,
+  mil arası, kayış hızı), altta Özellik/Değer/Birim sütunları hizalı tablo. Aday ve karşılaştırma
+  tablolarında birimler başlıkta, sayılar sağa hizalı.
+
 **Sac hattı ve maliyet**
 - DXF/DWG aktarımı çıktı klasörüne artık `GOKWORKS-aktarim.json` yazmıyor;
   aktarım listesi uygulamanın veri klasöründe tutulur, Nesting yine okur.
