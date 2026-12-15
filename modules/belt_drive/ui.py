@@ -344,8 +344,7 @@ class BeltDrivePage(BasePage):
 
         self.manual_status = label('', 'muted')
         self.summary = Summary()
-        self.result_table = table(['Özellik', 'Değer', 'Birim']); self.result_table.setMinimumHeight(390)
-        self.result_table.horizontalHeader().setStretchLastSection(True)
+        self.result_table = table(['Özellik', 'Değer', 'Birim'], stretch=0); self.result_table.setMinimumHeight(390)
         self.result_table.horizontalHeaderItem(1).setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
         self.check_table = QTextBrowser(); self.check_table.setAccessibleName('Mühendislik kontrolleri')
         self.check_table.setMinimumHeight(220)
