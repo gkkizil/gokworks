@@ -504,6 +504,7 @@ class MainWindow(QMainWindow):
         import threading
         from shared import update_check
         def run():
+            update_check.cleanup()      # the EXE replaced by the last in-app update
             release = update_check.check()
             try:
                 self.updateFound.emit(release)
@@ -534,18 +535,47 @@ class MainWindow(QMainWindow):
         box.setIcon(QMessageBox.Information)
         box.setWindowTitle('Yeni sürüm mevcut')
         box.setText('GOKWORKS\'ün yeni sürümü yayında' + (f' ({date}).' if date else '.'))
-        box.setInformativeText('İndirme sayfası tarayıcıda açılır. İndirilen GOKWORKS.exe\'yi bu sürümü '
-                               'kapattıktan sonra çalıştırın; kurulum gerekmez.'
+        packaged = update_check.running_executable() is not None
+        box.setInformativeText(('“Şimdi güncelle” yeni sürümü indirip bu programın yerine koyar; '
+                                'isterseniz GOKWORKS yeniden başlar. Kurulum gerekmez.' if packaged else
+                                'İndirme sayfası tarayıcıda açılır.')
                                + (f'\nDosya boyutu: {size/1_000_000:.0f} MB.' if isinstance(size, int) else ''))
-        download = box.addButton('İndirme sayfasını aç', QMessageBox.AcceptRole)
+        update = box.addButton('Şimdi güncelle', QMessageBox.AcceptRole) if packaged else None
+        download = box.addButton('İndirme sayfasını aç', QMessageBox.ActionRole)
         box.addButton('Daha sonra', QMessageBox.RejectRole)
-        box.setDefaultButton(download)
+        box.setDefaultButton(update or download)
         try:
             box.exec()
-            if box.clickedButton() is download:
-                QDesktopServices.openUrl(QUrl(update_check.DOWNLOAD_URL))
+            clicked = box.clickedButton()
         finally:
             box.deleteLater()
+        if update is not None and clicked is update:
+            from .updater import run_update
+            run_update(self, release)
+        elif clicked is download:
+            QDesktopServices.openUrl(QUrl(update_check.DOWNLOAD_URL))
+
+    restart_exe = None          # set by restart_into(): started once the window really closes
+
+    def restart_into(self, exe):
+        """Close as if the user did (unsaved work is asked about) and start the updated EXE."""
+        self.restart_exe = exe
+        self.request_user_close()
+        if self.isVisible():        # the user kept the window open
+            self.restart_exe = None
+
+    def _start_restart_exe(self):
+        import subprocess
+        from shared import update_check
+        exe, self.restart_exe = self.restart_exe, None
+        if exe is None:
+            return
+        flags = getattr(subprocess, 'DETACHED_PROCESS', 0) | getattr(subprocess, 'CREATE_NEW_PROCESS_GROUP', 0)
+        try:
+            subprocess.Popen([str(exe)], cwd=str(exe.parent), env=update_check.relaunch_environment(),
+                             creationflags=flags, close_fds=True)
+        except OSError as exc:
+            diagnostics.record(f'update_restart_failed {type(exc).__name__}')
 
     def show_contact(self):
         from .about import ContactDialog
@@ -704,6 +734,7 @@ class MainWindow(QMainWindow):
             if release is not None: release()
         diagnostics.record('gui_close_accepted')
         event.accept()
+        self._start_restart_exe()
 
 
 _STYLE = None
