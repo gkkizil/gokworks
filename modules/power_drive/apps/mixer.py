@@ -34,13 +34,17 @@ IMPELLERS = {
 }
 
 FIELDS = (
-    choice('fluid', 'Karıştırılan sıvı', FLUIDS),
-    number('density', 'Yoğunluk · kg/m³', 1000, 'Yalnız kendi değerim.'),
-    number('viscosity', 'Dinamik viskozite · mPa·s', 1, 'Yalnız kendi değerim.'),
-    choice('impeller', 'Karıştırıcı tipi', tuple(IMPELLERS)),
-    number('impeller_d', 'Karıştırıcı çapı Da · mm', 400),
-    number('tank_d', 'Kazan çapı Dt · mm', 1000),
-    number('mixer_n', 'Karıştırıcı devri · 1/min', 120),
+    choice('fluid', 'Sıvı türü', FLUIDS, help='Sıvı listede yoksa Kendi değerim seçeneğini kullanın.'),
+    number('density', 'Sıvı yoğunluğu · kg/m³', 1000,
+           'Kendi değerim seçiliyse bir metreküp sıvının kaç kilo geldiğini girin.'),
+    number('viscosity', 'Sıvı kıvamı · mPa·s', 1,
+           'Kendi değerim seçiliyse çalışma sıcaklığındaki dinamik viskoziteyi girin (su için yaklaşık 1).'),
+    choice('impeller', 'Kanat tipi', tuple(IMPELLERS),
+           help='Türbin veya pervaneyi kanat şekline ve eğimine göre seçin.'),
+    number('impeller_d', 'Karıştırıcı çapı · mm', 400,
+           'Kanat uçlarının dönerken çizdiği dairenin çapını girin.'),
+    number('tank_d', 'Kazan iç çapı · mm', 1000, 'Kazanın karşılıklı iç duvarları arasını merkezden ölçün.'),
+    number('mixer_n', 'Karıştırıcı devri · 1/min', 120, 'Kanatların dakikada kaç tur atacağını girin.'),
     RATIO, SAFETY, efficiency(),
 )
 
@@ -81,7 +85,7 @@ def compute(v):
     return Output(power, n * v['ratio'], rows, warnings, efficiency=v['efficiency'])
 
 
-APP = App('mixer', 'Sıvı karıştırıcı', 'Türbin ve pervane karıştırıcıların güç tahmini.',
+APP = App('mixer', 'Sıvı karıştırıcı', 'Türbin ve pervane gücü',
           FIELDS, compute, FORMULAS,
           'Bölme levhalı, karıştırıcı çapı kadar sıvı yüksekliği olan silindirik kazan kabul edilir. '
           'Sonuç bir tahmindir.')

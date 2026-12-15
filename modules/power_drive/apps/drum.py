@@ -14,21 +14,28 @@ FILLS = {'1/8': (5.25, .755), '2/8': (4.5, .67), '3/8': (3.75, .585), '4/8': (3,
 WALLS = ('İnce cidarlı (boru)', 'Dolu silindir')
 
 FIELDS = (
-    choice('drive', 'Tahrik yeri', DRIVES),
-    number('drum_d', 'Silindir çapı D · mm', 1500),
-    number('drum_n', 'Silindir devri · 1/min', 10),
-    number('drum_m', 'Boş silindir kütlesi · kg', 2000),
-    choice('wall', 'Silindir gövdesi', WALLS, help='Kalkış ataleti için.'),
-    number('load_m', 'Yük kütlesi · kg', 1500, positive=False, minimum=0),
-    choice('fill', 'Doluluk oranı', tuple(FILLS), '3/8',
-           help='Kısmi dolulukta yük silindirle birlikte yukarı taşınıp kayar; moment koluna girer.'),
-    number('wheel_d', 'Destek tekeri çapı d1 · mm', 300),
-    number('support_angle', 'Tekerler arası açı β · °', 60, 'Silindir ekseninden iki tekere çizilen açı.',
+    choice('drive', 'Döndürme noktası', DRIVES,
+           help='Motorun silindiri merkez milinden mi yoksa destek tekerinden mi çevirdiğini seçin.'),
+    number('drum_d', 'Silindir dış çapı · mm', 1500, 'Tekerin bastığı yüzeyin dış çapını ölçün.'),
+    number('drum_n', 'Silindir devri · 1/min', 10, 'Silindirin dakikada kaç tur atacağını girin.'),
+    number('drum_m', 'Boş silindir ağırlığı · kg', 2000, 'İçine malzeme koymadan önceki ağırlığı girin.'),
+    choice('wall', 'Gövde biçimi', WALLS, help='Kalkış yükü için boru şeklinde veya içi dolu gövdeyi seçin.'),
+    number('load_m', 'İçindeki yük · kg', 1500, 'Tek seferde dönen malzemenin kaç kilo olduğunu girin.',
+           positive=False, minimum=0),
+    choice('fill', 'Doluluk', tuple(FILLS), '3/8',
+           help='Malzemenin kapladığı hacmi seçin. Yarı dolu için 4/8 seçin.'),
+    number('wheel_d', 'Destek tekeri çapı · mm', 300, 'Silindiri taşıyan tekerin dış çapını ölçün.'),
+    number('support_angle', 'Tekerler arası açı · °', 60,
+           'Silindir merkezinden iki tekerin merkezlerine çizilen doğrular arasındaki açıyı girin.',
            maximum=90),
-    number('bearing_d', 'Teker yatak çapı d2 · mm', 60),
-    choice('bearing', 'Yatak tipi', tuple(BEARINGS)),
-    choice('wheel_pair', 'Teker / silindir malzemesi', tuple(WHEEL_PAIRS), help='Yalnız tekerden tahrikte.'),
-    choice('surface', 'Yuvarlanma yüzeyi', tuple(SURFACES), help='Yalnız tekerden tahrikte; tane büyüklüğü mm.'),
+    number('bearing_d', 'Teker yatak çapı · mm', 60,
+           'Teker rulmanının veya burcunun oturduğu mil çapını girin.'),
+    choice('bearing', 'Teker yatağı', tuple(BEARINGS),
+           help='Tekerin rulmanlı mı yoksa kaymalı yataklı mı olduğunu seçin.'),
+    choice('wheel_pair', 'Teker ve silindir', tuple(WHEEL_PAIRS),
+           help='Tekerden döndürmede temas eden iki yüzeyin malzemesini seçin.'),
+    choice('surface', 'Temas yüzeyi', tuple(SURFACES),
+           help='Tekerden döndürmede tekerin bastığı yüzeyin durumunu seçin.'),
     RATIO, SAFETY, efficiency(),
 )
 
@@ -64,7 +71,7 @@ def compute(v):
     return Output(power, n1 * v['ratio'], rows, jn2=j * v['drum_n'] ** 2, efficiency=v['efficiency'])
 
 
-APP = App('drum', 'Döner silindir', 'Tekerler üzerinde dönen tambur ve fırınların tahrik gücü.',
+APP = App('drum', 'Döner silindir', 'Tambur ve fırın tahriki',
           FIELDS, compute, FORMULAS,
           'Kısmi dolu silindirde yükün kayma açısı doluluk tablosundaki katsayıyla alınır. '
           'Pürüzlü yüzeyde tanelerin üzerinden geçme direnci teker çapına göre eklenir.', 'start')

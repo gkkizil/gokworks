@@ -21,16 +21,22 @@ SPEED_MEAN = (((300, 60), (450, 90)), ((180, 65), (260, 90)), ((170, 65), (240, 
 SPEED_MIN = ((120, 24), (70, 24), (65, 24), (75, 24), (50, 20), (35, 20), (35, 20), (25, 15))
 
 FIELDS = (
-    choice('material', 'Malzeme', BULK_NAMES),
-    number('diameter', 'Helezon çapı D · mm', 315, 'DIN 15262: 160, 200, 250, 315, 400, 500, 630, 800, 1000.',
+    choice('material', 'Taşınan malzeme', BULK_NAMES,
+           help='Malzeme seçimi önerilen doluluğu ve devri belirler.'),
+    number('diameter', 'Helezon dış çapı · mm', 315, 'Vida kanatlarının dışından ölçün (en az 80 mm).',
            minimum=80),
-    number('pitch', 'Helezon adımı S · mm', 300, 'DIN 15262 adımı ya da kendi değeriniz.'),
-    number('length', 'Taşıma boyu L · m', 10),
-    number('angle', 'Eğim β · °', 0, positive=False, minimum=0, maximum=90),
-    number('fill', 'Doluluk · %', 25, 'Ağır, aşındırıcı malzemede %13–25, hafif malzemede %32–40.', maximum=100),
-    choice('mode', 'Hesap', MODES),
-    number('screw_n', 'Helezon devri · 1/min', 60),
-    number('capacity', 'Kapasite · t/h', 20),
+    number('pitch', 'Helezon adımı · mm', 300, 'Ardışık iki kanat arasını mil boyunca ölçün.'),
+    number('length', 'Taşıma mesafesi · m', 10, 'Girişten çıkışa kadar olan uzunluğu mil boyunca ölçün.'),
+    number('angle', 'Helezon eğimi · °', 0, 'Yatay için 0, dik taşıma için 90 girin.', positive=False,
+           minimum=0, maximum=90),
+    number('fill', 'Doluluk · %', 25,
+           'Ağır ve aşındırıcı malzemede %13–25, hafif malzemede %32–40 ile başlayın.', maximum=100),
+    choice('mode', 'Bilinen değer', MODES,
+           help='Devri biliyorsanız kapasiteyi, kapasiteyi biliyorsanız devri hesaplatın.'),
+    number('screw_n', 'Helezon devri · 1/min', 60,
+           'Devir girilir seçiliyse vidanın dakikada kaç tur attığını girin.'),
+    number('capacity', 'Saatlik yük · t/h', 20,
+           'Kapasite girilir seçiliyse saatte kaç ton taşınacağını girin.'),
     RATIO, SAFETY, efficiency(),
 )
 
@@ -84,7 +90,7 @@ def compute(v):
     return Output(power, n * v['ratio'], rows, tuple(warnings), efficiency=v['efficiency'])
 
 
-APP = App('screw_conveyor', 'Helezon götürücü', 'Helezonlu taşıyıcının kapasitesi, devri ve tahrik gücü.',
+APP = App('screw_conveyor', 'Helezon götürücü', 'Vidayla malzeme taşıma',
           FIELDS, compute, FORMULAS,
           'Taneler helezon ile gövde arasında sıkışmayacak kadar küçük kabul edilir. Önerilen devir '
           'çapa, eğime ve malzemenin ağırlığına göre tablo değerlerinden okunur.')

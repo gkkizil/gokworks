@@ -15,15 +15,21 @@ SCREW_FRICTION = {
 }
 
 SCREW_FIELDS = (
-    number('mass', 'Kaldırılan kütle · kg', 2000),
-    number('speed', 'Kaldırma hızı · m/min', 1),
-    choice('thread', 'Diş profili', THREADS),
-    number('flank', 'Profil açısı · °', 30, 'Trapez diş için 30°.', maximum=90),
-    number('pitch', 'Hatve · mm', 6),
-    number('starts', 'Ağız sayısı', 1),
-    number('pitch_d', 'Bölüm dairesi çapı d2 · mm', 37),
-    choice('pair', 'Vida / somun', tuple(SCREW_FRICTION) + (OWN,)),
-    number('mu', 'Sürtünme katsayısı μ', '0,2', 'Yalnız kendi değerim.', maximum=1),
+    number('mass', 'Kaldırılan yük · kg', 2000,
+           'Vidayla birlikte yükselen tabla ve yükün toplam ağırlığını girin.'),
+    number('speed', 'Kaldırma hızı · m/min', 1, 'Yükün bir dakikada kaç metre yükseleceğini girin.'),
+    choice('thread', 'Vida diş biçimi', THREADS, help='Dişin kesitine göre kare veya trapez seçin.'),
+    number('flank', 'Diş açısı · °', 30, 'Trapez dişin iki yanağı arasındaki açıyı girin (genellikle 30°).',
+           maximum=90),
+    number('pitch', 'Vida adımı · mm', 6, 'Yan yana iki diş tepesi arasını mil boyunca ölçün.'),
+    number('starts', 'Vida ağız sayısı', 1,
+           'Vida ucunda başlayan ayrı diş yollarını sayın. Tek ağızlı vida için 1 girin.'),
+    number('pitch_d', 'Vida orta çapı · mm', 37,
+           'Vida çizimindeki bölüm çapını kullanın (diş dibi ile diş tepesi arasındaki çap).'),
+    choice('pair', 'Vida ve somun', tuple(SCREW_FRICTION) + (OWN,),
+           help='Malzeme çiftini ve yağlama durumunu seçin.'),
+    number('mu', 'Diş sürtünme katsayısı', '0,2',
+           'Kendi değerim seçiliyse vida ve somun için verilen sürtünme katsayısını girin.', maximum=1),
     RATIO, SAFETY, efficiency(),
 )
 
@@ -46,7 +52,7 @@ def screw_compute(v):
     return Output(power, n * v['ratio'], rows, warnings, efficiency=v['efficiency'])
 
 
-SCREW = App('screw_jack', 'Vidalı kaldırıcı', 'Trapez ya da kare dişli vidayla yük kaldırmada güç ve devir.',
+SCREW = App('screw_jack', 'Vidalı kaldırıcı', 'Vidayla yük kaldırma',
             SCREW_FIELDS, screw_compute,
             '<b>α = atan(s·z/(π·d2))</b>, <b>ρ = atan(μ/cos(β/2))</b> (düz profilde atan μ)<br>'
             '<b>M = m·g·d2/2·tan(α+ρ)</b>, <b>n = v/(s·z)</b><br><b>P = M·n/9550·S/η</b>',
@@ -56,10 +62,12 @@ SCREW = App('screw_jack', 'Vidalı kaldırıcı', 'Trapez ya da kare dişli vida
 REEVING = {'Tek halat (1 donam)': (1, .95), 'İki donam': (2, .9), 'Dört donam': (4, .8)}
 
 HOIST_FIELDS = (
-    number('mass', 'Yük + kanca kütlesi · kg', 2000),
-    number('speed', 'Kaldırma hızı V · m/s', '0,2'),
-    number('drum_d', 'Halat tamburu çapı D · mm', 300),
-    choice('reeving', 'Halat donamı', tuple(REEVING), help='Donam arttıkça halat kuvveti düşer, tambur hızlanır.'),
+    number('mass', 'Yük ve kanca ağırlığı · kg', 2000,
+           'Yük, kanca bloğu ve kaldırılan halatın toplamını girin.'),
+    number('speed', 'Kaldırma hızı · m/s', '0,2', 'Kancanın bir saniyede yükseldiği mesafeyi girin.'),
+    number('drum_d', 'Halat tamburu çapı · mm', 300, 'Halatın sarıldığı çapı halat merkezinden ölçün.'),
+    choice('reeving', 'Taşıyan halat kolu', tuple(REEVING),
+           help='Kanca bloğunu taşıyan halat kollarını sayın. İki kol için iki donam seçin.'),
     RATIO, SAFETY, efficiency('0,9'),
 )
 
@@ -77,7 +85,7 @@ def hoist_compute(v):
                   velocity=v['speed'], hoist=True)
 
 
-HOIST = App('hoist', 'Halatlı kaldırıcı', 'Tamburlu vinçte kaldırma gücü, fren seçimi, kalkış ve duruş.',
+HOIST = App('hoist', 'Halatlı kaldırıcı', 'Yük kaldırma ve fren',
             HOIST_FIELDS, hoist_compute,
             '<b>F = m·g/k</b>, <b>M = F·D/2</b>, <b>n = 60 000·V/(π·D)·k</b><br>'
             '<b>P = M·n/9550·S/(η·ηd)</b>, fren <b>Mb ≥ 2·P·9550/ns</b><br>'
@@ -96,20 +104,30 @@ TRACKS = {'İdeal': 1, 'Kirli': 1.15, 'Deforme': 1.3, 'Çok kötü': 1.5}
 BEARINGS = {'Bilyalı / makaralı yatak': .005, 'Kaymalı yatak': .1}
 
 TRAVEL_FIELDS = (
-    choice('drive', 'Tahrik biçimi', DRIVES),
-    number('mass', 'Toplam yürüyen kütle · kg', 3000),
-    number('speed', 'Yürüme hızı V · m/s', '0,3'),
-    number('angle', 'Yol eğimi · °', 0, positive=False, minimum=0, maximum=60),
-    number('wheel_d', 'Teker çapı · mm', 300),
-    number('axle_d', 'Teker mili çapı · mm', 80, 'Bilinmiyorsa teker çapının üçte biri.'),
-    choice('bearing', 'Teker yatağı', tuple(BEARINGS)),
-    choice('pair', 'Yol / teker malzemesi', tuple(ROLLING)),
-    choice('track', 'Yol durumu', tuple(TRACKS)),
-    number('drum_d', 'Halat tamburu / pinyon çapı · mm', 200, 'Halatla çekmede ve kremayerde.'),
-    choice('reeving', 'Halat donamı', tuple(REEVING), help='Yalnız halatla çekmede.'),
-    number('area', 'Rüzgâr alanı · m²', 0, 'Açık havada ya da yüksek hızda.', positive=False, minimum=0,
-           maximum=50),
-    number('drag', 'Sürüklenme katsayısı Cw', '0,3', minimum=.1, maximum=1.5),
+    choice('drive', 'Hareket şekli', DRIVES,
+           help='Aracın teker, halat ya da düz dişli ray ile nasıl yürüdüğünü seçin.'),
+    number('mass', 'Araç ve yük ağırlığı · kg', 3000, 'Araçla birlikte hareket eden her şeyi toplayın.'),
+    number('speed', 'Araç hızı · m/s', '0,3', 'Aracın bir saniyede kaç metre gittiğini girin.'),
+    number('angle', 'Yol eğimi · °', 0, 'Yatay yol için 0 girin. Eğim varsa derece kullanın.', positive=False,
+           minimum=0, maximum=60),
+    number('wheel_d', 'Teker çapı · mm', 300, 'Yola basan kısmın dış çapını ölçün.'),
+    number('axle_d', 'Teker mili çapı · mm', 80,
+           'Milin yataktaki çapını girin. İlk tahmin için teker çapının üçte birini kullanabilirsiniz.'),
+    choice('bearing', 'Teker yatağı', tuple(BEARINGS),
+           help='Milin rulmanlı mı yoksa kaymalı yataklı mı olduğunu seçin.'),
+    choice('pair', 'Yol ve teker', tuple(ROLLING), help='Birbirine değen yol ve teker malzemelerini seçin.'),
+    choice('track', 'Yol durumu', tuple(TRACKS),
+           help='Kir ve bozukluk tekerin dönmesini zorlaştırır. Rayı veya zemini kontrol edin.'),
+    number('drum_d', 'Tambur veya pinyon çapı · mm', 200,
+           'Halatla çekmede sarım çapını, dişli rayda küçük dişlinin bölüm çapını girin.'),
+    choice('reeving', 'Çeken halat kolu', tuple(REEVING),
+           help='Halatla çekmede arabayı çeken halat kollarını sayın.'),
+    number('area', 'Rüzgâr alan yüzey · m²', 0,
+           'Aracın ve yükün önden görünen alanını girin. Hava direnci hesaba katılmayacaksa 0 girin.',
+           positive=False, minimum=0, maximum=50),
+    number('drag', 'Hava direnci katsayısı', '0,3',
+           'Aracın biçimine bağlı katsayıyı girin (0,1–1,5). Düz ve geniş yüzlerde direnç artar.',
+           minimum=.1, maximum=1.5),
     RATIO, SAFETY, efficiency(),
 )
 
@@ -154,7 +172,7 @@ def travel_compute(v):
                   efficiency=eta, velocity=v['speed'], power_down_kw=power_down)
 
 
-TRAVEL = App('travel', 'Yürütme (araba, kren)', 'Raylı araba ve kren yürütmesinde güç, fren, kalkış ve duruş.',
+TRAVEL = App('travel', 'Yürütme (araba, kren)', 'Rayda hareket ve fren',
              TRAVEL_FIELDS, travel_compute,
              'Teker momenti: <b>M = m·g·(cos α·f·c + sin α·Dt/2) + yatak + flanş + rüzgâr</b><br>'
              'Yatak: <b>m·g·μ·dm/2</b>, flanş: <b>m·g·0,005·Dt/2</b>, rüzgâr: <b>Cw·ρ·V²/2·A·Dt/2</b><br>'

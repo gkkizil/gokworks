@@ -12,6 +12,12 @@ sahte COM nesneleriyle test edildi; deneme listesi
 Kaynak: `7793f30` sonrası `main`.
 
 **Yeni araç: Güç–devir hesabı** (Makine elemanları)
+- 11 makine teknik katalog tarzında, gerçek oranlarla çiziliyor (IEC motor, redüktör, makara,
+  halat, kanca bloğu). Hareketler birbirine bağlı: tambur çevre hızı bant hızına eşit, halat sarımı
+  kancayı kaldırıyor, sac merdaneden ince çıkıyor. Vinçte ve yürütmede fren anı görünüyor.
+- Girişler gruplu ve sahadaki dille yazıldı; ipuçları değerin nereden ölçüleceğini söylüyor.
+  Üstte dört ana sonuç kartı (gereken güç, seçilen motor, çıkış devri, çıkış momenti), altta
+  değer ve birim sütunları hizalı ayrıntı tablosu.
 - Konveyör (parça ve dökme yük), kovalı elevatör, helezon götürücü, döner tabla,
   döner silindir, halatlı kaldırıcı, yürütme (araba/kren), vidalı kaldırıcı, sıvı
   karıştırıcı, soğuk tel çekme ve soğuk haddeleme için motor gücü, redüktör çıkış
