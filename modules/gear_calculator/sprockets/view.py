@@ -2,7 +2,7 @@
 from math import acos,cos,sin,pi,degrees
 from PySide6.QtCore import QRectF,Qt
 from PySide6.QtGui import QPainterPath,QColor,QPen
-from PySide6.QtWidgets import QGraphicsPathItem,QGraphicsEllipseItem,QGraphicsItem
+from PySide6.QtWidgets import QGraphicsPathItem,QGraphicsEllipseItem
 from gui_qt.theme import COLORS
 from ..families.ui import MechanismCanvas
 from .calculation import calculate
@@ -28,9 +28,11 @@ class SprocketCanvas(MechanismCanvas):
         c=COLORS[self.owner.context.appearance];self.setBackgroundBrush(QColor(c['canvas']))
         if s is None:return
         result=calculate(s);C=result.corrected_center_mm
+        self.setup_drawing(self.owner.context.appearance,'chain_sprocket',s.load.input_rpm)
         for idx,(wheel,g,x) in enumerate(((s.driver,result.driver,0.),(s.driven,result.driven,C))):
             item=QGraphicsPathItem(outline(wheel));item.setData(0,idx);item.setPos(x,0)
             self.scene().addItem(item);self.items.append(item);r=g.pitch_diameter_mm/2
+            self.wheel(item,r,wheel.bore_mm,wheel.hub_diameter_mm)
             self.add_helper(QGraphicsEllipseItem(-r,-r,2*r,2*r,item),'pitch')
             nx=(result.driver.pitch_diameter_mm-result.driven.pitch_diameter_mm)/(2*C)
             for j in range(wheel.teeth):
@@ -39,24 +41,18 @@ class SprocketCanvas(MechanismCanvas):
                     radius=wheel.chain.roller_diameter_mm/2
                     marker=QGraphicsEllipseItem(r*cos(angle)-radius,r*sin(angle)-radius,2*radius,2*radius,item)
                     self.add_helper(marker,'base')
-            pen=QPen(QColor(c['muted']));pen.setCosmetic(True)
-            self.scene().addLine(x-2,0,x+2,0,pen);self.scene().addLine(x,-2,x,2,pen)
         top1,top2,bottom2,bottom1=chain_route(s);route=QPainterPath();route.moveTo(*top1);route.lineTo(*top2)
         theta=acos((result.driver.pitch_diameter_mm-result.driven.pitch_diameter_mm)/(2*C))
         r=result.driven.pitch_diameter_mm/2
         route.arcTo(QRectF(C-r,-r,2*r,2*r),-degrees(theta),degrees(2*theta))
         route.lineTo(*bottom1);r=result.driver.pitch_diameter_mm/2
         route.arcTo(QRectF(-r,-r,2*r,2*r),degrees(theta),degrees(2*pi-2*theta));route.closeSubpath()
-        pen=QPen(QColor(c['muted']));pen.setCosmetic(True);pen.setStyle(Qt.DashLine)
+        pen=QPen(self.ink.shade,s.driver.chain.roller_diameter_mm*.68)
+        self.scene().addPath(route,pen).setZValue(-2)
+        pen=QPen(self.ink.edge)
+        pen.setCosmetic(True);pen.setStyle(Qt.DashDotLine)
         self.scene().addPath(route,pen).setZValue(-1)
-        bounds=self.scene().itemsBoundingRect();margin=s.driver.chain.pitch_mm*1.5;y=bounds.top()-margin
-        self.scene().addLine(0,y,C,y,pen)
-        for x in (0,C):self.scene().addLine(x,y-margin/4,x,y+margin/4,pen)
-        from ..ui import number
-        text=self.scene().addSimpleText(f'C ≈ {number(C)} mm · {result.selected_links} bakla · statik güzergâh')
-        text.setBrush(QColor(c['muted']));text.setFlag(QGraphicsItem.ItemIgnoresTransformations)
-        text.setPos(0,y-margin/2)
-        self.scene().setSceneRect(bounds.adjusted(-margin,-2*margin,margin,margin))
+        self.finish_drawing(self.scene().itemsBoundingRect())
         self.select(self.selected);self.update_pose();self.fit()
 
     def update_pose(self):

@@ -2,9 +2,11 @@
 from pathlib import Path
 import json,os
 from tempfile import TemporaryDirectory
-from PySide6.QtCore import QSignalBlocker,Qt
-from PySide6.QtWidgets import QComboBox,QHBoxLayout,QTableWidgetItem,QFileDialog,QMessageBox,QAbstractSpinBox
-from gui_qt.components import button,label,Disclosure
+from PySide6.QtCore import QSignalBlocker
+from PySide6.QtWidgets import QComboBox,QHBoxLayout,QFileDialog,QMessageBox,QAbstractSpinBox
+from gui_qt.components import button,label
+from gui_qt.technical import table_number
+from ..workspace import fill_table
 from ..families.ui import FamilyPanel
 from .. import service
 from ..models import LoadSpecification
@@ -19,7 +21,7 @@ class SprocketPanel(FamilyPanel):
     def __init__(self,owner):
         definitions=[('pitch_mm','Zincir adımı p · mm',12.7,.001,100),
             ('roller_diameter_mm','Makara çapı dᵣ · mm',8.51,.001,100),('inner_width_mm','Zincir iç genişliği b₁ · mm',7.75,.001,100),
-            ('teeth1','Tahrik diş sayısı z₁',20,9,120),('teeth2','Tahrik edilen z₂',40,9,120),
+            ('teeth1','Tahrik diş sayısı z₁',20,9,120),('teeth2','Çıkış diş sayısı z₂',40,9,120),
             ('width1_mm','Tahrik diş genişliği · mm',7,.5,25),('width2_mm','İkinci diş genişliği · mm',7,.5,25),
             ('bore1_mm','Tahrik deliği · mm',10,0,3000),('bore2_mm','İkinci delik · mm',15,0,3000),
             ('hub1_diameter_mm','Tahrik göbek çapı · mm',0,0,3000),('hub1_length_mm','Göbek toplam boyu · mm',0,0,500),
@@ -33,20 +35,18 @@ class SprocketPanel(FamilyPanel):
         for key in CHAINS:self.series.addItem(key,key)
         self.form.insertRow(0,'Zincir standardı',self.standard);self.form.insertRow(1,'Zincir numarası',self.series)
         self.mounting=QComboBox();self.mounting.addItem('Eksen mesafesi → bakla','center');self.mounting.addItem('Bakla → eksen mesafesi','links')
-        self.form.insertRow(self.form.rowCount()-2,'Montaj girdisi',self.mounting)
+        self.form.insertRow(self.form.rowCount()-2,label('Montaj','section'))
+        self.form.insertRow(self.form.rowCount()-2,'Bilinen ölçü',self.mounting)
         for key in ('pitch_mm','roller_diameter_mm','inner_width_mm'):
             self.fields[key].setReadOnly(True);self.fields[key].setButtonSymbols(QAbstractSpinBox.NoButtons)
         self.base.setText('Makara yerleşimi');self.base.setToolTip('Yalnız sıfır konumunda statik yerleşim; gerçek zincir hareketi değildir.');self.base.setChecked(True)
-        self.selection.addItem('Tahrik · z₁',0);self.selection.addItem('Tahrik edilen · z₂',1)
+        self.selection.addItem('Giriş · z₁',0);self.selection.addItem('Çıkış · z₂',1)
         self.target.setItemText(0,'Tahrik dişlisi · kendi merkezi');self.target.setItemText(1,'Tahrik edilen · kendi merkezi')
         self.target.setItemText(2,'İki dişli · zincir dahil değil')
         self.target.setCurrentIndex(2)
         self.construction.setText('DXF bölüm daireleri / makara merkezleri');self.construction.setToolTip('Yardımcı geometriler ayrı katmanlardadır.')
         self.dxf_button.setToolTip('Daire yaylı kapalı dişli konturu; göbek yan görünüşü içermez.')
-        self.scope_note.setText('CAD: yalnız zincir dişlileri. Yan pah/rölyef ve üretim toleransları modellenmez; imalat/ömür/dayanım onayı verilmez.')
-        self.details_label=label('','muted');self.details=Disclosure('Hesap kapsamı',self.details_label)
-        self.results_panel.layout().insertWidget(3,self.details)
-        self.explanation.setText('Göbek isteğe bağlı: çap/boy birlikte 0 veya birlikte girilmeli. Boy, diş genişliği dahil toplam uzunluktur. Katalog ölçüleri salt okunur.')
+        self.advanced_form.addRow(label('Göbek yoksa çap ve boyu sıfır bırakın. Göbek boyuna diş genişliğini de katın.','muted'))
         self.standard.setAccessibleName('Zincir standardı');self.series.setAccessibleName('Zincir serisi');self.mounting.setAccessibleName('Zincir montaj girdisi')
         self.series.currentIndexChanged.connect(self.apply_catalog);self.mounting.currentIndexChanged.connect(self.changed)
         self.materials=(None,None);self.load_extras=(1.,10000.)
@@ -89,23 +89,36 @@ class SprocketPanel(FamilyPanel):
                 if self.mesh_view:self.mesh_view.set_mesh(None)
                 self.preview_hint.setText('3D: STEP ile aynı gerçek katı; zincir dahil değildir.')
             self.spec=s;self.result=r
-            self.summary.setText(f'i = {number(r.ratio)} · C ≈ {r.corrected_center_mm:.2f} mm'.replace('.',','))
+            self.summary.show()
+            self.summary.display([('Çevrim oranı i',r.ratio,''),('Eksen arası C ≈',r.corrected_center_mm,'mm'),
+                                  ('Çıkış devri',r.output_rpm,'dev/dak'),('İdeal çıkış torku',r.ideal_output_torque_nm,'N·m')])
             self.derived_load.setText(f'Hesaplanan T₁ = {number(r.input_torque_nm)} N·m' if power else f'Hesaplanan P = {number(r.power_kw)} kW')
-            self.table.setRowCount(len(r.values)+1);self.table.setItem(0,0,QTableWidgetItem('Seçili parça'))
-            self.table.setItem(0,1,QTableWidgetItem(self.selection.currentText().split(' · ')[0]))
+            rows=[('Seçili parça',self.selection.currentText().split(' · ')[0],'')]
             titles={'P':'Giriş gücü P','n₁':'Giriş devri n₁','T₁':'Giriş torku T₁','p':'Zincir adımı p','dᵣ':'Makara çapı dᵣ',
                 'b₁':'Zincir iç genişliği b₁','i':'Çevrim oranı i','n₂':'Çıkış devri n₂','T₂ ideal':'İdeal çıkış torku T₂',
                 'Dp₁':'Tahrik bölüm çapı Dp₁','Dp₂':'İkinci bölüm çapı Dp₂','rᵢ':'Makara oturma radyüsü rᵢ','v ortalama':'Ortalama zincir hızı',
                 'Rp₁':'Tahrik bölüm yarıçapı Rp₁','Rp₂':'İkinci bölüm yarıçapı Rp₂','θ₁':'Tahrik açısal diş adımı θ₁','θ₂':'İkinci açısal diş adımı θ₂',
                 'Ft etkin':'Nominal etkin zincir kuvveti'}
-            for j,(key,value,unit) in enumerate(r.values,1):
-                title=titles.get(key,key)+(' · '+unit if unit else '');item=QTableWidgetItem(title);item.setToolTip(title)
-                self.table.setItem(j,0,item);cell=QTableWidgetItem(number(value));cell.setTextAlignment(Qt.AlignRight|Qt.AlignVCenter);self.table.setItem(j,1,cell)
-            self.warnings.setText('\n'.join((r.warnings[0],*r.warnings[4:])))
-            self.details_label.setText('\n'.join(r.warnings));self.plot_stack.setCurrentIndex(0)
+            pairs={'Dp₁':'Bölüm çapı','Rp₁':'Bölüm yarıçapı','θ₁':'Diş adımı',
+                   'Df₁ nominal':'Nominal dip çapı','Df₁ profil':'Profil dip çapı',
+                   'Do₁ profil':'Dış çap','rₑ₁':'Yanak yarıçapı'}
+            values={key:value for key,value,_ in r.values}
+            for key,value,unit in r.values:
+                if key.replace('₂','₁') in pairs and '₂' in key:
+                    continue
+                if key in pairs:
+                    value=f"{table_number(value)} / {table_number(values[key.replace('₁','₂')])}"
+                    title=pairs[key]+' (1 / 2)'
+                else:
+                    title=titles.get(key,key)
+                rows.append((title,value,unit))
+            fill_table(self.table,rows)
+            self.warnings.setText('\n'.join(r.warnings[4:]))
+            self.details_label.setText('\n\n'.join((*r.warnings[:4],'CAD yalnız iki dişliyi içerir. Kama çizgisi şematiktir.')))
+            self.plot_stack.setCurrentIndex(0)
             self.owner.set_status('Zincir dişlisi hesabı güncellendi; montaj mesafesi yaklaşık çözümdür.')
         except (ValueError,TypeError) as e:
-            self.spec=None;self.result=None;self.canvas.set_spec(None);self.table.setRowCount(0);self.summary.setText('—');self.derived_load.setText('—')
+            self.spec=None;self.result=None;self.canvas.set_spec(None);self.table.setRowCount(0);self.summary.hide();self.derived_load.setText('—')
             if self.mesh_view:self.mesh_view.set_mesh(None)
             self.empty.setText('Geçerli zincir ve montaj parametreleriyle yeniden hesaplayın.');self.plot_stack.setCurrentIndex(1)
             self.details_label.setText('')

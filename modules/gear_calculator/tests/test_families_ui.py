@@ -75,7 +75,7 @@ def test_every_type_shares_three_columns_and_restores_them_after_compact_mode(pa
         panels=(f.input_scroll,f.viewer_panel,f.results_scroll)
         assert tuple(f.splitter.widget(i) for i in range(3))==panels
         assert all(panel.isVisible() and panel.width()>=200 for panel in panels)
-        assert f.views.count()==2 and f.table.isVisible() and f.step_button.isVisible()
+        assert f.views.count()==2 and f.table.isVisible() and f.step_button.isVisible()==cap.geometry
         assert f.table.item(0,1).text()==f.selection.currentText().split(' · ')[0]
         assert f.plot_stack.currentIndex()==(0 if cap.geometry else 1)
         assert f.views.isTabEnabled(1)==cap.geometry
@@ -85,9 +85,10 @@ def test_every_type_shares_three_columns_and_restores_them_after_compact_mode(pa
         for i,panel in enumerate(panels):
             f.compact_tabs.setCurrentIndex(i)
             assert panel.isVisible()
-        f.results_scroll.ensureWidgetVisible(f.step_button)
-        button_position=f.step_button.mapTo(f.results_scroll.viewport(),f.step_button.rect().center())
-        assert f.results_scroll.viewport().rect().contains(button_position)
+        if cap.geometry:  # Calculation-only types hide the CAD buttons.
+            f.results_scroll.ensureWidgetVisible(f.step_button)
+            button_position=f.step_button.mapTo(f.results_scroll.viewport(),f.step_button.rect().center())
+            assert f.results_scroll.viewport().rect().contains(button_position)
         w.resize(1600,950);qtbot.wait(20)
         assert not f.compact_mode and all(panel.isVisible() for panel in panels)
         assert f.dxf_button.isEnabled()==cap.geometry
@@ -149,3 +150,33 @@ def test_real_dxf_uses_selected_part_current_parameters_and_helper_checkbox(page
     from math import cos,radians
     assert len(circles)==1 and circles[0].dxf.radius==pytest.approx(30/cos(radians(20)))
     assert doc.header['$INSUNITS']==4
+
+
+def test_all_family_text_has_segoe_ui_glyphs(page, qtbot):
+    from PySide6.QtGui import QFont, QFontMetrics
+    from PySide6.QtWidgets import QAbstractButton, QComboBox, QLabel, QTableWidget, QWidget
+
+    p, _ = page
+    font = QFont('Segoe UI')
+    font.setStyleStrategy(QFont.NoFontMerging)
+    metrics = QFontMetrics(font)
+    for key in ('external_spur', *CATALOG):
+        panel = p if key == 'external_spur' else select(p, key)
+        panel.advanced.set_expanded(True)
+        panel.details.set_expanded(True)
+        qtbot.wait(10)
+        strings = []
+        for widget in p.findChildren(QWidget):
+            strings.extend((widget.accessibleName(), widget.toolTip()))
+            if isinstance(widget, (QLabel, QAbstractButton)):
+                strings.append(widget.text())
+            elif isinstance(widget, QComboBox):
+                strings.extend(widget.itemText(i) for i in range(widget.count()))
+            elif isinstance(widget, QTableWidget):
+                for col in range(widget.columnCount()):
+                    strings.append(widget.horizontalHeaderItem(col).text())
+                    strings.extend(widget.item(i, col).text() for i in range(widget.rowCount()))
+        missing = {c for c in set(''.join(strings)) if c.isprintable() and not metrics.inFontUcs4(ord(c))}
+        assert not missing, (key, missing)
+        panel.advanced.set_expanded(False)
+        panel.details.set_expanded(False)
