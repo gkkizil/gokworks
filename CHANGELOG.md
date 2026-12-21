@@ -36,6 +36,15 @@ Kaynak: `7793f30` sonrası `main`.
   mil arası, kayış hızı), altta Özellik/Değer/Birim sütunları hizalı tablo. Aday ve karşılaştırma
   tablolarında birimler başlıkta, sayılar sağa hizalı.
 
+**Dişli hesabı**
+- Sonuçlar değer değiştikçe kendiliğinden güncelleniyor; *Hesapla* düğmesi kalktı. Tür seçimi
+  sağ üstte, grubuyla birlikte (*Silindirik · Dış düz*, *Redüktör · Planet dişli sistemi* gibi).
+- Üstte dört sonuç kartı (çevrim oranı, eksen arası, çıkış devri, ideal çıkış torku), altta
+  açılır *Tüm sonuçlar* tablosu: Özellik/Değer/Birim sütunları hizalı. Seyrek kullanılan girişler
+  *Gelişmiş*, hesap varsayımları *Hesap kapsamı ve varsayımlar* altında.
+- Şemalar teknik resim gibi: göbek, kama, eksen çizgileri, d₁/d₂/a ölçüleri, dönüş okları ve
+  kavrama doğrusu. Yalnız hesap yapılan türlerde boş hareket alanı ve CAD düğmeleri gizli.
+
 **Sac hattı ve maliyet**
 - DXF/DWG aktarımı çıktı klasörüne artık `GOKWORKS-aktarim.json` yazmıyor;
   aktarım listesi uygulamanın veri klasöründe tutulur, Nesting yine okur.

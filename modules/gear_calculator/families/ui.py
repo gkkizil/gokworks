@@ -1,15 +1,16 @@
 """Mechanism workbench using the existing window's cancellable job owner."""
-from gui_qt.components import fit_columns
+from gui_qt.technical import table_number
 from math import cos,sin,pi,degrees
 from PySide6.QtCore import Qt,QTimer,QElapsedTimer,QRectF,Signal,QSignalBlocker
 from PySide6.QtGui import QPainterPath,QPen,QColor,QBrush,QPainter
-from PySide6.QtWidgets import (QWidget,QVBoxLayout,QHBoxLayout,QFormLayout,QComboBox,QTableWidget,QTableWidgetItem,QAbstractItemView,QTabWidget,
-    QGraphicsView,QGraphicsScene,QGraphicsPathItem,QGraphicsEllipseItem,QGraphicsItem,QCheckBox,QStackedWidget)
+from PySide6.QtWidgets import (QWidget,QVBoxLayout,QHBoxLayout,QFormLayout,QComboBox,QTabWidget,
+    QGraphicsView,QGraphicsScene,QGraphicsPathItem,QGraphicsEllipseItem,QCheckBox,QStackedWidget)
 from gui_qt.components import label,button,scroll
 from gui_qt.theme import COLORS
 from ..models import LoadSpecification
 from .. import service
-from ..workspace import GearWorkspace
+from ..view import TechnicalView
+from ..workspace import GearWorkspace, advanced_form, motion_bar, result_area, fill_table
 from .models import MechanismSpecification,CATALOG
 from .calculation import calculate,cylindrical
 from .geometry import sections,poses
@@ -30,7 +31,7 @@ def path_for(sec):
     result.setFillRule(Qt.OddEvenFill);return result
 
 
-class MechanismCanvas(QGraphicsView):
+class MechanismCanvas(TechnicalView):
     partSelected=Signal(int)
     runningChanged=Signal(bool)
     def __init__(self,owner):
@@ -47,6 +48,8 @@ class MechanismCanvas(QGraphicsView):
         c=COLORS[self.owner.context.appearance];self.setBackgroundBrush(QColor(c['canvas']))
         if spec is None:return
         profiles=sections(spec)
+        result=calculate(spec)
+        self.setup_drawing(self.owner.context.appearance,spec.kind,spec.load.input_rpm,result.value('αₜ') if spec.kind!='cycloidal' else 0)
         for k,(idx,angle,x,y) in enumerate(poses(spec)):
             item=QGraphicsPathItem(path_for(profiles[idx]));item.setData(0,idx)
             self.scene().addItem(item);self.items.append(item)
@@ -57,10 +60,12 @@ class MechanismCanvas(QGraphicsView):
                 else:
                     z=spec.teeth1 if idx==0 else spec.teeth1+2*spec.teeth2 if idx==2 else spec.teeth2
                     g=cylindrical(spec,z)
+                    self.wheel(item,g['r'],profiles[idx].bore,ring=idx==2 or (spec.kind=='internal' and idx==1))
                     for radius,key in ((g['r'],'pitch'),(g['rb'],'base')):
                         self.add_helper(QGraphicsEllipseItem(-radius,-radius,2*radius,2*radius,item),key)
         if spec.kind=='cycloidal':
             R=spec.module_mm*spec.teeth2/2
+            self.wheel(self.items[0],R-spec.roller_radius_mm,spec.bore1_mm)
             for j in range(spec.teeth2):
                 x=R*cos(2*pi*j/spec.teeth2);y=R*sin(2*pi*j/spec.teeth2);r=spec.roller_radius_mm
                 pen=QPen(QColor(c['warning']));pen.setCosmetic(True)
@@ -69,24 +74,13 @@ class MechanismCanvas(QGraphicsView):
             self.add_helper(helper,'pitch')
         self.select(self.selected);self.set_helpers(self.owner.pitch.isChecked(),self.owner.base.isChecked())
         self.update_pose()
-        bounds=self.scene().itemsBoundingRect();margin=3*spec.module_mm
-        result=calculate(spec)
-        from ..ui import number
-        values={k:(v,unit) for k,v,unit in result.values}
-        key=next((k for k in ('a','a planet','Montaj yüksekliği','R pim') if k in values),None)
-        if key:
-            pen=QPen(QColor(c['muted']));pen.setCosmetic(True);pen.setStyle(Qt.DashDotLine)
-            if spec.kind in ('helical','herringbone','internal'):
-                y=bounds.top()-margin
-                self.scene().addLine(0,y,values[key][0],y,pen)
-                for x in (0,values[key][0]):self.scene().addLine(x,y-margin/2,x,y+margin/2,pen)
-            text=self.scene().addSimpleText(f'{key} = {number(values[key][0])} mm')
-            text.setBrush(QColor(c['muted']));text.setFlag(QGraphicsItem.ItemIgnoresTransformations)
-            text.setPos(bounds.left()+bounds.width()*.35,bounds.top()-2*margin)
-        self.scene().setSceneRect(bounds.adjusted(-margin,-3*margin,margin,3*margin));self.fit()
+        bounds=self.scene().itemsBoundingRect()
+        if spec.kind=='rack':
+            bounds.adjust(0,0,pi*spec.module_mm,0)
+        self.finish_drawing(bounds)
 
     def add_helper(self,item,key):
-        c=COLORS[self.owner.context.appearance];pen=QPen(QColor(c['muted'] if key=='pitch' else c['warning']))
+        c=COLORS[self.owner.context.appearance];pen=QPen(QColor(self.ink.edge if key=='pitch' else c['warning']))
         pen.setCosmetic(True);pen.setStyle(Qt.DashLine);item.setPen(pen);item.setZValue(2)
         self.helpers.append((item,key))
 
@@ -96,16 +90,22 @@ class MechanismCanvas(QGraphicsView):
     def select(self,index):
         self.selected=index;c=COLORS[self.owner.context.appearance]
         for item in self.items+self.pin_items:
-            selected=item.data(0)==index;color=c['accent'] if item.data(0)==0 else c['muted']
-            pen=QPen(QColor(color));pen.setCosmetic(True);pen.setWidthF(1.7 if selected else 1.)
-            fill=QColor(color);fill.setAlpha(58 if selected else 28);item.setPen(pen);item.setBrush(QBrush(fill))
+            selected=item.data(0)==index
+            pen=QPen(QColor(c['accent']) if selected else self.ink.frame)
+            pen.setCosmetic(True);pen.setWidthF(1.7 if selected else 1.)
+            item.setPen(pen);item.setBrush(QBrush(self.ink.material if item in self.pin_items else self.ink.steel))
 
     def update_pose(self):
         if self.spec:
             angle=self.angle
             if self.spec.kind=='rack':angle=angle%(2*pi/self.spec.teeth1)
             for item,(_,a,x,y) in zip(self.items,poses(self.spec,angle)):
+                # Wrap the finite rack by one pitch, but keep the hub rotating continuously.
+                if self.spec.kind=='rack' and item.data(0)==0:
+                    a+=self.angle-angle
                 item.setRotation(degrees(a));item.setPos(x,y)
+            if self.spec.kind in ('planetary','cycloidal'):
+                self.viewport().update()
 
     def play(self):self.clock.start();self.timer.start();self.runningChanged.emit(True)
     def pause(self):
@@ -115,9 +115,6 @@ class MechanismCanvas(QGraphicsView):
     def tick(self):
         self.angle+=self.spec.load.input_rpm*2*pi/60*self.clock.restart()/1000*self.owner.speed.currentData()
         self.update_pose()
-    def fit(self):
-        self.auto_fit=True
-        if self.items:self.resetTransform();self.fitInView(self.sceneRect(),Qt.KeepAspectRatio);self.scale(1,-1)
     def resizeEvent(self,event):
         super().resizeEvent(event)
         if self.auto_fit:self.fit()
@@ -141,7 +138,7 @@ class FamilyPanel(QWidget):
         super().__init__();self.owner=owner;self.context=owner.context;self.spec=None;self.result=None;self.mesh_view=None;self.last_export=None
         self.kind='rack';self.saved={};self.fields={};layout=QVBoxLayout(self);layout.setContentsMargins(0,0,0,0)
         self.input_panel=QWidget();iv=QVBoxLayout(self.input_panel);iv.setContentsMargins(6,6,6,6)
-        iv.addWidget(label('Geometri','section'));self.form=QFormLayout();self.form.setRowWrapPolicy(QFormLayout.WrapLongRows)
+        iv.addWidget(label('Zincir ve dişliler' if definitions else 'Geometri','section'));self.form=QFormLayout();self.form.setRowWrapPolicy(QFormLayout.WrapLongRows)
         self.load_form=QFormLayout();self.load_form.setRowWrapPolicy(QFormLayout.WrapLongRows)
         definitions=definitions if definitions is not None else [('module_mm','Modül m / mₙ / mₓ · mm',2,.1,20),('teeth1','Pinyon / güneş diş sayısı',20,6,300),
             ('teeth2','Çark / planet dişi / pim adedi',40,6,300),('pressure_angle_deg','Basınç açısı α / αₙ · °',20,14.5,30),
@@ -155,22 +152,33 @@ class FamilyPanel(QWidget):
             ('input_rpm','Giriş devri n₁ · dev/dak',1500,-100000,100000),('power_kw','Güç P · kW',1.5,.0001,1e7),
             ('torque_nm','Tork T₁ · N·m',10,.0001,1e7)]
         integer={'teeth1','teeth2','rack_teeth','planets','worm_starts','link_count'}
+        self.advanced,self.advanced_form=advanced_form()
+        self.forms={}
         for key,title,value,low,high in definitions:
+            if key.startswith(('bore','hub','width1','width2')) or key in ('pitch_mm','roller_diameter_mm','inner_width_mm'):
+                form=self.advanced_form
+                if key in ('pitch_mm','width1_mm','bore1_mm'):
+                    form.addRow(label({'pitch_mm':'Katalog ölçüleri','width1_mm':'Diş genişliği','bore1_mm':'Göbek ve mil delikleri'}[key],'section'))
+            elif key in ('input_rpm','power_kw','torque_nm'):
+                form=self.load_form
+            else:
+                form=self.form
+            self.forms[key]=form
             from ..ui import number_box
             w=number_box(key in integer)
             w.setRange(low,high);w.setValue(value);w.setKeyboardTracking(False);w.setAccessibleName(title)
             w.setMinimumWidth(90);self.fields[key]=w
-            (self.load_form if key in ('input_rpm','power_kw','torque_nm') else self.form).addRow(title,w)
+            form.addRow(title,w)
             w.valueChanged.connect(self.changed)
-        iv.addLayout(self.form);iv.addWidget(label('İşletme değerleri','section'))
+        iv.addLayout(self.form);iv.addWidget(self.advanced);iv.addWidget(label('İşletme değerleri','section'))
         self.load_mode=QComboBox();self.load_mode.addItem('Güç → Tork','power');self.load_mode.addItem('Tork → Güç','torque')
-        self.load_form.insertRow(0,'Birincil yük',self.load_mode);iv.addLayout(self.load_form)
+        self.load_mode.setAccessibleName('Bilinen yük değeri');self.load_form.insertRow(0,'Bilinen değer',self.load_mode);iv.addLayout(self.load_form)
         self.load_mode.currentIndexChanged.connect(self.changed)
-        self.derived_load=label('','result');self.derived_load.setAccessibleName('Hesaplanan ikincil yük değeri');iv.addWidget(self.derived_load)
-        self.explanation=label('','muted');iv.addWidget(self.explanation);iv.addStretch()
+        self.derived_load=label('','section');self.derived_load.setAccessibleName('Hesaplanan ikincil yük değeri');iv.addWidget(self.derived_load)
+        iv.addStretch()
         self.input_scroll=scroll(self.input_panel);self.input_scroll.setMinimumWidth(250)
         self.viewer_panel=QWidget();v=QVBoxLayout(self.viewer_panel);v.setContentsMargins(0,0,0,0);v.setSpacing(4)
-        row=QHBoxLayout();self.play_button=button('Başlat',self.toggle);self.speed=QComboBox()
+        self.play_button=button('Başlat',self.toggle);self.speed=QComboBox()
         for title,value in (('%0,2',.002),('%1',.01),('%2',.02),('%10',.1),('%100',1.)):self.speed.addItem(title,value)
         self.speed.setCurrentIndex(2);self.speed.setAccessibleName('Mekanizma görsel hız ölçeği')
         self.pitch=QCheckBox('Bölüm daireleri');self.pitch.setChecked(True);self.base=QCheckBox('Temel daireler')
@@ -178,14 +186,17 @@ class FamilyPanel(QWidget):
         self.selection=QComboBox();self.selection.setAccessibleName('Seçili mekanizma parçası')
         self.canvas=canvas_class(self)
         self.reset_button=button('Sıfırla',self.canvas.reset);self.fit_button=button('Sığdır',self.fit_view)
-        for w in (self.play_button,self.reset_button,self.fit_button):row.addWidget(w)
-        row.addWidget(label('Hız','muted',wrap=False));row.addWidget(self.speed);row.addStretch();v.addLayout(row)
-        row=QHBoxLayout()
-        for w in (self.pitch,self.base,self.selection):row.addWidget(w)
-        row.addStretch();v.addLayout(row)
+        self.motion_bar=motion_bar(self)
+        v.addWidget(self.motion_bar)
         self.views=QTabWidget();plot=QWidget();pv=QVBoxLayout(plot);pv.setContentsMargins(0,0,0,0)
         self.plot_stack=QStackedWidget();self.plot_stack.addWidget(self.canvas)
         empty_box=QWidget();empty_layout=QVBoxLayout(empty_box);empty_layout.addStretch()
+        self.empty_title=label('','result')
+        self.empty_title.setAlignment(Qt.AlignCenter)
+        empty_layout.addWidget(self.empty_title)
+        self.transmission=label('','section')
+        self.transmission.setAlignment(Qt.AlignCenter)
+        empty_layout.addWidget(self.transmission)
         self.empty=label('','muted');self.empty.setAlignment(Qt.AlignCenter);empty_layout.addWidget(self.empty);empty_layout.addStretch()
         self.plot_stack.addWidget(empty_box);pv.addWidget(self.plot_stack);self.views.addTab(plot,'2D · Hareket')
         self.preview=QWidget();self.preview_layout=QVBoxLayout(self.preview)
@@ -195,15 +206,9 @@ class FamilyPanel(QWidget):
         self.views.addTab(self.preview,'3D · Katı');v.addWidget(self.views,1)
         self.tabs=self.views;self.motion_caption=label('','muted');v.addWidget(self.motion_caption)
         self.results_panel=QWidget();rv=QVBoxLayout(self.results_panel);rv.setContentsMargins(6,6,6,6)
-        self.summary=label('','result');rv.addWidget(self.summary)
-        self.table=QTableWidget(0,2);self.table.setHorizontalHeaderLabels(['Büyüklük','Değer'])
-        self.table.verticalHeader().hide();self.table.setAlternatingRowColors(True)
-        self.table.setAccessibleName('Mekanizma hesap sonuçları')
-        self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
-        fit_columns(self.table,elastic=0,minimum=140,autofit=(1,));self.table.setMinimumHeight(220)
-        from ..ui import style_result_table;style_result_table(self.table)
-        rv.addWidget(self.table,1);self.warnings=label('','muted');rv.addWidget(self.warnings)
-        rv.addWidget(label('CAD aktarımı','section'))
+        self.table=result_area(self,rv,'Mekanizma hesap sonuçları')
+        self.cad_title=label('CAD aktarımı','section')
+        rv.addWidget(self.cad_title)
         self.target=QComboBox();self.target.setAccessibleName('Mekanizma CAD hedefi')
         for title,key in (('İlk parça · kendi merkezi','pinion'),('İkinci parça / halka / pimler','wheel'),('Tam takım · ayrı katılar','pair')):self.target.addItem(title,key)
         self.target.setCurrentIndex(2);rv.addWidget(self.target)
@@ -213,8 +218,6 @@ class FamilyPanel(QWidget):
         row=QHBoxLayout();self.step_button=button('STEP kaydet',lambda:self.dialog('step'));self.dxf_button=button('DXF kaydet',lambda:self.dialog('dxf'))
         self.dxf_button.setToolTip('Helisel türlerde yalnız alın kesiti dışa aktarılır.')
         row.addWidget(self.dxf_button);row.addWidget(self.step_button);rv.addLayout(row)
-        self.scope_note=label('Nominal/ideal hesap. Kesici dibi, mukavemet ve üretim toleransları ayrıca doğrulanmalıdır.','muted')
-        rv.addWidget(self.scope_note)
         self.results_scroll=scroll(self.results_panel);self.results_scroll.setMinimumWidth(250)
         self.body=GearWorkspace(self.input_scroll,self.viewer_panel,self.results_scroll)
         self.splitter=self.body.splitter;self.compact_tabs=self.body.compact_tabs;layout.addWidget(self.body,1)
@@ -247,14 +250,13 @@ class FamilyPanel(QWidget):
         self.target.setCurrentIndex(self.target.findData(target))
 
     def speed_changed(self):
-        from ..ui import number
         if self.spec and self.result:
             if not self.result.cad_available:
                 self.motion_caption.setText('Bu türde hareket ve CAD henüz desteklenmiyor.');return
             values={k:(v,u) for k,v,u in self.result.values}
             output=values.get('n₂')
-            detail=f'n₂ = {number(output[0])} dev/dak' if output else f'v = {number(values["v kremayer"][0])} mm/s'
-            self.motion_caption.setText(f'n₁ = {number(self.spec.load.input_rpm)} dev/dak · {detail} · görsel hız: {self.speed.currentText()}')
+            detail=f'n₂ = {table_number(output[0])} dev/dak' if output else f'v = {table_number(values["v kremayer"][0])} mm/s'
+            self.motion_caption.setText(f'n₁ = {table_number(self.spec.load.input_rpm)} dev/dak · {detail} · görsel hız: {self.speed.currentText()}')
         else:self.motion_caption.setText('Geçerli parametrelerle hesaplayın.')
 
     def set_kind(self,kind):
@@ -269,7 +271,14 @@ class FamilyPanel(QWidget):
             if value is not None:w.setValue(value)
             w.blockSignals(False)
         self.load_mode.blockSignals(True);self.load_mode.setCurrentIndex(0 if s.load.mode=='power' else 1);self.load_mode.blockSignals(False)
-        self.explanation.setText(CATALOG[kind].note)
+        geometry=CATALOG[kind].geometry
+        self.advanced.setVisible(geometry)
+        self.motion_bar.setVisible(geometry)
+        self.views.tabBar().setVisible(geometry)
+        self.views.setCurrentIndex(0)
+        self.motion_caption.setVisible(geometry)
+        self.empty_title.setText(CATALOG[kind].title if not geometry else '')
+        self.transmission.clear()
         self.configure_type_controls()
         common={'module_mm','teeth1','teeth2','pressure_angle_deg','width_mm','bore1_mm','bore2_mm','input_rpm','power_kw','torque_nm'}
         extra={'rack':{'rack_teeth','rack_base_mm'},'helical':{'helix_deg'},'herringbone':{'helix_deg'},
@@ -280,29 +289,31 @@ class FamilyPanel(QWidget):
                 'worm':{'teeth1','bore1_mm','bore2_mm','pressure_angle_deg','width_mm'},'bevel':{'bore1_mm','bore2_mm','pressure_angle_deg'},'spiral_bevel':{'bore1_mm','bore2_mm','pressure_angle_deg'}}
         for key,w in self.fields.items():
             if key not in ('input_rpm','power_kw','torque_nm'):
-                self.form.setRowVisible(w,key in (common|extra.get(kind,set()))-hidden.get(kind,set()))
+                self.forms[key].setRowVisible(w,key in (common|extra.get(kind,set()))-hidden.get(kind,set()))
         self.calculate()
 
     def configure_type_controls(self):
         kind=self.kind
-        titles={'module_mm':'Modül m · mm','teeth1':'Pinyon diş sayısı z₁','teeth2':'Çark diş sayısı z₂',
+        titles={'module_mm':'Modül m · mm (diş büyüklüğü)','teeth1':'Pinyon diş sayısı z₁','teeth2':'Çark diş sayısı z₂',
             'pressure_angle_deg':'Basınç açısı α · °','width_mm':'Diş genişliği b · mm',
             'bore1_mm':'Pinyon delik çapı · mm','bore2_mm':'Çark delik çapı · mm','rack_base_mm':'Bölümden tabana · mm'}
         if kind in ('helical','herringbone'):
             titles.update(module_mm='Normal modül mₙ · mm',pressure_angle_deg='Normal basınç açısı αₙ · °')
         if kind=='herringbone':titles['width_mm']='Toplam genişlik b · mm'
-        if kind=='internal':titles['teeth2']='Halka diş sayısı zᵣ'
-        if kind=='planetary':titles.update(teeth1='Güneş diş sayısı zₛ',teeth2='Planet diş sayısı zₚ',bore1_mm='Güneş deliği · mm',bore2_mm='Planet deliği · mm')
+        if kind=='internal':titles['teeth2']='Halka diş sayısı z₂'
+        if kind=='planetary':titles.update(teeth1='Güneş diş sayısı z₁',teeth2='Planet diş sayısı z₂',bore1_mm='Güneş deliği · mm',bore2_mm='Planet deliği · mm')
         if kind=='cycloidal':titles.update(module_mm='Pim dairesi ölçeği m · mm',teeth2='Pim adedi N',bore1_mm='Disk deliği · mm')
         if kind=='worm':titles['module_mm']='Eksenel modül mₓ · mm'
         if kind in ('bevel','spiral_bevel'):titles['module_mm']='Dış alın modülü m · mm'
         for key,title in titles.items():
-            self.form.labelForField(self.fields[key]).setText(title);self.fields[key].setAccessibleName(title)
+            self.forms[key].labelForField(self.fields[key]).setText(title);self.fields[key].setAccessibleName(title)
         names={
             'rack':[('Pinyon · z₁',0),('Kremayer',1)],
-            'internal':[('Pinyon · z₁',0),('İç halka · zᵣ',1)],
-            'planetary':[('Güneş · zₛ',0),('Planetler · takımda',1),('Halka · zᵣ',2)],
+            'internal':[('Pinyon · z₁',0),('İç halka · z₂',1)],
+            'planetary':[('Güneş · z₁',0),('Planetler',1),('Halka · z₃',2)],
             'cycloidal':[('Sikloid disk',0),('Çevresel pimler',1)]}.get(kind,[('Pinyon · z₁',0),('Çark · z₂',1)])
+        if kind=='worm':
+            names=[('Sonsuz vida',0),('Çark',1)]
         with QSignalBlocker(self.selection):
             self.selection.clear()
             for title,index in names:self.selection.addItem(title,index)
@@ -339,13 +350,18 @@ class FamilyPanel(QWidget):
                 if self.mesh_view:self.mesh_view.set_mesh(None)
                 self.preview_hint.setText('3D önizleme için güncel katıyı oluşturun.')
             values={key:value for key,value,unit in r.values}
-            summary=[]
-            for key in ('i','a','a planet','p','e','R dış','E ofset'):
-                if key in values:
-                    symbol={'a planet':'aₚ','R dış':'R','E ofset':'E'}.get(key,key)
-                    value=f'{values[key]:.4g}'.replace('.',',')
-                    summary.append(f'{symbol} = {value}'+(' mm' if key!='i' else ''))
-            self.summary.setText(' · '.join(summary))
+            if self.kind=='rack':
+                cards=[('Dairesel adım',values['p'],'mm'),('Montaj yüksekliği',values['Montaj yüksekliği'],'mm'),
+                       ('Kremayer hızı',values['v kremayer'],'mm/s'),('Tur başına yol',values['s / tur'],'mm')]
+            else:
+                distance=next((name,values[key],'mm') for key,name in (
+                    ('a','Eksen arası a'),('a planet','Planet ekseni a'),('R dış','Dış koni boyu R'),
+                    ('E ofset','Ofset E'),('e','Eksantriklik e')) if key in values)
+                speed='Taşıyıcı' if self.kind=='planetary' else 'Çıkış |n₂|' if self.kind in ('worm','hypoid') else 'Çıkış devri'
+                cards=[('Çevrim oranı i',values['i'],''),distance,(speed,values['n₂'],'dev/dak'),
+                       ('İdeal çıkış torku',values['T₂ ideal'],'N·m')]
+            self.summary.show()
+            self.summary.display(cards)
             self.derived_load.setText(f'Hesaplanan T₁ = {number(values["T₁"])} N·m' if power else f'Hesaplanan P = {number(values["P"])} kW')
             titles={'P':'Giriş gücü P','n₁':'Giriş devri n₁','T₁':'Giriş torku T₁','d₁':'Pinyon bölüm dairesi d₁',
                 'd₂':'Çark bölüm dairesi d₂','dₐ₁':'Pinyon diş üstü dₐ₁','d𝒻₁':'Pinyon diş dibi d𝒻₁','dᵦ₁':'Pinyon temel daire dᵦ₁',
@@ -353,24 +369,31 @@ class FamilyPanel(QWidget):
                 'n₂':'Çıkış devri n₂','T₂ ideal':'İdeal çıkış torku T₂','Fₜ':'Çevresel kuvvet Fₜ','Fᵣ':'Radyal kuvvet Fᵣ',
                 'Fₐ':'Eksenel kuvvet Fₐ','εα':'Alın kavrama oranı εα','εβ':'Eksenel kavrama oranı εβ','εγ':'Toplam kavrama oranı εγ',
                 'p':'Dairesel adım p','dₐ₂':'Çark diş üstü dₐ₂','d𝒻₂':'Çark diş dibi d𝒻₂'}
-            if self.kind=='planetary':titles.update({'d₁':'Güneş bölüm dairesi d₁','d₂':'Planet bölüm dairesi d₂','n₂':'Taşıyıcı devri n꜀',
+            if self.kind=='planetary':titles.update({'d₁':'Güneş bölüm dairesi d₁','d₂':'Planet bölüm dairesi d₂','n₂':'Taşıyıcı devri nc',
                 'dₐ₁':'Güneş diş üstü dₐ₁','d𝒻₁':'Güneş diş dibi d𝒻₁','dᵦ₁':'Güneş temel daire dᵦ₁'})
             if self.kind=='internal':titles.update({'d₂':'Halka bölüm dairesi d₂','dₐ₂':'Halka diş üstü dₐ₂','d𝒻₂':'Halka diş dibi d𝒻₂'})
             if self.kind in ('hypoid','worm'):titles['n₂']='Çıkış devri büyüklüğü |n₂|'
-            self.table.setRowCount(len(r.values)+1)
-            self.table.setItem(0,0,QTableWidgetItem('Seçili parça'))
-            self.table.setItem(0,1,QTableWidgetItem(self.selection.currentText().split(' · ')[0]))
-            for j,(key,value,unit) in enumerate(r.values):
-                self.table.setItem(j+1,0,QTableWidgetItem(titles.get(key,key)+(' · '+unit if unit else '')))
-                cell=QTableWidgetItem(number(value));cell.setTextAlignment(Qt.AlignRight|Qt.AlignVCenter);self.table.setItem(j+1,1,cell)
-            self.warnings.setText('\n'.join(r.warnings[2:]) or 'Geometrik temel kontroller uygun. Mukavemet doğrulaması yapılmadı.')
-            self.empty.setText('' if r.cad_available else CATALOG[self.kind].note)
+            titles.update({'γ':'İlerleme açısı γ','mₙ':'Normal modül mn','pₓ':'Eksenel adım px',
+                           'δ₁':'Pinyon koni açısı','δ₂':'Çark koni açısı','e':'Eksantriklik e',
+                           'L kremayer':'Kremayer boyu','s / tur':'Tur başına yol','v kremayer':'Kremayer hızı',
+                           'a planet':'Planet eksen mesafesi','N planet':'Planet sayısı','z halka':'Halka diş sayısı',
+                           'd vida':'Vida bölüm çapı','d çark':'Çark bölüm çapı'})
+            rows=[('Seçili parça',self.selection.currentText().split(' · ')[0],'')]
+            if not r.cad_available:
+                rows[0]=('Giriş parçası',rows[0][1],'')
+                self.transmission.setText(f'Giriş  {table_number(values["n₁"])} dev/dak    →    i = {table_number(values["i"])}    →    Çıkış  {table_number(values["n₂"])} dev/dak')
+            for key,value,unit in r.values:
+                rows.append((titles.get(key,key).replace('𝒻','f').replace('ᵦ','b'),value,unit))
+            fill_table(self.table,rows)
+            self.warnings.clear()
+            self.details_label.setText('\n\n'.join((*r.warnings, 'Kesici dibi ve imalat toleranslarını ayrıca kontrol edin. Göbek ve kama şematiktir.' if r.cad_available else '')))
+            self.empty.setText('' if r.cad_available else 'Yalnız hesap  ·  Bu türde hareket ve CAD henüz yok.')
             self.plot_stack.setCurrentIndex(0 if r.cad_available else 1)
             self.owner.set_status('Mekanizma hesabı güncellendi.')
         except (ValueError,TypeError) as e:
             self.result=None;self.spec=None;self.canvas.set_spec(None);self.table.setRowCount(0)
             if self.mesh_view:self.mesh_view.set_mesh(None)
-            self.summary.setText('—');self.derived_load.setText('—');self.empty.setText('Geçerli parametrelerle yeniden hesaplayın.')
+            self.summary.hide();self.transmission.clear();self.derived_load.setText('—');self.empty.setText('Geçerli parametrelerle yeniden hesaplayın.')
             self.plot_stack.setCurrentIndex(1);self.warnings.setText(str(e));self.owner.set_status(str(e),True)
         self.enable();self.speed_changed()
 
@@ -380,6 +403,8 @@ class FamilyPanel(QWidget):
         self.construction.setEnabled(valid and self.kind in ('helical','herringbone','internal','planetary'))
         self.base.setEnabled(valid and self.kind!='cycloidal')
         self.views.setTabEnabled(1,valid)
+        for widget in (self.cad_title,self.target,self.construction,self.step_button,self.dxf_button):
+            widget.setVisible(CATALOG[self.kind].geometry)
 
     def toggle(self):
         if self.canvas.timer.isActive():self.canvas.pause()
