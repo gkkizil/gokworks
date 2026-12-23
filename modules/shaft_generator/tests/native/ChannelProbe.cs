@@ -62,14 +62,14 @@ namespace Gokworks.ShaftChannelTest
                 throw new InvalidOperationException("Unexpected model mutation: "+call.MethodName);
             });
             ConstructorInfo constructor=builderType.GetConstructors(BindingFlags.Instance|BindingFlags.NonPublic)[0];
-            Type projectType=constructor.GetParameters()[1].ParameterType;
+            Type projectType=constructor.GetParameters()[2].ParameterType;
             object project=Activator.CreateInstance(projectType);
             foreach(string name in new string[]{"stages","operations"})
             {
                 FieldInfo field=projectType.GetField(name);
                 field.SetValue(project,Array.CreateInstance(field.FieldType.GetElementType(),0));
             }
-            object builder=constructor.Invoke(new object[]{model,project,null});
+            object builder=constructor.Invoke(new object[]{null,model,project,null});
             try
             {
                 probe.Volume=(double)builderType.GetMethod("Volume",BindingFlags.Instance|BindingFlags.NonPublic).Invoke(builder,null);
