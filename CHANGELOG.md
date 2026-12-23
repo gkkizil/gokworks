@@ -45,6 +45,11 @@ Kaynak: `7793f30` sonrası `main`.
 - Şemalar teknik resim gibi: göbek, kama, eksen çizgileri, d₁/d₂/a ölçüleri, dönüş okları ve
   kavrama doğrusu. Yalnız hesap yapılan türlerde boş hareket alanı ve CAD düğmeleri gizli.
 
+**Parametrik mil**
+- SolidWorks'te çizim sırasında başka bir belge öne geçerse mil artık *Equation failed* hatasıyla
+  yarıda kalmıyor; parça yeniden etkinleştirilip denklem eklenir. SolidWorks denklemi yine
+  reddederse mesaj nedeni yazar (sürüm, etkin belge, bulunamayan ölçü).
+
 **Sac hattı ve maliyet**
 - DXF/DWG aktarımı çıktı klasörüne artık `GOKWORKS-aktarim.json` yazmıyor;
   aktarım listesi uygulamanın veri klasöründe tutulur, Nesting yine okur.

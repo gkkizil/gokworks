@@ -237,7 +237,7 @@ namespace Gokworks.ShaftInterop
                 Need(model != null && model.GetType() == (int)swDocumentTypes_e.swDocPART && String.IsNullOrEmpty(model.GetPathName()), "A new unsaved Part could not be created.");
                 model.SetTitle2(request.project.name + "_" + Guid.NewGuid().ToString("N").Substring(0,8));
                 model.ShowFeatureErrorDialog = false;
-                var builder = new Builder(model, request.project, (IMathUtility)app.GetMathUtility());
+                var builder = new Builder(app, model, request.project, (IMathUtility)app.GetMathUtility());
                 builder.Build();
                 if (request.verify_edit) builder.VerifyEditable();
                 bool zeroOffsetVerified = builder.ZeroOffsetVerified;
@@ -261,7 +261,7 @@ namespace Gokworks.ShaftInterop
                     model = (IModelDoc2)app.OpenDoc6(request.output_path, (int)swDocumentTypes_e.swDocPART,
                         (int)swOpenDocOptions_e.swOpenDocOptions_Silent, "", ref errors, ref warnings);
                     Need(model != null && errors == 0, "Saved part could not be reopened: " + request.output_path);
-                    builder = new Builder(model, request.project, (IMathUtility)app.GetMathUtility());
+                    builder = new Builder(app, model, request.project, (IMathUtility)app.GetMathUtility());
                     builder.Verify();
                     Need(Math.Abs(builder.Volume()-volume) < Math.Max(1e-15,volume*1e-8), "Reopened part volume differs.");
                 }
@@ -637,6 +637,7 @@ namespace Gokworks.ShaftInterop
         private readonly List<string> lengthNames = new List<string>();
         private readonly List<string> diameterNames = new List<string>();
         private readonly List<string> sketchNames = new List<string>();
+        private readonly ISldWorks app;
         private readonly List<string> equations = new List<string>();
         private readonly Dictionary<string, int> stageIndices = new Dictionary<string, int>();
         private IFeature plane;
@@ -647,9 +648,9 @@ namespace Gokworks.ShaftInterop
         internal readonly List<string> ExpectedNames = new List<string>();
         internal bool ZeroOffsetVerified;
 
-        internal Builder(IModelDoc2 document, Project parameters, IMathUtility mathUtility)
+        internal Builder(ISldWorks application, IModelDoc2 document, Project parameters, IMathUtility mathUtility)
         {
-            model = document; project = parameters; math=mathUtility;
+            app = application; model = document; project = parameters; math=mathUtility;
             for (int i=0; i<project.stages.Length; i++)
             {
                 stageIndices.Add(project.stages[i].id, i);
@@ -699,12 +700,50 @@ namespace Gokworks.ShaftInterop
         { equations.Add(Q(left) + " = " + expression); }
         private void Global(string name, double value)
         { equations.Add(Q(name) + " = " + MM(value)); }
+        private bool IsActive()
+        {
+            IModelDoc2 active = app.ActiveDoc as IModelDoc2;
+            return active != null && active.GetTitle() == model.GetTitle();
+        }
+        private void AddEquation(IEquationMgr manager, string equation)
+        {
+            // SOLIDWORKS returns -1 when another document is active, although
+            // the manager belongs to this part (measured on 2025 SP5).
+            if (!IsActive())
+            {
+                int code = 0;
+                app.ActivateDoc3(model.GetTitle(), false, (int)swRebuildOnActivation_e.swDontRebuildActiveDoc, ref code);
+            }
+            int before = manager.GetCount();
+            if (manager.Add2(-1, equation, false) >= 0 || manager.GetCount() > before) return;
+            Rebuild();
+            if (manager.Add2(-1, equation, true) >= 0 || manager.GetCount() > before) return;
+            if (manager.Add3(-1, equation, true, (int)swInConfigurationOpts_e.swAllConfiguration, null) >= 0
+                || manager.GetCount() > before) return;
+            throw new InvalidOperationException("Denklem eklenemedi: " + equation + EquationState(manager, equation));
+        }
+        private string EquationState(IEquationMgr manager, string equation)
+        {
+            // Name the reason: the rejected call itself only reports -1.
+            var state = new System.Text.StringBuilder(" [SOLIDWORKS " + app.RevisionNumber()
+                + "; parça etkin: " + (IsActive() ? "evet" : "hayır")
+                + "; denklem sayısı: " + manager.GetCount()
+                + "; denklem dosyasına bağlı: " + (manager.LinkToFile ? "evet" : "hayır"));
+            string[] parts = equation.Split('"');
+            for (int i=1;i<parts.Length;i+=2)
+            {
+                if (parts[i].IndexOf('@') < 0) continue;
+                IDimension dimension = model.Parameter(parts[i]) as IDimension;
+                state.Append("; " + parts[i] + ": " + (dimension == null ? "ölçü bulunamadı"
+                    : "var, sürücü=" + dimension.DrivenState + ", salt okunur=" + dimension.ReadOnly));
+            }
+            return state.Append("]").ToString();
+        }
         private void ApplyEquations()
         {
             if (equations.Count==0) return;
             IEquationMgr manager = (IEquationMgr)model.GetEquationMgr();
-            foreach (string equation in equations)
-                Host.Need(manager.Add2(-1, equation, false) >= 0, "Equation failed: " + equation);
+            foreach (string equation in equations) AddEquation(manager, equation);
             manager.EvaluateAll();
             // Official EvaluateAll returns -1 on BOTH success and failure.
             // Read each equation and its Status instead of trusting that code.

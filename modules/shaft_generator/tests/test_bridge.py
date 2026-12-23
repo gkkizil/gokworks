@@ -59,3 +59,14 @@ def test_part_command_never_sends_drawing_schema_to_the_part_host():
     assert f'p.version == {payload["project"]["version"]}' in accepted
     assert checked_payload(payload).drawing is None
     assert project.drawing is not None   # the user's project keeps its drawing settings
+
+
+def test_equations_are_added_to_the_active_shaft_and_rejections_name_the_reason():
+    # SOLIDWORKS 2025 SP5: Add2 returns -1 while another document is active.
+    from modules.shaft_generator.bridge import HOST_SOURCE
+    source=HOST_SOURCE.read_text(encoding='utf-8-sig')
+    add=source.split('private void AddEquation(',1)[1].split('private string EquationState(',1)[0]
+    assert add.index('app.ActivateDoc3(')<add.index('manager.Add2(')<add.index('manager.Add3(')
+    assert 'EquationState(manager, equation)' in add
+    apply=source.split('private void ApplyEquations()',1)[1].split('private ISketch BeginSketch',1)[0]
+    assert 'AddEquation(manager, equation)' in apply and 'manager.Add2' not in apply
