@@ -65,13 +65,13 @@ olmadan da çalışır.
 `GOKWORKS.exe`'yi indirip çift tıklayın. Son başarılı CI paketinin kaydı:
 
 <!-- windows-release:start -->
-**Son başarılı Windows EXE · Sürüm 1.8:** [GOKWORKS.exe indir](https://github.com/gkkizil/gokworks/releases/download/windows-onefile-50810030376-1/GOKWORKS.exe)
+**Son başarılı Windows EXE · Sürüm 1.9:** [GOKWORKS.exe indir](https://github.com/gkkizil/gokworks/releases/download/windows-onefile-51504737023-1/GOKWORKS.exe)
 
 **GOKWORKS.exe** tek başına çalışır; yanında klasör gerekmez. Windows 10/11 x64; Python kurulumu gerekmez.
 
-Uygulama kodu: `ec1c59b` · [Derleme kaydı](https://github.com/gkkizil/gokworks/actions/runs/50810030376) · [Paket bilgisi](packaging/latest-windows.json)
+Uygulama kodu: `ec1c59b` · [Derleme kaydı](https://github.com/gkkizil/gokworks/actions/runs/51504737023) · [Paket bilgisi](packaging/latest-windows.json)
 
-Derleme no: `50810030376` · Derlenen commit: `b8c1c68` (uygulama koduna yalnız derleme isteği eklenmiş hali) · Paketteki araç sayısı: 26 · EXE doğrulaması: yalnız paket açılış kontrolü (regresyon test paketi bu EXE üzerinde çalıştırılmadı)
+Derleme no: `51504737023` · Derlenen commit: `fd3d2da` (uygulama koduna yalnız derleme isteği eklenmiş hali) · Paketteki araç sayısı: 26 · EXE doğrulaması: yalnız paket açılış kontrolü (regresyon test paketi bu EXE üzerinde çalıştırılmadı)
 
 EXE, yukarıdaki uygulama kodundan derlenmiştir; kaynak koddaki daha yeni değişiklikleri içermez. Yeni EXE yalnız derlemesi ve açılış kontrolü başarılı olunca bu bağlantının yerini alır.
 <!-- windows-release:end -->
