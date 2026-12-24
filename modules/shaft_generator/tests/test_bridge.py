@@ -65,8 +65,10 @@ def test_equations_are_added_to_the_active_shaft_and_rejections_name_the_reason(
     # SOLIDWORKS 2025 SP5: Add2 returns -1 while another document is active.
     from modules.shaft_generator.bridge import HOST_SOURCE
     source=HOST_SOURCE.read_text(encoding='utf-8-sig')
-    add=source.split('private void AddEquation(',1)[1].split('private string EquationState(',1)[0]
+    add=source.split('private bool AddEquation(',1)[1].split('private string EquationState(',1)[0]
     assert add.index('app.ActivateDoc3(')<add.index('manager.Add2(')<add.index('manager.Add3(')
-    assert 'EquationState(manager, equation)' in add
     apply=source.split('private void ApplyEquations()',1)[1].split('private ISketch BeginSketch',1)[0]
-    assert 'AddEquation(manager, equation)' in apply and 'manager.Add2' not in apply
+    assert 'if (AddEquation(manager, equation)) continue;' in apply and 'manager.Add2' not in apply
+    # A refusal completes the shaft without a half-linked mix, and says so.
+    assert apply.index('EquationState(manager, equation)')<apply.index('RemoveEquations(manager, templateEquations)')<apply.index('EquationsRejected = ')
+    assert 'warnings = linkWarnings' in source

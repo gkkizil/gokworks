@@ -850,6 +850,7 @@ class ShaftPage(BasePage):
         taken=[v for v in output_paths(path,self.project.drawing or DrawingSettings()).values() if v and Path(v).exists()]
         if taken:self.set_status('Teknik resim çıktısı zaten var, üzerine yazılmaz: '+taken[0],True);return
         snapshot=deepcopy(self.project)
+        self.link_warnings=[]
         self.set_status('Kayıtlı parça için teknik resim hazırlanıyor… Parça ölçüleri mil parametreleriyle karşılaştırılır.')
         self.jobs.start(self,lambda events,stop:create_drawing(snapshot,path,events,stop))
 
@@ -864,6 +865,12 @@ class ShaftPage(BasePage):
         self.set_status('SolidWorks işlemi hazırlanıyor…')
         self.jobs.start(self,lambda events,stop:controller.create(snapshot,events,stop,output_path=output_path))
 
+    link_warnings=()  # SolidWorks refused the dimension equations of the last part
+
+    def finished(self,text):
+        """A finished part stays visible together with its missing links."""
+        self.set_status('\n'.join([text,*self.link_warnings]),bool(self.link_warnings))
+
     def handle_events(self,events):
         for kind,value in events:
             if kind=='shaft_phase':self.set_status(value)
@@ -871,14 +878,14 @@ class ShaftPage(BasePage):
             elif kind=='shaft_drawing':
                 state=value.get('state');problems=value.get('problems',[])
                 if state=='complete':
-                    self.set_status(f"Teknik resim oluşturuldu ve yeniden açılarak doğrulandı: {value.get('drawing_path','')}")
+                    self.finished(f"Teknik resim oluşturuldu ve yeniden açılarak doğrulandı: {value.get('drawing_path','')}")
                 elif state=='partial':
-                    self.set_status('Teknik resim kısmen tamamlandı; eksikler gizlenmedi:\n'+'\n'.join(problems),True)
+                    self.set_status('Teknik resim kısmen tamamlandı; eksikler gizlenmedi:\n'+'\n'.join(problems+self.link_warnings),True)
                 else:
-                    self.set_status('Model korundu, teknik resim oluşturulamadı:\n'+'\n'.join(problems),True)
+                    self.set_status('Model korundu, teknik resim oluşturulamadı:\n'+'\n'.join(problems+self.link_warnings),True)
             elif kind=='shaft_created':
-                self.last_result=value
-                self.set_status(f"{value['document']} oluşturuldu · {value['feature_count']} yerel özellik · Rebuild başarılı")
+                self.last_result=value;self.link_warnings=list(value.get('warnings') or [])
+                self.finished(f"{value['document']} oluşturuldu · {value['feature_count']} yerel özellik · Rebuild başarılı")
         # Worker batches can contain both the initial phase and job_error.
         # Errors must win over an older phase, including when startup fails.
         super().handle_events(events)
