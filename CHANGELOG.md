@@ -47,8 +47,9 @@ Kaynak: `7793f30` sonrası `main`.
 
 **Parametrik mil**
 - SolidWorks'te çizim sırasında başka bir belge öne geçerse mil artık *Equation failed* hatasıyla
-  yarıda kalmıyor; parça yeniden etkinleştirilip denklem eklenir. SolidWorks denklemi yine
-  reddederse mesaj nedeni yazar (sürüm, etkin belge, bulunamayan ölçü).
+  yarıda kalmıyor; parça yeniden etkinleştirilip denklem eklenir. SolidWorks denklemleri yine
+  reddederse mil girilen ölçülerle tamamlanır; ölçülerin birbirine bağlı olmadığı ve
+  SolidWorks'ün neyi reddettiği ekranda yazar.
 
 **Sac hattı ve maliyet**
 - DXF/DWG aktarımı çıktı klasörüne artık `GOKWORKS-aktarim.json` yazmıyor;

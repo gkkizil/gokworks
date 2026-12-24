@@ -301,6 +301,16 @@ def test_startup_error_is_not_hidden_by_an_older_phase_in_the_same_batch(page,er
     assert page.status.property('role')=='error' and page.status.isVisible()
 
 
+def test_missing_dimension_links_stay_visible_after_the_part_and_its_drawing(page):
+    created=dict(document='MIL',feature_count=5,warnings=['ölçüler birbirine bağlı değil'])
+    page.handle_events([('shaft_created',created)])
+    assert 'oluşturuldu' in page.status_text and 'bağlı değil' in page.status_text and page.status.isVisible()
+    page.handle_events([('shaft_drawing',dict(state='complete',drawing_path='mil.SLDDRW'))])
+    assert 'mil.SLDDRW' in page.status_text and 'bağlı değil' in page.status_text
+    page.handle_events([('shaft_created',dict(created,warnings=[]))])
+    assert 'bağlı değil' not in page.status_text and page.status.property('role')!='error'
+
+
 def test_failed_create_returns_to_idle_with_the_actual_error_visible(page,qtbot,monkeypatch):
     def fail(*args,**kwargs):
         raise RuntimeError('ShaftHost başlangıç hatası: test ayrıntısı')

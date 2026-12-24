@@ -241,6 +241,7 @@ namespace Gokworks.ShaftInterop
                 builder.Build();
                 if (request.verify_edit) builder.VerifyEditable();
                 bool zeroOffsetVerified = builder.ZeroOffsetVerified;
+                string[] linkWarnings = builder.EquationsRejected == null ? new string[0] : new string[] { builder.EquationsRejected };
                 builder.Verify();
                 double volume = builder.Volume();
                 if (!String.IsNullOrEmpty(request.output_path))
@@ -287,7 +288,7 @@ namespace Gokworks.ShaftInterop
                     output_path = request.output_path, feature_count = builder.ExpectedNames.Count,
                     features = builder.ExpectedNames.ToArray(), fully_defined = true, single_body = true,
                     rebuild_success = true, volume_m3 = volume, edit_verified = request.verify_edit,
-                    zero_offset_verified = zeroOffsetVerified,
+                    zero_offset_verified = zeroOffsetVerified, warnings = linkWarnings,
                     errors = new string[0]
                 }));
                 model = null; // leave the successfully created/reopened document open
@@ -643,10 +644,12 @@ namespace Gokworks.ShaftInterop
         private IFeature plane;
         private IMathTransform profileToModel;
         private string activeSketchName;
+        private int templateEquations;
         private string firstGrooveWidth;
         private string firstKeywayWidth;
         internal readonly List<string> ExpectedNames = new List<string>();
         internal bool ZeroOffsetVerified;
+        internal string EquationsRejected; // non-null: dimensions stay numeric, without links
 
         internal Builder(ISldWorks application, IModelDoc2 document, Project parameters, IMathUtility mathUtility)
         {
@@ -705,7 +708,7 @@ namespace Gokworks.ShaftInterop
             IModelDoc2 active = app.ActiveDoc as IModelDoc2;
             return active != null && active.GetTitle() == model.GetTitle();
         }
-        private void AddEquation(IEquationMgr manager, string equation)
+        private bool AddEquation(IEquationMgr manager, string equation)
         {
             // SOLIDWORKS returns -1 when another document is active, although
             // the manager belongs to this part (measured on 2025 SP5).
@@ -715,12 +718,28 @@ namespace Gokworks.ShaftInterop
                 app.ActivateDoc3(model.GetTitle(), false, (int)swRebuildOnActivation_e.swDontRebuildActiveDoc, ref code);
             }
             int before = manager.GetCount();
-            if (manager.Add2(-1, equation, false) >= 0 || manager.GetCount() > before) return;
+            if (manager.Add2(-1, equation, false) >= 0 || manager.GetCount() > before) return true;
             Rebuild();
-            if (manager.Add2(-1, equation, true) >= 0 || manager.GetCount() > before) return;
-            if (manager.Add3(-1, equation, true, (int)swInConfigurationOpts_e.swAllConfiguration, null) >= 0
-                || manager.GetCount() > before) return;
-            throw new InvalidOperationException("Denklem eklenemedi: " + equation + EquationState(manager, equation));
+            if (manager.Add2(-1, equation, true) >= 0 || manager.GetCount() > before) return true;
+            return manager.Add3(-1, equation, true, (int)swInConfigurationOpts_e.swAllConfiguration, null) >= 0
+                || manager.GetCount() > before;
+        }
+        private static void RemoveEquations(IEquationMgr manager, int keep)
+        {
+            for (int count=manager.GetCount(); count>keep; count=manager.GetCount())
+            {
+                manager.Delete(count-1);
+                Host.Need(manager.GetCount()<count, "Eklenen denklem geri alınamadı.");
+            }
+        }
+        private static string Try(IEquationMgr manager, string equation)
+        {
+            int before = manager.GetCount();
+            string outcome;
+            try { outcome = manager.Add2(-1, equation, false) >= 0 || manager.GetCount() > before ? "kabul" : "ret"; }
+            catch (Exception error) { outcome = error.GetType().Name; }
+            RemoveEquations(manager, before);
+            return outcome;
         }
         private string EquationState(IEquationMgr manager, string equation)
         {
@@ -737,13 +756,31 @@ namespace Gokworks.ShaftInterop
                 state.Append("; " + parts[i] + ": " + (dimension == null ? "ölçü bulunamadı"
                     : "var, sürücü=" + dimension.DrivenState + ", salt okunur=" + dimension.ReadOnly));
             }
+            // Separates "no equation at all" from "this kind of link is refused".
+            state.Append("; sabit değişken: " + Try(manager, Q("GOKWORKS_DENEME") + " = 1"));
+            state.Append("; ölçüye sabit değer: " + Try(manager, Q(lengthNames[0]) + " = " + MM(project.stages[0].length)));
+            state.Append("; ölçüden değişken: " + Try(manager, Q("GOKWORKS_DENEME") + " = " + Q(lengthNames[0])));
+            state.Append("; dil: " + app.GetCurrentLanguage() + "; ondalık: " + CultureInfo.CurrentCulture.NumberFormat.NumberDecimalSeparator);
             return state.Append("]").ToString();
         }
         private void ApplyEquations()
         {
+            // One refusal applies to the whole part: never leave a mix of linked
+            // and unlinked stages. Every dimension already holds its own value.
+            if (EquationsRejected != null) equations.Clear();
             if (equations.Count==0) return;
             IEquationMgr manager = (IEquationMgr)model.GetEquationMgr();
-            foreach (string equation in equations) AddEquation(manager, equation);
+            foreach (string equation in equations)
+            {
+                if (AddEquation(manager, equation)) continue;
+                string reason = equation + EquationState(manager, equation);
+                RemoveEquations(manager, templateEquations);
+                EquationsRejected = "SolidWorks ölçü denklemlerini kabul etmedi. Mil girilen ölçülerle tamamlandı, "
+                    + "ama ölçüler birbirine bağlı değil: SolidWorks'te bir boyu değiştirirseniz sonraki kademeler kaymaz. "
+                    + "Ölçüyü GOKWORKS'te değiştirip mili yeniden oluşturun. Ayrıntı: " + reason;
+                equations.Clear();
+                return;
+            }
             manager.EvaluateAll();
             // Official EvaluateAll returns -1 on BOTH success and failure.
             // Read each equation and its Status instead of trusting that code.
@@ -903,6 +940,7 @@ namespace Gokworks.ShaftInterop
             for (IFeature f=(IFeature)model.FirstFeature();f!=null;f=(IFeature)f.GetNextFeature())
                 if (f.GetTypeName2()=="RefPlane") { plane=f; break; }
             Host.Need(plane != null, "No base reference plane found in the Part template.");
+            templateEquations = ((IEquationMgr)model.GetEquationMgr()).GetCount(); // the template's own stay
             for (int i=0;i<project.stages.Length;i++)
             {
                 Host.Report("Kademe " + (i+1) + "/" + project.stages.Length + " oluşturuluyor");
